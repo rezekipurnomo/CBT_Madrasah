@@ -160,14 +160,14 @@ export const ExamManager: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="bg-[#161618] p-5 sm:p-6 rounded-2xl shadow-sm border border-[#222224] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div className="bg-[var(--cbt-bg-card)] p-5 sm:p-6 rounded-2xl shadow-xs border border-[var(--cbt-border)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div className="flex items-center space-x-3">
-          <div className="p-3 bg-[#1C1C1F] text-emerald-400 border border-[#2D2D31] rounded-2xl">
+          <div className="p-3 bg-[var(--cbt-accent-soft)] text-[var(--cbt-accent-text)] border border-[var(--cbt-accent-border)] rounded-2xl">
             <CalendarCheck className="w-6 h-6" />
           </div>
           <div>
-            <h1 className="text-xl font-bold text-white tracking-tight">Jadwal & Token Ujian CBT</h1>
-            <p className="text-xs text-[#71717A]">
+            <h1 className="text-xl font-bold text-[var(--cbt-text-primary)] tracking-tight">Jadwal & Token Ujian CBT</h1>
+            <p className="text-xs text-[var(--cbt-text-secondary)]">
               Konfigurasi jadwal, token dinamis, rombel peserta, durasi, dan aturan pengerjaan ujian.
             </p>
           </div>
@@ -175,7 +175,7 @@ export const ExamManager: React.FC = () => {
 
         <button
           onClick={() => openModal()}
-          className="flex items-center space-x-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl shadow-[0_0_12px_rgba(16,185,129,0.3)] transition-all active:scale-95 shrink-0"
+          className="flex items-center space-x-1.5 px-4 py-2 bg-[var(--cbt-accent)] hover:bg-[var(--cbt-accent-hover)] text-white text-xs font-bold rounded-xl shadow-xs transition-all active:scale-95 shrink-0"
         >
           <Plus className="w-4 h-4" />
           <span>Buat Jadwal Ujian</span>
@@ -189,33 +189,33 @@ export const ExamManager: React.FC = () => {
           return (
             <div
               key={exam.id}
-              className={`bg-[#161618] rounded-2xl p-5 border transition-all shadow-sm flex flex-col justify-between ${
+              className={`bg-[var(--cbt-bg-card)] rounded-2xl p-5 border transition-all shadow-xs flex flex-col justify-between ${
                 isAktif
-                  ? 'border-emerald-500/80 shadow-[0_0_15px_rgba(16,185,129,0.15)] ring-1 ring-emerald-500/30'
-                  : 'border-[#222224]'
+                  ? 'border-[var(--cbt-accent-border)] ring-1 ring-[var(--cbt-accent-border)]'
+                  : 'border-[var(--cbt-border)]'
               }`}
             >
               {/* Card Header */}
               <div>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-[10px] font-bold text-[#A1A1AA] bg-[#121214] border border-[#222224] px-2.5 py-1 rounded-md">
+                  <span className="font-mono text-[10px] font-bold text-[var(--cbt-text-secondary)] bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)] px-2.5 py-1 rounded-md">
                     {exam.kodeUjian}
                   </span>
                   <div className="flex items-center space-x-1.5">
                     {isAktif ? (
-                      <span className="px-2.5 py-0.5 text-[11px] font-bold rounded-full bg-emerald-950/50 text-emerald-400 border border-emerald-800/40 flex items-center gap-1">
-                        <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_6px_rgba(16,185,129,0.8)]" />
+                      <span className="px-2.5 py-0.5 text-[11px] font-bold rounded-full bg-[var(--cbt-accent-soft)] text-[var(--cbt-accent-text)] border border-[var(--cbt-accent-border)] flex items-center gap-1">
+                        <span className="w-2 h-2 rounded-full bg-[var(--cbt-accent)] animate-pulse" />
                         Sedang Aktif
                       </span>
                     ) : (
-                      <span className="px-2.5 py-0.5 text-[11px] font-semibold rounded-full bg-[#1C1C1F] text-[#71717A] border border-[#2D2D31] capitalize">
+                      <span className="px-2.5 py-0.5 text-[11px] font-semibold rounded-full bg-[var(--cbt-bg-elevated)] text-[var(--cbt-text-muted)] border border-[var(--cbt-border-strong)] capitalize">
                         {exam.status}
                       </span>
                     )}
 
                     <button
                       onClick={() => openModal(exam)}
-                      className="p-1 text-[#71717A] hover:text-white"
+                      className="p-1 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-text-primary)]"
                       title="Edit Ujian"
                     >
                       <Edit className="w-4 h-4" />
@@ -226,7 +226,7 @@ export const ExamManager: React.FC = () => {
                           deleteExam(exam.id);
                         }
                       }}
-                      className="p-1 text-[#71717A] hover:text-rose-400"
+                      className="p-1 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-rose-text)]"
                       title="Hapus Ujian"
                     >
                       <Trash2 className="w-4 h-4" />
@@ -234,30 +234,30 @@ export const ExamManager: React.FC = () => {
                   </div>
                 </div>
 
-                <h2 className="text-base font-bold text-white mt-2 leading-snug">
+                <h2 className="text-base font-bold text-[var(--cbt-text-primary)] mt-2 leading-snug">
                   {exam.namaUjian}
                 </h2>
-                <div className="text-xs text-emerald-400 font-semibold mt-0.5">
+                <div className="text-xs text-[var(--cbt-accent-text)] font-semibold mt-0.5">
                   {exam.subjectName} • {exam.jenisUjian}
                 </div>
 
                 {/* Meta details grid */}
-                <div className="grid grid-cols-2 gap-2 mt-4 p-3 bg-[#121214] border border-[#222224] rounded-xl text-xs text-[#A1A1AA]">
+                <div className="grid grid-cols-2 gap-2 mt-4 p-3 bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)] rounded-xl text-xs text-[var(--cbt-text-secondary)]">
                   <div>
-                    <span className="text-[10px] text-[#71717A] block">Jadwal Pelaksanaan</span>
-                    <span className="font-semibold text-white">
+                    <span className="text-[10px] text-[var(--cbt-text-muted)] block">Jadwal Pelaksanaan</span>
+                    <span className="font-semibold text-[var(--cbt-text-primary)]">
                       {exam.tanggalMulai} ({exam.jamMulai} - {exam.jamSelesai})
                     </span>
                   </div>
                   <div>
-                    <span className="text-[10px] text-[#71717A] block">Durasi & KKM</span>
-                    <span className="font-semibold text-white">
+                    <span className="text-[10px] text-[var(--cbt-text-muted)] block">Durasi & KKM</span>
+                    <span className="font-semibold text-[var(--cbt-text-primary)]">
                       {exam.durasiMenit} Menit | KKM: {exam.nilaiMinimum}
                     </span>
                   </div>
                   <div className="col-span-2">
-                    <span className="text-[10px] text-[#71717A] block">Rombel Kelas Peserta</span>
-                    <span className="font-semibold text-emerald-400">
+                    <span className="text-[10px] text-[var(--cbt-text-muted)] block">Rombel Kelas Peserta</span>
+                    <span className="font-semibold text-[var(--cbt-accent-text)]">
                       {exam.targetClassNames.join(', ')}
                     </span>
                   </div>
@@ -265,19 +265,19 @@ export const ExamManager: React.FC = () => {
 
                 {/* Token Box */}
                 {exam.useToken && (
-                  <div className="mt-3 p-3 bg-[#121214] border border-emerald-500/40 rounded-xl flex items-center justify-between shadow-[0_0_10px_rgba(16,185,129,0.08)]">
+                  <div className="mt-3 p-3 bg-[var(--cbt-accent-soft)] border border-[var(--cbt-accent-border)] rounded-xl flex items-center justify-between">
                     <div className="flex items-center space-x-2">
-                      <KeyRound className="w-4 h-4 text-emerald-400" />
+                      <KeyRound className="w-4 h-4 text-[var(--cbt-accent-text)]" />
                       <div>
-                        <div className="text-[10px] uppercase font-bold text-[#71717A]">Token Ujian Aktif:</div>
-                        <div className="font-mono text-base font-extrabold text-emerald-400 tracking-wider">
+                        <div className="text-[10px] uppercase font-bold text-[var(--cbt-text-secondary)]">Token Ujian Aktif:</div>
+                        <div className="font-mono text-base font-extrabold text-[var(--cbt-accent-text)] tracking-wider">
                           {exam.token}
                         </div>
                       </div>
                     </div>
                     <button
                       onClick={() => regenerateExamToken(exam.id)}
-                      className="p-2 text-emerald-400 hover:bg-[#1C1C1F] border border-transparent hover:border-[#2D2D31] rounded-xl transition-colors flex items-center gap-1 text-xs font-semibold"
+                      className="p-2 text-[var(--cbt-accent-text)] hover:bg-[var(--cbt-bg-card)] border border-transparent hover:border-[var(--cbt-accent-border)] rounded-xl transition-colors flex items-center gap-1 text-xs font-semibold"
                       title="Generate Ulang Token Baru"
                     >
                       <RefreshCw className="w-3.5 h-3.5" />
@@ -288,15 +288,15 @@ export const ExamManager: React.FC = () => {
               </div>
 
               {/* Status Action Buttons */}
-              <div className="pt-4 mt-4 border-t border-[#222224] flex items-center justify-between">
-                <div className="text-[11px] text-[#71717A]">
-                  Dibuat oleh: <span className="font-semibold text-[#D1D1D1]">{exam.createdBy}</span>
+              <div className="pt-4 mt-4 border-t border-[var(--cbt-border)] flex items-center justify-between">
+                <div className="text-[11px] text-[var(--cbt-text-muted)]">
+                  Dibuat oleh: <span className="font-semibold text-[var(--cbt-text-body)]">{exam.createdBy}</span>
                 </div>
                 <div className="flex items-center space-x-1.5">
                   {isAktif ? (
                     <button
                       onClick={() => toggleExamStatus(exam.id, 'draft')}
-                      className="px-3 py-1.5 bg-amber-950/40 hover:bg-amber-900/50 text-amber-400 border border-amber-800/40 text-xs font-bold rounded-xl transition-colors flex items-center gap-1"
+                      className="px-3 py-1.5 bg-[var(--cbt-amber-bg)] hover:opacity-90 text-[var(--cbt-amber-text)] border border-[var(--cbt-amber-border)] text-xs font-bold rounded-xl transition-colors flex items-center gap-1"
                     >
                       <Pause className="w-3.5 h-3.5" />
                       <span>Jeda Ujian</span>
@@ -304,7 +304,7 @@ export const ExamManager: React.FC = () => {
                   ) : (
                     <button
                       onClick={() => toggleExamStatus(exam.id, 'aktif')}
-                      className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl transition-colors flex items-center gap-1 shadow-sm"
+                      className="px-3 py-1.5 bg-[var(--cbt-accent)] hover:bg-[var(--cbt-accent-hover)] text-white text-xs font-bold rounded-xl transition-colors flex items-center gap-1 shadow-xs"
                     >
                       <Play className="w-3.5 h-3.5" />
                       <span>Aktifkan Ujian</span>
@@ -312,7 +312,7 @@ export const ExamManager: React.FC = () => {
                   )}
                   <button
                     onClick={() => toggleExamStatus(exam.id, 'selesai')}
-                    className="px-3 py-1.5 bg-[#1C1C1F] hover:bg-[#252529] text-[#A1A1AA] border border-[#2D2D31] text-xs font-semibold rounded-xl"
+                    className="px-3 py-1.5 bg-[var(--cbt-bg-subtle)] hover:bg-[var(--cbt-bg-elevated)] text-[var(--cbt-text-secondary)] border border-[var(--cbt-border-strong)] text-xs font-semibold rounded-xl"
                   >
                     Arsipkan
                   </button>
@@ -325,19 +325,19 @@ export const ExamManager: React.FC = () => {
 
       {/* Modal: Create/Edit Exam */}
       {showModal && (
-        <div className="fixed inset-0 bg-black/75 backdrop-blur-xs flex items-center justify-center z-50 p-4">
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center z-50 p-4">
           <form
             onSubmit={handleSave}
-            className="bg-[#161618] rounded-2xl shadow-2xl max-w-2xl w-full p-6 border border-[#2D2D31] max-h-[90vh] flex flex-col animate-in fade-in zoom-in-95 duration-150 text-[#D1D1D1]"
+            className="bg-[var(--cbt-bg-card)] rounded-2xl shadow-2xl max-w-2xl w-full p-6 border border-[var(--cbt-border-strong)] max-h-[90vh] flex flex-col animate-in fade-in zoom-in-95 duration-150 text-[var(--cbt-text-body)]"
           >
-            <div className="flex items-center justify-between pb-3 border-b border-[#222224]">
-              <h3 className="font-bold text-base text-white">
+            <div className="flex items-center justify-between pb-3 border-b border-[var(--cbt-border)]">
+              <h3 className="font-bold text-base text-[var(--cbt-text-primary)]">
                 {editingExam ? 'Edit Konfigurasi Ujian' : 'Buat Jadwal Ujian Baru'}
               </h3>
               <button
                 type="button"
                 onClick={() => setShowModal(false)}
-                className="p-1 text-[#71717A] hover:text-white"
+                className="p-1 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-text-primary)]"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -345,24 +345,24 @@ export const ExamManager: React.FC = () => {
 
             <div className="flex-1 overflow-y-auto py-4 space-y-4 pr-1">
               <div>
-                <label className="block text-xs font-semibold text-[#A1A1AA] mb-1">Nama Ujian</label>
+                <label className="block text-xs font-semibold text-[var(--cbt-text-secondary)] mb-1">Nama Ujian</label>
                 <input
                   type="text"
                   required
                   value={namaUjian}
                   onChange={e => setNamaUjian(e.target.value)}
                   placeholder="Contoh: Asesmen Madrasah 2026 - Matematika IX"
-                  className="w-full px-3 py-2 text-xs bg-[#121214] border border-[#2D2D31] text-white rounded-xl focus:border-emerald-500 focus:outline-none"
+                  className="w-full px-3 py-2 text-xs bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] text-[var(--cbt-text-primary)] rounded-xl focus:border-[var(--cbt-accent)] focus:outline-none"
                 />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-[#A1A1AA] mb-1">Bank Soal Sumber</label>
+                  <label className="block text-xs font-semibold text-[var(--cbt-text-secondary)] mb-1">Bank Soal Sumber</label>
                   <select
                     value={bankId}
                     onChange={e => setBankId(e.target.value)}
-                    className="w-full px-3 py-2 text-xs bg-[#121214] border border-[#2D2D31] text-white rounded-xl focus:border-emerald-500 focus:outline-none"
+                    className="w-full px-3 py-2 text-xs bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] text-[var(--cbt-text-primary)] rounded-xl focus:border-[var(--cbt-accent)] focus:outline-none"
                   >
                     {questionBanks.map(b => (
                       <option key={b.id} value={b.id}>
@@ -373,11 +373,11 @@ export const ExamManager: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-[#A1A1AA] mb-1">Jenis Ujian</label>
+                  <label className="block text-xs font-semibold text-[var(--cbt-text-secondary)] mb-1">Jenis Ujian</label>
                   <select
                     value={jenisUjian}
                     onChange={e => setJenisUjian(e.target.value as ExamType)}
-                    className="w-full px-3 py-2 text-xs bg-[#121214] border border-[#2D2D31] text-white rounded-xl focus:border-emerald-500 focus:outline-none"
+                    className="w-full px-3 py-2 text-xs bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] text-[var(--cbt-text-primary)] rounded-xl focus:border-[var(--cbt-accent)] focus:outline-none"
                   >
                     <option value="Asesmen Madrasah">Asesmen Madrasah</option>
                     <option value="Penilaian Akhir Semester">Penilaian Akhir Semester (PAS)</option>
@@ -391,24 +391,26 @@ export const ExamManager: React.FC = () => {
 
               {/* Rombel Peserta Checklist */}
               <div>
-                <label className="block text-xs font-semibold text-[#A1A1AA] mb-1">
+                <label className="block text-xs font-semibold text-[var(--cbt-text-secondary)] mb-1">
                   Target Kelas Peserta Ujian:
                 </label>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 p-3 bg-[#121214] border border-[#222224] rounded-xl max-h-32 overflow-y-auto">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 p-3 bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)] rounded-xl max-h-32 overflow-y-auto">
                   {classes.map(cls => {
                     const isChecked = targetClassIds.includes(cls.id);
                     return (
                       <label
                         key={cls.id}
                         className={`flex items-center space-x-2 p-2 rounded-lg text-xs cursor-pointer border ${
-                          isChecked ? 'bg-[#1C1C1F] border-emerald-500/80 font-bold text-emerald-400' : 'bg-[#161618] border-[#222224] text-[#A1A1AA]'
+                          isChecked
+                            ? 'bg-[var(--cbt-accent-soft)] border-[var(--cbt-accent-border)] font-bold text-[var(--cbt-accent-text)]'
+                            : 'bg-[var(--cbt-bg-card)] border-[var(--cbt-border)] text-[var(--cbt-text-secondary)]'
                         }`}
                       >
                         <input
                           type="checkbox"
                           checked={isChecked}
                           onChange={() => toggleClassSelect(cls.id)}
-                          className="w-3.5 h-3.5 accent-emerald-500 rounded"
+                          className="w-3.5 h-3.5 accent-[var(--cbt-accent)] rounded"
                         />
                         <span>{cls.namaKelas}</span>
                       </label>
@@ -420,102 +422,102 @@ export const ExamManager: React.FC = () => {
               {/* Date & Times */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-[#A1A1AA] mb-1">Tanggal Mulai</label>
+                  <label className="block text-xs font-semibold text-[var(--cbt-text-secondary)] mb-1">Tanggal Mulai</label>
                   <input
                     type="date"
                     value={tanggalMulai}
                     onChange={e => setTanggalMulai(e.target.value)}
-                    className="w-full px-3 py-2 text-xs bg-[#121214] border border-[#2D2D31] text-white rounded-xl"
+                    className="w-full px-3 py-2 text-xs bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] text-[var(--cbt-text-primary)] rounded-xl"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#A1A1AA] mb-1">Jam Mulai</label>
+                  <label className="block text-xs font-semibold text-[var(--cbt-text-secondary)] mb-1">Jam Mulai</label>
                   <input
                     type="time"
                     value={jamMulai}
                     onChange={e => setJamMulai(e.target.value)}
-                    className="w-full px-3 py-2 text-xs bg-[#121214] border border-[#2D2D31] text-white rounded-xl"
+                    className="w-full px-3 py-2 text-xs bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] text-[var(--cbt-text-primary)] rounded-xl"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#A1A1AA] mb-1">Durasi (Menit)</label>
+                  <label className="block text-xs font-semibold text-[var(--cbt-text-secondary)] mb-1">Durasi (Menit)</label>
                   <input
                     type="number"
                     min={5}
                     max={240}
                     value={durasiMenit}
                     onChange={e => setDurasiMenit(Number(e.target.value))}
-                    className="w-full px-3 py-2 text-xs font-bold bg-[#121214] border border-[#2D2D31] text-white rounded-xl"
+                    className="w-full px-3 py-2 text-xs font-bold bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] text-[var(--cbt-text-primary)] rounded-xl"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#A1A1AA] mb-1">Nilai KKM</label>
+                  <label className="block text-xs font-semibold text-[var(--cbt-text-secondary)] mb-1">Nilai KKM</label>
                   <input
                     type="number"
                     min={0}
                     max={100}
                     value={nilaiMinimum}
                     onChange={e => setNilaiMinimum(Number(e.target.value))}
-                    className="w-full px-3 py-2 text-xs font-bold bg-[#121214] border border-[#2D2D31] text-white rounded-xl"
+                    className="w-full px-3 py-2 text-xs font-bold bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] text-[var(--cbt-text-primary)] rounded-xl"
                   />
                 </div>
               </div>
 
               {/* Switches */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
-                <label className="flex items-center space-x-2.5 p-3 rounded-xl border border-[#222224] bg-[#121214] cursor-pointer text-xs">
+                <label className="flex items-center space-x-2.5 p-3 rounded-xl border border-[var(--cbt-border)] bg-[var(--cbt-bg-subtle)] cursor-pointer text-xs">
                   <input
                     type="checkbox"
                     checked={acakSoal}
                     onChange={e => setAcakSoal(e.target.checked)}
-                    className="w-4 h-4 accent-emerald-500 rounded"
+                    className="w-4 h-4 accent-[var(--cbt-accent)] rounded"
                   />
-                  <span className="text-[#D1D1D1]">Acak Urutan Soal Siswa</span>
+                  <span className="text-[var(--cbt-text-body)]">Acak Urutan Soal Siswa</span>
                 </label>
 
-                <label className="flex items-center space-x-2.5 p-3 rounded-xl border border-[#222224] bg-[#121214] cursor-pointer text-xs">
+                <label className="flex items-center space-x-2.5 p-3 rounded-xl border border-[var(--cbt-border)] bg-[var(--cbt-bg-subtle)] cursor-pointer text-xs">
                   <input
                     type="checkbox"
                     checked={acakJawaban}
                     onChange={e => setAcakJawaban(e.target.checked)}
-                    className="w-4 h-4 accent-emerald-500 rounded"
+                    className="w-4 h-4 accent-[var(--cbt-accent)] rounded"
                   />
-                  <span className="text-[#D1D1D1]">Acak Opsi Pilihan Jawaban</span>
+                  <span className="text-[var(--cbt-text-body)]">Acak Opsi Pilihan Jawaban</span>
                 </label>
 
-                <label className="flex items-center space-x-2.5 p-3 rounded-xl border border-[#222224] bg-[#121214] cursor-pointer text-xs">
+                <label className="flex items-center space-x-2.5 p-3 rounded-xl border border-[var(--cbt-border)] bg-[var(--cbt-bg-subtle)] cursor-pointer text-xs">
                   <input
                     type="checkbox"
                     checked={useToken}
                     onChange={e => setUseToken(e.target.checked)}
-                    className="w-4 h-4 accent-emerald-500 rounded"
+                    className="w-4 h-4 accent-[var(--cbt-accent)] rounded"
                   />
-                  <span className="text-[#D1D1D1]">Wajibkan Token Ujian</span>
+                  <span className="text-[var(--cbt-text-body)]">Wajibkan Token Ujian</span>
                 </label>
 
-                <label className="flex items-center space-x-2.5 p-3 rounded-xl border border-[#222224] bg-[#121214] cursor-pointer text-xs">
+                <label className="flex items-center space-x-2.5 p-3 rounded-xl border border-[var(--cbt-border)] bg-[var(--cbt-bg-subtle)] cursor-pointer text-xs">
                   <input
                     type="checkbox"
                     checked={tampilkanHasil}
                     onChange={e => setTampilkanHasil(e.target.checked)}
-                    className="w-4 h-4 accent-emerald-500 rounded"
+                    className="w-4 h-4 accent-[var(--cbt-accent)] rounded"
                   />
-                  <span className="text-[#D1D1D1]">Tampilkan Nilai ke Siswa Usai Ujian</span>
+                  <span className="text-[var(--cbt-text-body)]">Tampilkan Nilai ke Siswa Usai Ujian</span>
                 </label>
               </div>
             </div>
 
-            <div className="pt-3 border-t border-[#222224] flex justify-end space-x-2">
+            <div className="pt-3 border-t border-[var(--cbt-border)] flex justify-end space-x-2">
               <button
                 type="button"
                 onClick={() => setShowModal(false)}
-                className="px-4 py-2 text-xs font-semibold text-[#A1A1AA] hover:bg-[#1C1C1F] rounded-xl"
+                className="px-4 py-2 text-xs font-semibold text-[var(--cbt-text-secondary)] hover:bg-[var(--cbt-bg-elevated)] rounded-xl"
               >
                 Batal
               </button>
               <button
                 type="submit"
-                className="px-5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl shadow-md transition-all"
+                className="px-5 py-2 bg-[var(--cbt-accent)] hover:bg-[var(--cbt-accent-hover)] text-white text-xs font-bold rounded-xl shadow-xs transition-all"
               >
                 Simpan Jadwal Ujian
               </button>

@@ -3,6 +3,7 @@ import { useCBT } from '../context/CBTContext';
 import { Question, StudentAnswer } from '../types';
 import { offlineSyncManager } from '../utils/offlineSyncManager';
 import { QRCodeDisplay } from './QRCodeDisplay';
+import { ThemeSwitcher } from './ThemeSwitcher';
 import confetti from 'canvas-confetti';
 import {
   Clock,
@@ -308,14 +309,14 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit })
 
   if (!exam) {
     return (
-      <div className="min-h-screen bg-[#0A0A0B] flex items-center justify-center p-4">
-        <div className="bg-[#161618] p-6 rounded-2xl border border-[#2D2D31] max-w-md text-center text-[#D1D1D1]">
-          <AlertTriangle className="w-12 h-12 text-amber-400 mx-auto mb-3" />
-          <h2 className="text-lg font-bold text-white">Sesi Ujian Tidak Ditemukan</h2>
-          <p className="text-sm text-[#71717A] mt-2">Sesi ini mungkin telah berakhir atau telah dipindahkan oleh pengawas.</p>
+      <div className="min-h-screen bg-[var(--cbt-bg-canvas)] flex items-center justify-center p-4">
+        <div className="bg-[var(--cbt-bg-card)] p-6 rounded-2xl border border-[var(--cbt-border-strong)] max-w-md text-center text-[var(--cbt-text-body)] shadow-sm">
+          <AlertTriangle className="w-12 h-12 text-[var(--cbt-amber-text)] mx-auto mb-3" />
+          <h2 className="text-lg font-bold text-[var(--cbt-text-primary)]">Sesi Ujian Tidak Ditemukan</h2>
+          <p className="text-sm text-[var(--cbt-text-secondary)] mt-2">Sesi ini mungkin telah berakhir atau telah dipindahkan oleh pengawas.</p>
           <button
             onClick={onExit}
-            className="mt-5 px-5 py-2 bg-emerald-600 text-white text-sm font-semibold rounded-xl hover:bg-emerald-500"
+            className="mt-5 px-5 py-2 bg-[var(--cbt-accent)] text-white text-sm font-semibold rounded-xl hover:bg-[var(--cbt-accent-hover)]"
           >
             Kembali ke Beranda
           </button>
@@ -340,53 +341,56 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit })
   };
 
   return (
-    <div className="min-h-screen bg-[#0A0A0B] text-[#D1D1D1] flex flex-col select-none antialiased overscroll-contain">
+    <div className="min-h-screen bg-[var(--cbt-bg-canvas)] text-[var(--cbt-text-body)] flex flex-col select-none antialiased overscroll-contain">
       {/* Offline Alert Banner if Wi-Fi Drops on Phone */}
       {!isOnline && (
-        <div className="bg-rose-900 text-white px-4 py-2 text-xs font-bold flex items-center justify-center space-x-2 sticky top-0 z-50 animate-pulse">
+        <div className="bg-rose-600 text-white px-4 py-2 text-xs font-bold flex items-center justify-center space-x-2 sticky top-0 z-50 animate-pulse">
           <WifiOff className="w-4 h-4" />
           <span>PERINGATAN WI-FI: Sambungan ke server terputus. Jawaban tetap tersimpan di HP. Segera hubungi proktor jika belum terhubung.</span>
         </div>
       )}
 
       {/* Top Header Bar */}
-      <header className="sticky top-0 z-40 bg-[#0F0F11] text-[#E5E5E7] shadow-xl shadow-black/50 border-b border-[#222224]">
+      <header className="sticky top-0 z-40 bg-[var(--cbt-bg-shell)] text-[var(--cbt-text-primary)] shadow-sm border-b border-[var(--cbt-border)]">
         <div className="max-w-7xl mx-auto px-3 sm:px-4 py-2.5 flex items-center justify-between gap-2">
           {/* Madrasah Logo & Exam Title */}
           <div className="flex items-center space-x-2.5 min-w-0">
-            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-[#161618] border border-[#2D2D31] flex items-center justify-center font-bold text-emerald-400 shrink-0">
+            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-[var(--cbt-bg-card)] border border-[var(--cbt-accent-border)] flex items-center justify-center font-bold text-[var(--cbt-accent-text)] shrink-0">
               <School className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
             <div className="min-w-0">
-              <h1 className="text-xs sm:text-sm font-bold text-white leading-tight truncate max-w-[150px] sm:max-w-md">
+              <h1 className="text-xs sm:text-sm font-bold text-[var(--cbt-text-primary)] leading-tight truncate max-w-[140px] sm:max-w-md">
                 {exam.namaUjian}
               </h1>
-              <div className="text-[10px] sm:text-[11px] text-[#71717A] flex items-center space-x-1.5 truncate">
+              <div className="text-[10px] sm:text-[11px] text-[var(--cbt-text-muted)] flex items-center space-x-1.5 truncate">
                 <span>{session.studentName}</span>
                 <span>•</span>
-                <span className="font-mono text-emerald-400">{session.nisn}</span>
+                <span className="font-mono font-semibold text-[var(--cbt-accent-text)]">{session.nisn}</span>
               </div>
             </div>
           </div>
 
           {/* Center/Right: Timer countdown & Action Buttons */}
           <div className="flex items-center space-x-2 shrink-0">
+            {/* Compact Theme Switcher */}
+            <ThemeSwitcher compact />
+
             {/* Server-Synched Countdown Timer */}
             <div
               className={`flex items-center space-x-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-xl font-mono font-bold border transition-all text-xs sm:text-sm ${
                 timeLeft < 300
-                  ? 'bg-rose-950/80 text-rose-400 border-rose-500/60 shadow-[0_0_12px_rgba(244,63,94,0.3)] animate-pulse'
-                  : 'bg-[#161618] text-amber-400 border-[#2D2D31]'
+                  ? 'bg-[var(--cbt-rose-bg)] text-[var(--cbt-rose-text)] border-[var(--cbt-rose-border)] animate-pulse'
+                  : 'bg-[var(--cbt-bg-card)] text-[var(--cbt-amber-text)] border-[var(--cbt-border-strong)]'
               }`}
             >
-              <Clock className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400" />
+              <Clock className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[var(--cbt-amber-text)]" />
               <span className="tracking-wider">{formatTime(timeLeft)}</span>
             </div>
 
             {/* Mobile Question Grid Toggle Button */}
             <button
               onClick={() => setIsMobileDrawerOpen(true)}
-              className="lg:hidden p-2 rounded-xl bg-[#161618] hover:bg-[#1C1C1F] text-emerald-400 border border-emerald-500/40 transition-colors flex items-center gap-1 text-xs font-bold min-h-[38px]"
+              className="lg:hidden p-2 rounded-xl bg-[var(--cbt-bg-card)] hover:bg-[var(--cbt-bg-elevated)] text-[var(--cbt-accent-text)] border border-[var(--cbt-accent-border)] transition-colors flex items-center gap-1 text-xs font-bold min-h-[38px]"
               title="Daftar Nomor Soal"
             >
               <Grid className="w-4 h-4" />
@@ -396,7 +400,7 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit })
             {/* Fullscreen Button */}
             <button
               onClick={toggleFullscreen}
-              className="p-2 rounded-xl bg-[#161618] hover:bg-[#1C1C1F] text-[#A1A1AA] hover:text-white border border-[#2D2D31] transition-colors hidden sm:block"
+              className="p-2 rounded-xl bg-[var(--cbt-bg-card)] hover:bg-[var(--cbt-bg-elevated)] text-[var(--cbt-text-secondary)] hover:text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] transition-colors hidden sm:block"
               title="Layar Penuh (Fullscreen)"
             >
               {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
@@ -405,7 +409,7 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit })
             {/* Selesai Ujian Button */}
             <button
               onClick={() => setShowConfirmModal(true)}
-              className="flex items-center space-x-1 sm:space-x-1.5 px-3 py-1.5 bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold rounded-xl shadow-md transition-all active:scale-95 min-h-[38px]"
+              className="flex items-center space-x-1 sm:space-x-1.5 px-3 py-1.5 bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold rounded-xl shadow-sm transition-all active:scale-95 min-h-[38px]"
             >
               <Send className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Selesai Ujian</span>
@@ -418,17 +422,17 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit })
       {/* Main Examination Work Area */}
       <main className="flex-1 max-w-7xl w-full mx-auto p-2.5 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
         {/* Left Column: Active Question Container (8 Cols) */}
-        <section className="lg:col-span-8 flex flex-col bg-[#161618] rounded-2xl shadow-sm border border-[#222224] overflow-hidden">
+        <section className="lg:col-span-8 flex flex-col bg-[var(--cbt-bg-card)] rounded-2xl shadow-sm border border-[var(--cbt-border)] overflow-hidden">
           {/* Question Header Bar */}
-          <div className="px-4 sm:px-5 py-3 bg-[#0F0F11] border-b border-[#222224] flex flex-wrap items-center justify-between gap-2">
+          <div className="px-4 sm:px-5 py-3 bg-[var(--cbt-bg-shell)] border-b border-[var(--cbt-border)] flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center space-x-2">
-              <span className="px-2.5 py-1 bg-emerald-600/20 border border-emerald-500/40 text-emerald-400 font-bold text-xs rounded-lg uppercase tracking-wider">
+              <span className="px-2.5 py-1 bg-[var(--cbt-accent-soft)] border border-[var(--cbt-accent-border)] text-[var(--cbt-accent-text)] font-bold text-xs rounded-lg uppercase tracking-wider">
                 No. {currentIndex + 1}
               </span>
-              <span className="text-[11px] font-medium text-[#71717A] bg-[#1C1C1F] border border-[#2D2D31] px-2 py-0.5 rounded-md">
+              <span className="text-[11px] font-medium text-[var(--cbt-text-secondary)] bg-[var(--cbt-bg-card)] border border-[var(--cbt-border-strong)] px-2 py-0.5 rounded-md">
                 Bobot: {currentQuestion?.bobot || 10}
               </span>
-              <span className="text-[10px] sm:text-xs font-semibold text-[#A1A1AA] bg-[#1C1C1F] border border-[#2D2D31] px-2 py-0.5 rounded-md uppercase truncate max-w-[120px] sm:max-w-none">
+              <span className="text-[10px] sm:text-xs font-semibold text-[var(--cbt-text-body)] bg-[var(--cbt-bg-card)] border border-[var(--cbt-border-strong)] px-2 py-0.5 rounded-md uppercase truncate max-w-[120px] sm:max-w-none">
                 {currentQuestion?.tipe.replace(/_/g, ' ')}
               </span>
             </div>
@@ -439,20 +443,20 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit })
                 <button
                   onClick={handleTriggerSync}
                   disabled={isSyncing}
-                  className="flex items-center space-x-1.5 px-2.5 py-1 rounded-lg bg-amber-500/20 text-amber-400 border border-amber-500/40 text-[10px] sm:text-[11px] font-bold transition-all hover:bg-amber-500/30"
+                  className="flex items-center space-x-1.5 px-2.5 py-1 rounded-lg bg-[var(--cbt-amber-bg)] text-[var(--cbt-amber-text)] border border-[var(--cbt-amber-border)] text-[10px] sm:text-[11px] font-bold transition-all hover:opacity-90"
                   title="Klik untuk sinkronkan jawaban ke server sekarang"
                 >
                   <RefreshCw className={`w-3 h-3 ${isSyncing ? 'animate-spin' : ''}`} />
                   <span>{pendingQueueCount} di HP (Sinkronkan)</span>
                 </button>
               ) : isOnline ? (
-                <div className="flex items-center space-x-1.5 text-[10px] sm:text-[11px] text-emerald-400 bg-emerald-950/40 border border-emerald-800/40 px-2 py-0.5 rounded-lg font-medium font-mono">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(16,185,129,0.7)]" />
+                <div className="flex items-center space-x-1.5 text-[10px] sm:text-[11px] text-[var(--cbt-accent-text)] bg-[var(--cbt-accent-soft)] border border-[var(--cbt-accent-border)] px-2 py-0.5 rounded-lg font-medium font-mono">
+                  <span className="w-2 h-2 rounded-full bg-[var(--cbt-accent)]" />
                   <span>Tersinkron di Server</span>
                 </div>
               ) : (
-                <div className="flex items-center space-x-1.5 text-[10px] sm:text-[11px] text-rose-400 bg-rose-950/40 border border-rose-800/40 px-2 py-0.5 rounded-lg font-medium font-mono">
-                  <WifiOff className="w-3 h-3 text-rose-400" />
+                <div className="flex items-center space-x-1.5 text-[10px] sm:text-[11px] text-[var(--cbt-rose-text)] bg-[var(--cbt-rose-bg)] border border-[var(--cbt-rose-border)] px-2 py-0.5 rounded-lg font-medium font-mono">
+                  <WifiOff className="w-3 h-3 text-[var(--cbt-rose-text)]" />
                   <span>Offline (Tersimpan Lokal)</span>
                 </div>
               )}
@@ -460,10 +464,10 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit })
               {/* Emergency Backup Button */}
               <button
                 onClick={handleOpenEmergencyModal}
-                className="p-1.5 rounded-lg bg-[#1C1C1F] hover:bg-[#252529] text-[#A1A1AA] hover:text-white border border-[#2D2D31] text-[10px] font-bold flex items-center space-x-1"
+                className="p-1.5 rounded-lg bg-[var(--cbt-bg-card)] hover:bg-[var(--cbt-bg-elevated)] text-[var(--cbt-text-secondary)] hover:text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] text-[10px] font-bold flex items-center space-x-1"
                 title="Cadangan Jawaban Darurat untuk Pengawas/Proktor"
               >
-                <Download className="w-3 h-3 text-emerald-400" />
+                <Download className="w-3 h-3 text-[var(--cbt-accent-text)]" />
                 <span className="hidden sm:inline">Backup Darurat</span>
               </button>
             </div>
@@ -474,21 +478,21 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit })
             {currentQuestion ? (
               <>
                 {/* Question Text */}
-                <div className={`text-[#E5E5E7] font-medium whitespace-pre-line ${getFontSizeClass()}`}>
+                <div className={`text-[var(--cbt-text-primary)] font-medium whitespace-pre-line ${getFontSizeClass()}`}>
                   {currentQuestion.pertanyaan}
                 </div>
 
                 {/* Math / Formula Rendering Box if available */}
                 {currentQuestion.rumusMath && (
-                  <div className="p-3 bg-[#0E0E10] border border-[#222224] rounded-xl font-mono text-xs sm:text-sm text-[#A1A1AA] overflow-x-auto shadow-inner">
-                    <div className="text-[10px] uppercase font-bold text-[#52525B] mb-1">Rumus / Formula:</div>
-                    <code className="text-emerald-400 font-semibold">{currentQuestion.rumusMath}</code>
+                  <div className="p-3 bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)] rounded-xl font-mono text-xs sm:text-sm text-[var(--cbt-text-secondary)] overflow-x-auto">
+                    <div className="text-[10px] uppercase font-bold text-[var(--cbt-text-muted)] mb-1">Rumus / Formula:</div>
+                    <code className="text-[var(--cbt-accent-text)] font-semibold">{currentQuestion.rumusMath}</code>
                   </div>
                 )}
 
                 {/* Media Image if available */}
                 {currentQuestion.mediaUrl && currentQuestion.mediaType === 'image' && (
-                  <div className="my-3 rounded-xl overflow-hidden border border-[#2D2D31] max-w-md bg-[#0E0E10]">
+                  <div className="my-3 rounded-xl overflow-hidden border border-[var(--cbt-border-strong)] max-w-md bg-[var(--cbt-bg-subtle)]">
                     <img
                       src={currentQuestion.mediaUrl}
                       alt="Gambar Soal"
@@ -498,7 +502,7 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit })
                   </div>
                 )}
 
-                <hr className="border-[#222224] my-3 sm:my-4" />
+                <hr className="border-[var(--cbt-border)] my-3 sm:my-4" />
 
                 {/* Question Interactive Options based on Type */}
 
@@ -513,15 +517,15 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit })
                           onClick={() => handleSelectPGOption(opt.id)}
                           className={`w-full text-left p-3.5 sm:p-4 rounded-xl border transition-all flex items-start space-x-3 min-h-[50px] active:scale-[0.99] ${
                             isSelected
-                              ? 'bg-[#1C1C1F] border-emerald-500/80 shadow-[0_0_12px_rgba(16,185,129,0.15)] text-white'
-                              : 'bg-[#121214] hover:bg-[#1C1C1F] border-[#222224] text-[#D1D1D1]'
+                              ? 'bg-[var(--cbt-accent-soft)] border-[var(--cbt-accent)] shadow-xs text-[var(--cbt-text-primary)] font-medium'
+                              : 'bg-[var(--cbt-bg-subtle)] hover:bg-[var(--cbt-bg-elevated)] border-[var(--cbt-border)] text-[var(--cbt-text-body)]'
                           }`}
                         >
                           <span
                             className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center font-bold text-xs sm:text-sm shrink-0 border transition-all ${
                               isSelected
-                                ? 'bg-emerald-600 text-white border-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.5)]'
-                                : 'bg-[#1C1C1F] text-[#A1A1AA] border-[#2D2D31]'
+                                ? 'bg-[var(--cbt-accent)] text-white border-[var(--cbt-accent)] shadow-xs'
+                                : 'bg-[var(--cbt-bg-card)] text-[var(--cbt-text-secondary)] border-[var(--cbt-border-strong)]'
                             }`}
                           >
                             {opt.id}
@@ -536,7 +540,7 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit })
                 {/* 2. Pilihan Ganda Kompleks (Multi Choice Checkboxes) */}
                 {currentQuestion.tipe === 'pilihan_ganda_kompleks' && (
                   <div className="space-y-2.5">
-                    <div className="text-xs text-[#71717A] italic mb-1">
+                    <div className="text-xs text-[var(--cbt-text-muted)] italic mb-1">
                       * Pilih satu atau lebih jawaban yang menurut Anda benar.
                     </div>
                     {currentQuestion.options?.map(opt => {
@@ -548,15 +552,15 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit })
                           onClick={() => handleTogglePGKompleks(opt.id)}
                           className={`w-full text-left p-3.5 sm:p-4 rounded-xl border transition-all flex items-start space-x-3 min-h-[50px] active:scale-[0.99] ${
                             isChecked
-                              ? 'bg-[#1C1C1F] border-emerald-500/80 shadow-[0_0_12px_rgba(16,185,129,0.15)] text-white'
-                              : 'bg-[#121214] hover:bg-[#1C1C1F] border-[#222224] text-[#D1D1D1]'
+                              ? 'bg-[var(--cbt-accent-soft)] border-[var(--cbt-accent)] shadow-xs text-[var(--cbt-text-primary)] font-medium'
+                              : 'bg-[var(--cbt-bg-subtle)] hover:bg-[var(--cbt-bg-elevated)] border-[var(--cbt-border)] text-[var(--cbt-text-body)]'
                           }`}
                         >
                           <div
                             className={`w-7 h-7 rounded-md flex items-center justify-center text-xs font-bold shrink-0 border transition-all ${
                               isChecked
-                                ? 'bg-emerald-600 text-white border-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.5)]'
-                                : 'bg-[#1C1C1F] text-[#A1A1AA] border-[#2D2D31]'
+                                ? 'bg-[var(--cbt-accent)] text-white border-[var(--cbt-accent)] shadow-xs'
+                                : 'bg-[var(--cbt-bg-card)] text-[var(--cbt-text-secondary)] border-[var(--cbt-border-strong)]'
                             }`}
                           >
                             {isChecked ? <Check className="w-4 h-4" /> : opt.id}
@@ -571,33 +575,33 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit })
                 {/* 3. Benar / Salah Statement Table */}
                 {currentQuestion.tipe === 'benar_salah' && (
                   <div className="space-y-3">
-                    <div className="text-xs text-[#71717A] italic mb-2">
+                    <div className="text-xs text-[var(--cbt-text-muted)] italic mb-2">
                       * Tentukan kebenaran (Benar atau Salah) untuk setiap butir pernyataan di bawah ini:
                     </div>
-                    <div className="border border-[#222224] rounded-xl overflow-hidden shadow-xs">
+                    <div className="border border-[var(--cbt-border)] rounded-xl overflow-hidden shadow-xs">
                       <table className="w-full text-left text-xs sm:text-sm">
-                        <thead className="bg-[#0F0F11] text-[#71717A] font-semibold border-b border-[#222224]">
+                        <thead className="bg-[var(--cbt-bg-shell)] text-[var(--cbt-text-secondary)] font-semibold border-b border-[var(--cbt-border)]">
                           <tr>
                             <th className="p-2.5 sm:p-3 w-8 text-center">No</th>
                             <th className="p-2.5 sm:p-3">Pernyataan</th>
-                            <th className="p-2.5 sm:p-3 w-20 sm:w-24 text-center text-emerald-400">BENAR</th>
-                            <th className="p-2.5 sm:p-3 w-20 sm:w-24 text-center text-rose-400">SALAH</th>
+                            <th className="p-2.5 sm:p-3 w-20 sm:w-24 text-center text-[var(--cbt-accent-text)]">BENAR</th>
+                            <th className="p-2.5 sm:p-3 w-20 sm:w-24 text-center text-[var(--cbt-rose-text)]">SALAH</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-[#222224]">
+                        <tbody className="divide-y divide-[var(--cbt-border)]">
                           {currentQuestion.trueFalseStatements?.map((stmt, idx) => {
                             const val = currentAnswer?.jawaban?.[stmt.id];
                             return (
-                              <tr key={stmt.id} className="hover:bg-[#1C1C1F] transition-colors">
-                                <td className="p-2.5 sm:p-3 text-center font-bold text-[#52525B]">{idx + 1}</td>
-                                <td className="p-2.5 sm:p-3 text-[#E5E5E7]">{stmt.statement}</td>
+                              <tr key={stmt.id} className="hover:bg-[var(--cbt-bg-subtle)] transition-colors">
+                                <td className="p-2.5 sm:p-3 text-center font-bold text-[var(--cbt-text-muted)]">{idx + 1}</td>
+                                <td className="p-2.5 sm:p-3 text-[var(--cbt-text-primary)]">{stmt.statement}</td>
                                 <td className="p-2.5 sm:p-3 text-center">
                                   <input
                                     type="radio"
                                     name={`tf-${stmt.id}`}
                                     checked={val === true}
                                     onChange={() => handleTrueFalseChange(stmt.id, true)}
-                                    className="w-5 h-5 text-emerald-600 focus:ring-emerald-500 cursor-pointer accent-emerald-500"
+                                    className="w-5 h-5 text-emerald-600 focus:ring-emerald-500 cursor-pointer accent-emerald-600"
                                   />
                                 </td>
                                 <td className="p-2.5 sm:p-3 text-center">
@@ -606,7 +610,7 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit })
                                     name={`tf-${stmt.id}`}
                                     checked={val === false}
                                     onChange={() => handleTrueFalseChange(stmt.id, false)}
-                                    className="w-5 h-5 text-rose-600 focus:ring-rose-500 cursor-pointer accent-rose-500"
+                                    className="w-5 h-5 text-rose-600 focus:ring-rose-500 cursor-pointer accent-rose-600"
                                   />
                                 </td>
                               </tr>
@@ -621,7 +625,7 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit })
                 {/* 4. Menjodohkan (Matching Premise to Target Match) */}
                 {currentQuestion.tipe === 'menjodohkan' && (
                   <div className="space-y-3">
-                    <div className="text-xs text-[#71717A] italic mb-2">
+                    <div className="text-xs text-[var(--cbt-text-muted)] italic mb-2">
                       * Pilih pasangan rumus / definisi yang tepat pada setiap premis:
                     </div>
                     <div className="space-y-2.5">
@@ -631,16 +635,16 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit })
                         return (
                           <div
                             key={pair.id}
-                            className="p-3 sm:p-3.5 bg-[#121214] border border-[#222224] rounded-xl grid grid-cols-1 sm:grid-cols-12 gap-2.5 sm:gap-3 items-center"
+                            className="p-3 sm:p-3.5 bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)] rounded-xl grid grid-cols-1 sm:grid-cols-12 gap-2.5 sm:gap-3 items-center"
                           >
-                            <div className="sm:col-span-6 font-semibold text-[#E5E5E7] text-xs sm:text-sm">
+                            <div className="sm:col-span-6 font-semibold text-[var(--cbt-text-primary)] text-xs sm:text-sm">
                               {idx + 1}. {pair.premise}
                             </div>
                             <div className="sm:col-span-6">
                               <select
                                 value={selectedVal}
                                 onChange={e => handleMatchingChange(pair.id, e.target.value)}
-                                className="w-full px-3 py-2.5 text-xs sm:text-sm bg-[#161618] border border-[#2D2D31] text-[#E5E5E7] rounded-lg focus:border-emerald-500 focus:outline-none"
+                                className="w-full px-3 py-2.5 text-xs sm:text-sm bg-[var(--cbt-bg-card)] border border-[var(--cbt-border-strong)] text-[var(--cbt-text-primary)] rounded-lg focus:border-[var(--cbt-accent)] focus:outline-none"
                               >
                                 <option value="">-- Pilih Pasangan Jawaban --</option>
                                 {allMatchOptions.map((opt, oIdx) => (
@@ -660,7 +664,7 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit })
                 {/* 5. Isian Singkat */}
                 {currentQuestion.tipe === 'isian_singkat' && (
                   <div className="space-y-2">
-                    <label className="text-xs font-semibold text-[#A1A1AA]">
+                    <label className="text-xs font-semibold text-[var(--cbt-text-secondary)]">
                       Tuliskan Jawaban Singkat Anda:
                     </label>
                     <input
@@ -668,7 +672,7 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit })
                       value={currentAnswer?.jawaban || ''}
                       onChange={e => handleShortAnswerChange(e.target.value)}
                       placeholder="Ketik jawaban di sini..."
-                      className="w-full px-4 py-3 border border-[#2D2D31] bg-[#121214] rounded-xl text-base font-semibold text-white focus:border-emerald-500 focus:outline-none focus:shadow-[0_0_12px_rgba(16,185,129,0.2)]"
+                      className="w-full px-4 py-3 border border-[var(--cbt-border-strong)] bg-[var(--cbt-bg-subtle)] rounded-xl text-base font-semibold text-[var(--cbt-text-primary)] placeholder-[var(--cbt-text-muted)] focus:border-[var(--cbt-accent)] focus:outline-none"
                     />
                   </div>
                 )}
@@ -676,9 +680,9 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit })
                 {/* 6. Essay */}
                 {currentQuestion.tipe === 'essay' && (
                   <div className="space-y-2">
-                    <label className="text-xs font-semibold text-[#A1A1AA] flex items-center justify-between">
+                    <label className="text-xs font-semibold text-[var(--cbt-text-secondary)] flex items-center justify-between">
                       <span>Uraian / Jawaban Essay Lengkap:</span>
-                      <span className="text-[11px] text-[#71717A] font-mono">
+                      <span className="text-[11px] text-[var(--cbt-text-muted)] font-mono">
                         {String(currentAnswer?.jawaban || '').length} Karakter
                       </span>
                     </label>
@@ -687,26 +691,26 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit })
                       value={currentAnswer?.jawaban || ''}
                       onChange={e => handleEssayChange(e.target.value)}
                       placeholder="Tuliskan uraian langkah perhitungan atau penjelasan lengkap Anda di sini..."
-                      className="w-full p-3.5 sm:p-4 border border-[#2D2D31] bg-[#121214] rounded-xl text-sm text-white focus:border-emerald-500 focus:outline-none leading-relaxed"
+                      className="w-full p-3.5 sm:p-4 border border-[var(--cbt-border-strong)] bg-[var(--cbt-bg-subtle)] rounded-xl text-sm text-[var(--cbt-text-primary)] placeholder-[var(--cbt-text-muted)] focus:border-[var(--cbt-accent)] focus:outline-none leading-relaxed"
                     />
                   </div>
                 )}
               </>
             ) : (
-              <div className="text-center py-12 text-[#52525B]">Pilih nomor soal dari daftar di sebelah kanan.</div>
+              <div className="text-center py-12 text-[var(--cbt-text-muted)]">Pilih nomor soal dari daftar di sebelah kanan.</div>
             )}
           </div>
 
           {/* Bottom Navigation Controls Bar */}
-          <div className="p-3 sm:p-4 bg-[#0F0F11] border-t border-[#222224] flex items-center justify-between gap-2">
+          <div className="p-3 sm:p-4 bg-[var(--cbt-bg-shell)] border-t border-[var(--cbt-border)] flex items-center justify-between gap-2">
             {/* Prev Button */}
             <button
               onClick={() => setCurrentIndex(prev => Math.max(0, prev - 1))}
               disabled={currentIndex === 0}
               className={`flex items-center space-x-1.5 px-3.5 sm:px-4 py-2.5 rounded-xl text-xs font-semibold transition-all min-h-[44px] ${
                 currentIndex === 0
-                  ? 'bg-[#161618] text-[#52525B] cursor-not-allowed border border-[#222224]'
-                  : 'bg-[#1C1C1F] hover:bg-[#252529] text-[#D1D1D1] border border-[#2D2D31] shadow-xs active:scale-95'
+                  ? 'bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-muted)] cursor-not-allowed border border-[var(--cbt-border)] opacity-60'
+                  : 'bg-[var(--cbt-bg-card)] hover:bg-[var(--cbt-bg-elevated)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] shadow-xs active:scale-95'
               }`}
             >
               <ChevronLeft className="w-4 h-4" />
@@ -719,8 +723,8 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit })
                 onClick={() => toggleFlagAnswer(sessionId, currentQuestion.id)}
                 className={`flex items-center space-x-1.5 px-3 sm:px-4 py-2.5 rounded-xl text-xs font-semibold border transition-all min-h-[44px] ${
                   currentAnswer?.isFlagged
-                    ? 'bg-amber-500/20 text-amber-400 border-amber-500/50 shadow-[0_0_8px_rgba(245,158,11,0.2)]'
-                    : 'bg-[#161618] hover:bg-[#1C1C1F] text-[#A1A1AA] border-[#2D2D31]'
+                    ? 'bg-[var(--cbt-amber-bg)] text-[var(--cbt-amber-text)] border-[var(--cbt-amber-border)] shadow-xs'
+                    : 'bg-[var(--cbt-bg-card)] hover:bg-[var(--cbt-bg-elevated)] text-[var(--cbt-text-secondary)] border-[var(--cbt-border-strong)]'
                 }`}
               >
                 <Bookmark className="w-4 h-4" />
@@ -734,8 +738,8 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit })
               disabled={currentIndex === sessionQuestions.length - 1}
               className={`flex items-center space-x-1.5 px-3.5 sm:px-4 py-2.5 rounded-xl text-xs font-semibold transition-all min-h-[44px] ${
                 currentIndex === sessionQuestions.length - 1
-                  ? 'bg-[#161618] text-[#52525B] cursor-not-allowed border border-[#222224]'
-                  : 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-[0_0_12px_rgba(16,185,129,0.3)] active:scale-95'
+                  ? 'bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-muted)] cursor-not-allowed border border-[var(--cbt-border)] opacity-60'
+                  : 'bg-[var(--cbt-accent)] hover:bg-[var(--cbt-accent-hover)] text-white shadow-sm active:scale-95'
               }`}
             >
               <span className="hidden xs:inline">Berikutnya</span>
@@ -747,24 +751,36 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit })
         {/* Right Column: Question Number Palette Grid & Font Controls (Desktop 4 Cols) */}
         <aside className="hidden lg:flex lg:col-span-4 flex-col space-y-4">
           {/* Font Size & Tool Box */}
-          <div className="bg-[#161618] p-4 rounded-2xl shadow-sm border border-[#222224] flex items-center justify-between text-xs">
-            <span className="font-semibold text-[#A1A1AA]">Ukuran Teks:</span>
-            <div className="flex items-center space-x-1 bg-[#121214] p-1 rounded-xl border border-[#222224]">
+          <div className="bg-[var(--cbt-bg-card)] p-4 rounded-2xl shadow-sm border border-[var(--cbt-border)] flex items-center justify-between text-xs">
+            <span className="font-semibold text-[var(--cbt-text-secondary)]">Ukuran Teks:</span>
+            <div className="flex items-center space-x-1 bg-[var(--cbt-bg-subtle)] p-1 rounded-xl border border-[var(--cbt-border)]">
               <button
                 onClick={() => setFontSize('normal')}
-                className={`px-2.5 py-1 rounded-lg font-bold ${fontSize === 'normal' ? 'bg-[#1C1C1F] text-emerald-400 border border-[#2D2D31]' : 'text-[#71717A]'}`}
+                className={`px-2.5 py-1 rounded-lg font-bold transition-colors ${
+                  fontSize === 'normal'
+                    ? 'bg-[var(--cbt-bg-card)] text-[var(--cbt-accent-text)] border border-[var(--cbt-accent-border)] shadow-xs'
+                    : 'text-[var(--cbt-text-muted)] hover:text-[var(--cbt-text-primary)]'
+                }`}
               >
                 A
               </button>
               <button
                 onClick={() => setFontSize('large')}
-                className={`px-2.5 py-1 rounded-lg font-bold text-sm ${fontSize === 'large' ? 'bg-[#1C1C1F] text-emerald-400 border border-[#2D2D31]' : 'text-[#71717A]'}`}
+                className={`px-2.5 py-1 rounded-lg font-bold text-sm transition-colors ${
+                  fontSize === 'large'
+                    ? 'bg-[var(--cbt-bg-card)] text-[var(--cbt-accent-text)] border border-[var(--cbt-accent-border)] shadow-xs'
+                    : 'text-[var(--cbt-text-muted)] hover:text-[var(--cbt-text-primary)]'
+                }`}
               >
                 A+
               </button>
               <button
                 onClick={() => setFontSize('xlarge')}
-                className={`px-2.5 py-1 rounded-lg font-bold text-base ${fontSize === 'xlarge' ? 'bg-[#1C1C1F] text-emerald-400 border border-[#2D2D31]' : 'text-[#71717A]'}`}
+                className={`px-2.5 py-1 rounded-lg font-bold text-base transition-colors ${
+                  fontSize === 'xlarge'
+                    ? 'bg-[var(--cbt-bg-card)] text-[var(--cbt-accent-text)] border border-[var(--cbt-accent-border)] shadow-xs'
+                    : 'text-[var(--cbt-text-muted)] hover:text-[var(--cbt-text-primary)]'
+                }`}
               >
                 A++
               </button>
@@ -772,13 +788,13 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit })
           </div>
 
           {/* Question Palette Card */}
-          <div className="bg-[#161618] p-4 sm:p-5 rounded-2xl shadow-sm border border-[#222224] flex-1 flex flex-col">
-            <div className="flex items-center justify-between pb-3 border-b border-[#222224]">
-              <h2 className="font-bold text-white text-sm flex items-center gap-1.5">
-                <FileText className="w-4 h-4 text-emerald-400" />
+          <div className="bg-[var(--cbt-bg-card)] p-4 sm:p-5 rounded-2xl shadow-sm border border-[var(--cbt-border)] flex-1 flex flex-col">
+            <div className="flex items-center justify-between pb-3 border-b border-[var(--cbt-border)]">
+              <h2 className="font-bold text-[var(--cbt-text-primary)] text-sm flex items-center gap-1.5">
+                <FileText className="w-4 h-4 text-[var(--cbt-accent-text)]" />
                 <span className="uppercase tracking-wider">Nomor Soal</span>
               </h2>
-              <span className="text-xs font-semibold text-emerald-400 bg-emerald-950/50 border border-emerald-800/40 px-2 py-0.5 rounded-full font-mono">
+              <span className="text-xs font-semibold text-[var(--cbt-accent-text)] bg-[var(--cbt-accent-soft)] border border-[var(--cbt-accent-border)] px-2 py-0.5 rounded-full font-mono">
                 {answeredCount} / {session.totalQuestions || sessionQuestions.length} Dijawab
               </span>
             </div>
@@ -791,11 +807,14 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit })
                 const isAnswered = ans?.isAnswered;
                 const isFlagged = ans?.isFlagged;
 
-                let bgClass = 'bg-[#121214] text-[#A1A1AA] hover:bg-[#1C1C1F] border-[#222224]';
+                let bgClass =
+                  'bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-secondary)] hover:bg-[var(--cbt-bg-elevated)] border-[var(--cbt-border)]';
                 if (isFlagged) {
-                  bgClass = 'bg-amber-500/20 text-amber-400 font-bold border-amber-500/50 shadow-[0_0_8px_rgba(245,158,11,0.2)]';
+                  bgClass =
+                    'bg-[var(--cbt-amber-bg)] text-[var(--cbt-amber-text)] font-bold border-[var(--cbt-amber-border)] shadow-xs';
                 } else if (isAnswered) {
-                  bgClass = 'bg-emerald-600/20 text-emerald-400 font-bold border-emerald-500/50 shadow-[0_0_8px_rgba(16,185,129,0.2)]';
+                  bgClass =
+                    'bg-[var(--cbt-accent-soft)] text-[var(--cbt-accent-text)] font-bold border-[var(--cbt-accent-border)] shadow-xs';
                 }
 
                 return (
@@ -803,12 +822,12 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit })
                     key={q.id}
                     onClick={() => setCurrentIndex(idx)}
                     className={`relative h-11 rounded-xl text-xs font-bold border flex flex-col items-center justify-center transition-all ${bgClass} ${
-                      isCurrent ? 'ring-2 ring-emerald-400 ring-offset-2 ring-offset-[#161618] scale-105 z-10' : ''
+                      isCurrent ? 'ring-2 ring-[var(--cbt-accent)] ring-offset-2 ring-offset-[var(--cbt-bg-card)] scale-105 z-10' : ''
                     }`}
                   >
                     <span>{idx + 1}</span>
                     {ans?.jawaban && typeof ans.jawaban === 'string' && ans.jawaban.length <= 2 && (
-                      <span className="text-[9px] opacity-80">{ans.jawaban}</span>
+                      <span className="text-[9px] opacity-85">{ans.jawaban}</span>
                     )}
                   </button>
                 );
@@ -816,17 +835,17 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit })
             </div>
 
             {/* Legend / Keterangan Warna */}
-            <div className="pt-3 border-t border-[#222224] space-y-1.5 text-[11px] text-[#A1A1AA] mt-auto">
+            <div className="pt-3 border-t border-[var(--cbt-border)] space-y-1.5 text-[11px] text-[var(--cbt-text-secondary)] mt-auto">
               <div className="flex items-center space-x-2">
-                <span className="w-3.5 h-3.5 rounded-md bg-emerald-600/30 border border-emerald-500/60" />
+                <span className="w-3.5 h-3.5 rounded-md bg-[var(--cbt-accent-soft)] border border-[var(--cbt-accent-border)]" />
                 <span>Sudah Dijawab ({answeredCount})</span>
               </div>
               <div className="flex items-center space-x-2">
-                <span className="w-3.5 h-3.5 rounded-md bg-amber-500/30 border border-amber-500/60" />
+                <span className="w-3.5 h-3.5 rounded-md bg-[var(--cbt-amber-bg)] border border-[var(--cbt-amber-border)]" />
                 <span>Ragu-ragu ({flaggedCount})</span>
               </div>
               <div className="flex items-center space-x-2">
-                <span className="w-3.5 h-3.5 rounded-md bg-[#121214] border border-[#222224]" />
+                <span className="w-3.5 h-3.5 rounded-md bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)]" />
                 <span>Belum Dijawab ({unansweredCount})</span>
               </div>
             </div>
@@ -836,17 +855,17 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit })
 
       {/* MOBILE DRAWER: Question Palette (Bottom Sheet on Smartphones) */}
       {isMobileDrawerOpen && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex flex-col justify-end lg:hidden animate-in fade-in duration-150">
-          <div className="bg-[#161618] border-t border-[#2D2D31] rounded-t-3xl p-5 max-h-[80vh] overflow-y-auto flex flex-col space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-[#222224]">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex flex-col justify-end lg:hidden animate-in fade-in duration-150">
+          <div className="bg-[var(--cbt-bg-card)] border-t border-[var(--cbt-border-strong)] rounded-t-3xl p-5 max-h-[80vh] overflow-y-auto flex flex-col space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-[var(--cbt-border)]">
               <div className="flex items-center space-x-2">
-                <FileText className="w-4 h-4 text-emerald-400" />
-                <h3 className="font-bold text-white text-sm">Daftar Nomor Soal</h3>
+                <FileText className="w-4 h-4 text-[var(--cbt-accent-text)]" />
+                <h3 className="font-bold text-[var(--cbt-text-primary)] text-sm">Daftar Nomor Soal</h3>
               </div>
 
               <button
                 onClick={() => setIsMobileDrawerOpen(false)}
-                className="p-1.5 rounded-xl bg-[#1C1C1F] text-[#A1A1AA] hover:text-white"
+                className="p-1.5 rounded-xl bg-[var(--cbt-bg-elevated)] text-[var(--cbt-text-secondary)] hover:text-[var(--cbt-text-primary)] border border-[var(--cbt-border)]"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -854,23 +873,29 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit })
 
             {/* Mobile Font Size selector */}
             <div className="flex items-center justify-between text-xs py-1">
-              <span className="text-[#A1A1AA]">Ukuran Teks:</span>
-              <div className="flex items-center space-x-1 bg-[#121214] p-1 rounded-xl border border-[#222224]">
+              <span className="text-[var(--cbt-text-secondary)] font-semibold">Ukuran Teks:</span>
+              <div className="flex items-center space-x-1 bg-[var(--cbt-bg-subtle)] p-1 rounded-xl border border-[var(--cbt-border)]">
                 <button
                   onClick={() => setFontSize('normal')}
-                  className={`px-3 py-1 rounded-lg font-bold ${fontSize === 'normal' ? 'bg-emerald-600 text-white' : 'text-[#71717A]'}`}
+                  className={`px-3 py-1 rounded-lg font-bold ${
+                    fontSize === 'normal' ? 'bg-[var(--cbt-accent)] text-white' : 'text-[var(--cbt-text-muted)]'
+                  }`}
                 >
                   A
                 </button>
                 <button
                   onClick={() => setFontSize('large')}
-                  className={`px-3 py-1 rounded-lg font-bold ${fontSize === 'large' ? 'bg-emerald-600 text-white' : 'text-[#71717A]'}`}
+                  className={`px-3 py-1 rounded-lg font-bold ${
+                    fontSize === 'large' ? 'bg-[var(--cbt-accent)] text-white' : 'text-[var(--cbt-text-muted)]'
+                  }`}
                 >
                   A+
                 </button>
                 <button
                   onClick={() => setFontSize('xlarge')}
-                  className={`px-3 py-1 rounded-lg font-bold ${fontSize === 'xlarge' ? 'bg-emerald-600 text-white' : 'text-[#71717A]'}`}
+                  className={`px-3 py-1 rounded-lg font-bold ${
+                    fontSize === 'xlarge' ? 'bg-[var(--cbt-accent)] text-white' : 'text-[var(--cbt-text-muted)]'
+                  }`}
                 >
                   A++
                 </button>
@@ -885,11 +910,11 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit })
                 const isAnswered = ans?.isAnswered;
                 const isFlagged = ans?.isFlagged;
 
-                let bgClass = 'bg-[#121214] text-[#A1A1AA] border-[#222224]';
+                let bgClass = 'bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-secondary)] border-[var(--cbt-border)]';
                 if (isFlagged) {
-                  bgClass = 'bg-amber-500/20 text-amber-400 font-bold border-amber-500/50';
+                  bgClass = 'bg-[var(--cbt-amber-bg)] text-[var(--cbt-amber-text)] font-bold border-[var(--cbt-amber-border)]';
                 } else if (isAnswered) {
-                  bgClass = 'bg-emerald-600/20 text-emerald-400 font-bold border-emerald-500/50';
+                  bgClass = 'bg-[var(--cbt-accent-soft)] text-[var(--cbt-accent-text)] font-bold border-[var(--cbt-accent-border)]';
                 }
 
                 return (
@@ -900,12 +925,12 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit })
                       setIsMobileDrawerOpen(false);
                     }}
                     className={`h-12 rounded-xl text-xs font-bold border flex flex-col items-center justify-center ${bgClass} ${
-                      isCurrent ? 'ring-2 ring-emerald-400 scale-105 z-10' : ''
+                      isCurrent ? 'ring-2 ring-[var(--cbt-accent)] scale-105 z-10' : ''
                     }`}
                   >
                     <span>{idx + 1}</span>
                     {ans?.jawaban && typeof ans.jawaban === 'string' && ans.jawaban.length <= 2 && (
-                      <span className="text-[9px] opacity-80">{ans.jawaban}</span>
+                      <span className="text-[9px] opacity-85">{ans.jawaban}</span>
                     )}
                   </button>
                 );
@@ -913,15 +938,15 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit })
             </div>
 
             {/* Mobile Legends */}
-            <div className="pt-2 border-t border-[#222224] flex items-center justify-around text-[10px] text-[#A1A1AA]">
-              <span className="text-emerald-400">● {answeredCount} Dijawab</span>
-              <span className="text-amber-400">● {flaggedCount} Ragu</span>
-              <span className="text-[#71717A]">● {unansweredCount} Kosong</span>
+            <div className="pt-2 border-t border-[var(--cbt-border)] flex items-center justify-around text-[10px] text-[var(--cbt-text-secondary)]">
+              <span className="text-[var(--cbt-accent-text)] font-semibold">● {answeredCount} Dijawab</span>
+              <span className="text-[var(--cbt-amber-text)] font-semibold">● {flaggedCount} Ragu</span>
+              <span className="text-[var(--cbt-text-muted)] font-semibold">● {unansweredCount} Kosong</span>
             </div>
 
             <button
               onClick={() => setIsMobileDrawerOpen(false)}
-              className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl text-xs"
+              className="w-full py-3 bg-[var(--cbt-accent)] hover:bg-[var(--cbt-accent-hover)] text-white font-bold rounded-xl text-xs"
             >
               Tutup & Lanjutkan Soal No. {currentIndex + 1}
             </button>
@@ -931,37 +956,37 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit })
 
       {/* Confirmation Modal to Selesai Ujian */}
       {showConfirmModal && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-xs flex items-center justify-center z-50 p-4">
-          <div className="bg-[#161618] rounded-2xl shadow-2xl max-w-lg w-full p-5 sm:p-6 border border-[#2D2D31] animate-in fade-in zoom-in-95 duration-150 text-[#D1D1D1]">
-            <div className="flex items-center space-x-3 text-emerald-400 mb-3">
-              <div className="w-10 h-10 rounded-xl bg-[#1C1C1F] border border-emerald-500/30 flex items-center justify-center">
-                <Sparkles className="w-5 h-5 text-emerald-400" />
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center z-50 p-4">
+          <div className="bg-[var(--cbt-bg-card)] rounded-2xl shadow-2xl max-w-lg w-full p-5 sm:p-6 border border-[var(--cbt-border-strong)] animate-in fade-in zoom-in-95 duration-150 text-[var(--cbt-text-body)]">
+            <div className="flex items-center space-x-3 text-[var(--cbt-accent-text)] mb-3">
+              <div className="w-10 h-10 rounded-xl bg-[var(--cbt-accent-soft)] border border-[var(--cbt-accent-border)] flex items-center justify-center">
+                <Sparkles className="w-5 h-5 text-[var(--cbt-accent-text)]" />
               </div>
               <div>
-                <h3 className="font-bold text-base sm:text-lg text-white">Konfirmasi Selesai Ujian</h3>
-                <p className="text-xs text-[#71717A]">Periksa kembali rekapitulasi pengerjaan Anda</p>
+                <h3 className="font-bold text-base sm:text-lg text-[var(--cbt-text-primary)]">Konfirmasi Selesai Ujian</h3>
+                <p className="text-xs text-[var(--cbt-text-muted)]">Periksa kembali rekapitulasi pengerjaan Anda</p>
               </div>
             </div>
 
             {/* Summary Statistics Card */}
-            <div className="grid grid-cols-3 gap-2.5 sm:gap-3 p-3.5 sm:p-4 bg-[#121214] rounded-xl border border-[#222224] my-4 text-center">
-              <div className="p-2 bg-emerald-950/40 border border-emerald-800/40 rounded-lg">
-                <div className="text-lg sm:text-xl font-bold text-emerald-400 font-mono">{answeredCount}</div>
-                <div className="text-[10px] font-semibold text-emerald-400/80">Sudah Dijawab</div>
+            <div className="grid grid-cols-3 gap-2.5 sm:gap-3 p-3.5 sm:p-4 bg-[var(--cbt-bg-subtle)] rounded-xl border border-[var(--cbt-border)] my-4 text-center">
+              <div className="p-2 bg-[var(--cbt-accent-soft)] border border-[var(--cbt-accent-border)] rounded-lg">
+                <div className="text-lg sm:text-xl font-bold text-[var(--cbt-accent-text)] font-mono">{answeredCount}</div>
+                <div className="text-[10px] font-semibold text-[var(--cbt-accent-text)]">Sudah Dijawab</div>
               </div>
-              <div className="p-2 bg-amber-950/40 border border-amber-800/40 rounded-lg">
-                <div className="text-lg sm:text-xl font-bold text-amber-400 font-mono">{flaggedCount}</div>
-                <div className="text-[10px] font-semibold text-amber-400/80">Ragu-ragu</div>
+              <div className="p-2 bg-[var(--cbt-amber-bg)] border border-[var(--cbt-amber-border)] rounded-lg">
+                <div className="text-lg sm:text-xl font-bold text-[var(--cbt-amber-text)] font-mono">{flaggedCount}</div>
+                <div className="text-[10px] font-semibold text-[var(--cbt-amber-text)]">Ragu-ragu</div>
               </div>
-              <div className="p-2 bg-rose-950/40 border border-rose-800/40 rounded-lg">
-                <div className="text-lg sm:text-xl font-bold text-rose-400 font-mono">{unansweredCount}</div>
-                <div className="text-[10px] font-semibold text-rose-400/80">Belum Dijawab</div>
+              <div className="p-2 bg-[var(--cbt-rose-bg)] border border-[var(--cbt-rose-border)] rounded-lg">
+                <div className="text-lg sm:text-xl font-bold text-[var(--cbt-rose-text)] font-mono">{unansweredCount}</div>
+                <div className="text-[10px] font-semibold text-[var(--cbt-rose-text)]">Belum Dijawab</div>
               </div>
             </div>
 
             {unansweredCount > 0 && (
-              <div className="p-3 bg-amber-950/30 border border-amber-800/40 rounded-xl flex items-start space-x-2 text-xs text-amber-300 mb-4">
-                <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+              <div className="p-3 bg-[var(--cbt-amber-bg)] border border-[var(--cbt-amber-border)] rounded-xl flex items-start space-x-2 text-xs text-[var(--cbt-amber-text)] mb-4">
+                <AlertCircle className="w-4 h-4 text-[var(--cbt-amber-text)] shrink-0 mt-0.5" />
                 <span>
                   Peringatan: Masih terdapat <strong>{unansweredCount} butir soal yang belum Anda jawab</strong>. Anda disarankan memeriksa kembali sebelum mengumpulkan.
                 </span>
@@ -969,12 +994,12 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit })
             )}
 
             {/* Integrity Checkbox */}
-            <label className="flex items-start space-x-2.5 p-3 rounded-xl bg-[#121214] border border-[#222224] text-xs text-[#A1A1AA] cursor-pointer mb-5">
+            <label className="flex items-start space-x-2.5 p-3 rounded-xl bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)] text-xs text-[var(--cbt-text-secondary)] cursor-pointer mb-5">
               <input
                 type="checkbox"
                 checked={confirmChecked}
                 onChange={e => setConfirmChecked(e.target.checked)}
-                className="w-4 h-4 text-emerald-600 rounded-md focus:ring-emerald-500 mt-0.5 accent-emerald-500"
+                className="w-4 h-4 text-[var(--cbt-accent)] rounded-md focus:ring-[var(--cbt-accent)] mt-0.5 accent-[var(--cbt-accent)]"
               />
               <span>
                 Saya telah memeriksa seluruh jawaban saya dan yakin ingin mengakhiri sesi ujian CBT ini secara final.
@@ -985,17 +1010,17 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit })
             <div className="flex items-center justify-end space-x-3">
               <button
                 onClick={() => setShowConfirmModal(false)}
-                className="px-4 py-2 text-xs font-semibold text-[#A1A1AA] hover:bg-[#1C1C1F] rounded-xl transition-colors border border-transparent hover:border-[#2D2D31]"
+                className="px-4 py-2 text-xs font-semibold text-[var(--cbt-text-secondary)] hover:bg-[var(--cbt-bg-elevated)] rounded-xl transition-colors border border-transparent hover:border-[var(--cbt-border-strong)]"
               >
                 Batal, Kembali
               </button>
               <button
                 disabled={!confirmChecked}
                 onClick={handleFinishSubmit}
-                className={`px-5 py-2.5 text-xs font-bold rounded-xl text-white shadow-md transition-all ${
+                className={`px-5 py-2.5 text-xs font-bold rounded-xl shadow-md transition-all ${
                   confirmChecked
-                    ? 'bg-emerald-600 hover:bg-emerald-500 cursor-pointer active:scale-95 shadow-[0_0_12px_rgba(16,185,129,0.3)]'
-                    : 'bg-[#1C1C1F] cursor-not-allowed text-[#52525B] border border-[#222224]'
+                    ? 'bg-[var(--cbt-accent)] hover:bg-[var(--cbt-accent-hover)] text-white cursor-pointer active:scale-95'
+                    : 'bg-[var(--cbt-bg-subtle)] cursor-not-allowed text-[var(--cbt-text-muted)] border border-[var(--cbt-border)]'
                 }`}
               >
                 Ya, Kumpulkan Jawaban
@@ -1007,50 +1032,50 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit })
 
       {/* Emergency Answer Backup Modal */}
       {showEmergencyModal && emergencyBackupData && (
-        <div className="fixed inset-0 bg-black/85 backdrop-blur-xs flex items-center justify-center z-50 p-4">
-          <div className="bg-[#161618] rounded-2xl shadow-2xl max-w-lg w-full p-5 sm:p-6 border border-[#2D2D31] animate-in fade-in zoom-in-95 duration-150 text-[#D1D1D1]">
-            <div className="flex items-center justify-between pb-3 border-b border-[#222224] mb-4">
-              <div className="flex items-center space-x-3 text-emerald-400">
-                <div className="w-10 h-10 rounded-xl bg-[#1C1C1F] border border-emerald-500/30 flex items-center justify-center">
-                  <ShieldCheck className="w-5 h-5 text-emerald-400" />
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center z-50 p-4">
+          <div className="bg-[var(--cbt-bg-card)] rounded-2xl shadow-2xl max-w-lg w-full p-5 sm:p-6 border border-[var(--cbt-border-strong)] animate-in fade-in zoom-in-95 duration-150 text-[var(--cbt-text-body)]">
+            <div className="flex items-center justify-between pb-3 border-b border-[var(--cbt-border)] mb-4">
+              <div className="flex items-center space-x-3 text-[var(--cbt-accent-text)]">
+                <div className="w-10 h-10 rounded-xl bg-[var(--cbt-accent-soft)] border border-[var(--cbt-accent-border)] flex items-center justify-center">
+                  <ShieldCheck className="w-5 h-5 text-[var(--cbt-accent-text)]" />
                 </div>
                 <div>
-                  <h3 className="font-bold text-base text-white">Cadangan Jawaban Darurat Siswa</h3>
-                  <p className="text-xs text-[#71717A]">Protokol Pemulihan Offline CBT Madrasah</p>
+                  <h3 className="font-bold text-base text-[var(--cbt-text-primary)]">Cadangan Jawaban Darurat Siswa</h3>
+                  <p className="text-xs text-[var(--cbt-text-muted)]">Protokol Pemulihan Offline CBT Madrasah</p>
                 </div>
               </div>
               <button
                 onClick={() => setShowEmergencyModal(false)}
-                className="p-1.5 rounded-xl bg-[#1C1C1F] text-[#A1A1AA] hover:text-white"
+                className="p-1.5 rounded-xl bg-[var(--cbt-bg-elevated)] text-[var(--cbt-text-secondary)] hover:text-[var(--cbt-text-primary)] border border-[var(--cbt-border)]"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             <div className="space-y-3.5">
-              <div className="p-3 bg-[#121214] border border-[#222224] rounded-xl text-xs space-y-1.5">
+              <div className="p-3 bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)] rounded-xl text-xs space-y-1.5">
                 <div className="flex justify-between">
-                  <span className="text-[#71717A]">Nama Siswa:</span>
-                  <span className="font-semibold text-white">{session.studentName}</span>
+                  <span className="text-[var(--cbt-text-muted)]">Nama Siswa:</span>
+                  <span className="font-semibold text-[var(--cbt-text-primary)]">{session.studentName}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-[#71717A]">NISN / ID:</span>
-                  <span className="font-mono text-emerald-400 font-semibold">{session.nisn}</span>
+                  <span className="text-[var(--cbt-text-muted)]">NISN / ID:</span>
+                  <span className="font-mono text-[var(--cbt-accent-text)] font-semibold">{session.nisn}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-[#71717A]">Total Jawaban Tersimpan:</span>
-                  <span className="font-bold text-white">{answeredCount} dari {session.totalQuestions} Soal</span>
+                  <span className="text-[var(--cbt-text-muted)]">Total Jawaban Tersimpan:</span>
+                  <span className="font-bold text-[var(--cbt-text-primary)]">{answeredCount} dari {session.totalQuestions} Soal</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-[#71717A]">Status Sinkronisasi:</span>
-                  <span className={pendingQueueCount === 0 ? 'text-emerald-400 font-semibold' : 'text-amber-400 font-semibold'}>
+                  <span className="text-[var(--cbt-text-muted)]">Status Sinkronisasi:</span>
+                  <span className={pendingQueueCount === 0 ? 'text-[var(--cbt-accent-text)] font-semibold' : 'text-[var(--cbt-amber-text)] font-semibold'}>
                     {pendingQueueCount === 0 ? 'Tersinkron Penuh' : `${pendingQueueCount} Jawaban Tersimpan Lokal di HP`}
                   </span>
                 </div>
               </div>
 
-              <div className="p-3 bg-emerald-950/30 border border-emerald-800/40 rounded-xl text-xs text-emerald-300 space-y-1">
-                <div className="font-bold flex items-center gap-1.5 text-emerald-400">
+              <div className="p-3 bg-[var(--cbt-accent-soft)] border border-[var(--cbt-accent-border)] rounded-xl text-xs text-[var(--cbt-accent-text)] space-y-1">
+                <div className="font-bold flex items-center gap-1.5 text-[var(--cbt-accent-text)]">
                   <Database className="w-4 h-4" />
                   <span>Petunjuk untuk Peserta & Proktor:</span>
                 </div>
@@ -1060,33 +1085,33 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit })
               </div>
 
               {/* QR Code section for instant optical verification */}
-              <div className="bg-[#121214] border border-[#222224] rounded-xl p-3 flex flex-col items-center justify-center">
-                <div className="text-[11px] font-semibold text-[#A1A1AA] mb-2 flex items-center gap-1">
-                  <QrCode className="w-3.5 h-3.5 text-emerald-400" />
+              <div className="bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)] rounded-xl p-3 flex flex-col items-center justify-center">
+                <div className="text-[11px] font-semibold text-[var(--cbt-text-secondary)] mb-2 flex items-center gap-1">
+                  <QrCode className="w-3.5 h-3.5 text-[var(--cbt-accent-text)]" />
                   <span>Kode Verifikasi Sesi & Checksum Pengawas</span>
                 </div>
-                <div className="p-2 bg-white rounded-xl">
+                <div className="p-2 bg-white rounded-xl border border-[var(--cbt-border)]">
                   <QRCodeDisplay
                     url={`CBT-MADRASAH:${session.studentId}:${examId}:${answeredCount}:${session.nisn}`}
                     size={130}
                   />
                 </div>
-                <div className="text-[10px] text-[#71717A] mt-2 font-mono truncate max-w-full">
+                <div className="text-[10px] text-[var(--cbt-text-muted)] mt-2 font-mono truncate max-w-full">
                   HASH: {session.id.substring(0, 24)}...
                 </div>
               </div>
             </div>
 
-            <div className="flex items-center justify-end space-x-2.5 mt-5 pt-3 border-t border-[#222224]">
+            <div className="flex items-center justify-end space-x-2.5 mt-5 pt-3 border-t border-[var(--cbt-border)]">
               <button
                 onClick={() => setShowEmergencyModal(false)}
-                className="px-4 py-2 text-xs font-semibold text-[#A1A1AA] hover:bg-[#1C1C1F] rounded-xl transition-colors"
+                className="px-4 py-2 text-xs font-semibold text-[var(--cbt-text-secondary)] hover:bg-[var(--cbt-bg-elevated)] rounded-xl transition-colors"
               >
                 Tutup
               </button>
               <button
                 onClick={handleDownloadBackupFile}
-                className="flex items-center space-x-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl shadow-md transition-all active:scale-95"
+                className="flex items-center space-x-1.5 px-4 py-2 bg-[var(--cbt-accent)] hover:bg-[var(--cbt-accent-hover)] text-white text-xs font-bold rounded-xl shadow-md transition-all active:scale-95"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>Unduh Berkas Jawaban (.cbt)</span>

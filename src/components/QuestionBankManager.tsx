@@ -358,14 +358,14 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
   return (
     <div className="space-y-6">
       {/* Top Header Card */}
-      <div className="bg-[#161618] p-5 sm:p-6 rounded-2xl shadow-sm border border-[#222224] flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+      <div className="bg-[var(--cbt-bg-card)] p-5 sm:p-6 rounded-2xl shadow-sm border border-[var(--cbt-border)] flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div className="flex items-center space-x-3">
-          <div className="p-3 bg-[#1C1C1F] text-emerald-400 border border-[#2D2D31] rounded-2xl">
+          <div className="p-3 bg-[var(--cbt-accent-soft)] text-[var(--cbt-accent-text)] border border-[var(--cbt-accent-border)] rounded-2xl">
             <BookOpen className="w-6 h-6" />
           </div>
           <div>
-            <h1 className="text-xl font-bold text-white tracking-tight">Manajemen Bank Soal</h1>
-            <p className="text-xs text-[#71717A]">
+            <h1 className="text-xl font-bold text-[var(--cbt-text-primary)] tracking-tight">Manajemen Bank Soal</h1>
+            <p className="text-xs text-[var(--cbt-text-secondary)]">
               Buat dan kelola bank soal lengkap dengan 6 tipe soal, rumus matematika, dan impor Excel.
             </p>
           </div>
@@ -374,7 +374,7 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
         <div className="flex items-center space-x-2.5">
           <button
             onClick={() => openBankModal()}
-            className="flex items-center space-x-1.5 px-3.5 py-2 bg-[#1C1C1F] hover:bg-[#252529] text-[#D1D1D1] border border-[#2D2D31] text-xs font-bold rounded-xl transition-all shadow-xs"
+            className="flex items-center space-x-1.5 px-3.5 py-2 bg-[var(--cbt-bg-subtle)] hover:bg-[var(--cbt-bg-elevated)] text-[var(--cbt-text-body)] border border-[var(--cbt-border-strong)] text-xs font-bold rounded-xl transition-all shadow-xs"
           >
             <Plus className="w-4 h-4" />
             <span>Buat Bank Soal</span>
@@ -383,7 +383,7 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
           {activeBank && (
             <button
               onClick={() => openQuestionModal()}
-              className="flex items-center space-x-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl transition-all shadow-[0_0_12px_rgba(16,185,129,0.3)] active:scale-95"
+              className="flex items-center space-x-1.5 px-4 py-2 bg-[var(--cbt-accent)] hover:bg-[var(--cbt-accent-hover)] text-white text-xs font-bold rounded-xl transition-all shadow-sm active:scale-95"
             >
               <PlusCircle className="w-4 h-4" />
               <span>Tambah Butir Soal</span>
@@ -396,14 +396,14 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left: Bank Soal List (4 Cols) */}
         <div className="lg:col-span-4 space-y-3">
-          <div className="bg-[#161618] p-4 rounded-2xl shadow-sm border border-[#222224]">
-            <div className="flex items-center justify-between pb-3 border-b border-[#222224]">
-              <span className="text-xs font-bold text-white uppercase tracking-wider">
+          <div className="bg-[var(--cbt-bg-card)] p-4 rounded-2xl shadow-sm border border-[var(--cbt-border)]">
+            <div className="flex items-center justify-between pb-3 border-b border-[var(--cbt-border)]">
+              <span className="text-xs font-bold text-[var(--cbt-text-primary)] uppercase tracking-wider">
                 Daftar Bank Soal ({questionBanks.length})
               </span>
               <button
                 onClick={() => openBankModal()}
-                className="text-xs font-semibold text-emerald-400 hover:underline"
+                className="text-xs font-semibold text-[var(--cbt-accent-text)] hover:underline"
               >
                 + Tambah
               </button>
@@ -419,12 +419,12 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
                     onClick={() => setSelectedBankId(b.id)}
                     className={`p-3.5 rounded-xl border cursor-pointer transition-all ${
                       isSelected
-                        ? 'bg-[#1C1C1F] border-emerald-500/80 shadow-[0_0_12px_rgba(16,185,129,0.15)] text-white'
-                        : 'bg-[#121214] hover:bg-[#1C1C1F] border-[#222224] text-[#D1D1D1]'
+                        ? 'bg-[var(--cbt-accent-soft)] border-[var(--cbt-accent)] shadow-xs text-[var(--cbt-text-primary)]'
+                        : 'bg-[var(--cbt-bg-subtle)] hover:bg-[var(--cbt-bg-elevated)] border-[var(--cbt-border)] text-[var(--cbt-text-body)]'
                     }`}
                   >
                     <div className="flex items-center justify-between">
-                      <span className="font-mono text-[10px] font-bold text-emerald-400 bg-emerald-950/50 border border-emerald-800/40 px-2 py-0.5 rounded-md">
+                      <span className="font-mono text-[10px] font-bold text-[var(--cbt-accent-text)] bg-[var(--cbt-bg-card)] border border-[var(--cbt-accent-border)] px-2 py-0.5 rounded-md">
                         {b.kodeBank}
                       </span>
                       <div className="flex items-center space-x-1">
@@ -433,7 +433,7 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
                             e.stopPropagation();
                             openBankModal(b);
                           }}
-                          className="p-1 text-[#71717A] hover:text-white"
+                          className="p-1 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-text-primary)]"
                           title="Edit Bank Soal"
                         >
                           <Edit className="w-3.5 h-3.5" />
@@ -445,7 +445,7 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
                               deleteQuestionBank(b.id);
                             }
                           }}
-                          className="p-1 text-[#71717A] hover:text-rose-400"
+                          className="p-1 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-rose-text)]"
                           title="Hapus Bank Soal"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -453,13 +453,13 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
                       </div>
                     </div>
 
-                    <h3 className="text-xs font-bold text-white mt-1.5 line-clamp-2">
+                    <h3 className="text-xs font-bold text-[var(--cbt-text-primary)] mt-1.5 line-clamp-2">
                       {b.namaBank}
                     </h3>
 
-                    <div className="text-[11px] text-[#71717A] mt-1 flex items-center justify-between">
+                    <div className="text-[11px] text-[var(--cbt-text-muted)] mt-1 flex items-center justify-between">
                       <span>{b.subjectName} (Kls {b.tingkat})</span>
-                      <span className="font-bold text-[#A1A1AA] font-mono">{totalQ} Butir Soal</span>
+                      <span className="font-bold text-[var(--cbt-text-secondary)] font-mono">{totalQ} Butir Soal</span>
                     </div>
                   </div>
                 );
@@ -473,16 +473,16 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
           {activeBank ? (
             <>
               {/* Active Bank Header Card */}
-              <div className="bg-[#161618] p-4 sm:p-5 rounded-2xl shadow-sm border border-[#222224]">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-[#222224] gap-2">
+              <div className="bg-[var(--cbt-bg-card)] p-4 sm:p-5 rounded-2xl shadow-sm border border-[var(--cbt-border)]">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-[var(--cbt-border)] gap-2">
                   <div>
-                    <span className="text-[10px] font-mono font-bold text-emerald-400 uppercase bg-emerald-950/50 border border-emerald-800/40 px-2 py-0.5 rounded">
+                    <span className="text-[10px] font-mono font-bold text-[var(--cbt-accent-text)] uppercase bg-[var(--cbt-accent-soft)] border border-[var(--cbt-accent-border)] px-2 py-0.5 rounded">
                       {activeBank.kodeBank}
                     </span>
-                    <h2 className="text-base font-bold text-white mt-1">
+                    <h2 className="text-base font-bold text-[var(--cbt-text-primary)] mt-1">
                       {activeBank.namaBank}
                     </h2>
-                    <p className="text-xs text-[#71717A]">
+                    <p className="text-xs text-[var(--cbt-text-secondary)]">
                       Mapel: {activeBank.subjectName} | Guru: {activeBank.guruName} | Materi: {activeBank.materi}
                     </p>
                   </div>
@@ -500,7 +500,7 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
                           onNavigateToKisiKisi(activeBank.id);
                         }
                       }}
-                      className="flex items-center space-x-1.5 px-3 py-1.5 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-400 border border-emerald-500/40 text-xs font-bold rounded-lg transition-colors whitespace-nowrap shrink-0"
+                      className="flex items-center space-x-1.5 px-3 py-1.5 bg-[var(--cbt-accent-soft)] hover:bg-[var(--cbt-bg-elevated)] text-[var(--cbt-accent-text)] border border-[var(--cbt-accent-border)] text-xs font-bold rounded-lg transition-colors whitespace-nowrap shrink-0"
                       title="Selesai membuat soal & buka Kisi-Kisi Soal otomatis"
                     >
                       <ListChecks className="w-3.5 h-3.5" />
@@ -509,14 +509,14 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
 
                     <button
                       onClick={() => exportQuestionsToExcel(bankQuestions, activeBank.namaBank)}
-                      className="flex items-center space-x-1 px-3 py-1.5 bg-[#1C1C1F] hover:bg-[#252529] text-[#D1D1D1] border border-[#2D2D31] text-xs font-semibold rounded-lg transition-colors"
+                      className="flex items-center space-x-1 px-3 py-1.5 bg-[var(--cbt-bg-subtle)] hover:bg-[var(--cbt-bg-elevated)] text-[var(--cbt-text-body)] border border-[var(--cbt-border-strong)] text-xs font-semibold rounded-lg transition-colors"
                       title="Export Butir Soal ke Excel"
                     >
                       <Download className="w-3.5 h-3.5" />
                       <span>Export</span>
                     </button>
 
-                    <label className="flex items-center space-x-1 px-3 py-1.5 bg-emerald-950/50 hover:bg-emerald-900/50 text-emerald-400 text-xs font-semibold rounded-lg cursor-pointer transition-colors border border-emerald-800/40">
+                    <label className="flex items-center space-x-1 px-3 py-1.5 bg-[var(--cbt-accent-soft)] hover:bg-[var(--cbt-bg-elevated)] text-[var(--cbt-accent-text)] text-xs font-semibold rounded-lg cursor-pointer transition-colors border border-[var(--cbt-accent-border)]">
                       <Upload className="w-3.5 h-3.5" />
                       <span>Import Excel</span>
                       <input
@@ -529,19 +529,19 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
 
                     <button
                       onClick={downloadQuestionTemplate}
-                      className="p-1.5 text-[#71717A] hover:text-white"
+                      className="p-1.5 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-text-primary)]"
                       title="Download Template Excel Soal"
                     >
-                      <FileSpreadsheet className="w-4 h-4 text-emerald-400" />
+                      <FileSpreadsheet className="w-4 h-4 text-[var(--cbt-accent-text)]" />
                     </button>
                   </div>
                 </div>
 
                 {/* Auto Kisi-Kisi Sync Info Strip */}
                 {bankQuestions.length > 0 && (
-                  <div className="mt-3 pt-2.5 border-t border-[#222224]/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px]">
-                    <div className="flex items-center space-x-2 text-[#A1A1AA]">
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <div className="mt-3 pt-2.5 border-t border-[var(--cbt-border)] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px]">
+                    <div className="flex items-center space-x-2 text-[var(--cbt-text-secondary)]">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-[var(--cbt-accent-text)] shrink-0" />
                       <span>
                         Kisi-kisi soal otomatis tersinkron ({kisiKisiList.find(k => k.bankId === activeBank.id)?.items.length || bankQuestions.length} indikator dari {bankQuestions.length} soal)
                       </span>
@@ -552,7 +552,7 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
                           generateKisiKisiForBank(activeBank.id, { silent: true });
                           onNavigateToKisiKisi(activeBank.id);
                         }}
-                        className="text-emerald-400 hover:underline font-semibold text-left sm:text-right whitespace-nowrap shrink-0"
+                        className="text-[var(--cbt-accent-text)] hover:underline font-semibold text-left sm:text-right whitespace-nowrap shrink-0"
                       >
                         Buka Menu Kisi-Kisi Soal →
                       </button>
@@ -563,20 +563,20 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
                 {/* Filters */}
                 <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 mt-3">
                   <div className="sm:col-span-8 relative">
-                    <Search className="w-3.5 h-3.5 text-[#52525B] absolute left-3 top-1/2 -translate-y-1/2" />
+                    <Search className="w-3.5 h-3.5 text-[var(--cbt-text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
                       value={searchQuery}
                       onChange={e => setSearchQuery(e.target.value)}
                       placeholder="Cari butir pertanyaan atau materi..."
-                      className="w-full pl-8 pr-3 py-1.5 text-xs bg-[#121214] border border-[#222224] rounded-lg text-white placeholder-[#52525B] focus:border-emerald-500 focus:outline-none"
+                      className="w-full pl-8 pr-3 py-1.5 text-xs bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)] rounded-lg text-[var(--cbt-text-primary)] placeholder-[var(--cbt-text-muted)] focus:border-[var(--cbt-accent)] focus:outline-none"
                     />
                   </div>
                   <div className="sm:col-span-4">
                     <select
                       value={filterType}
                       onChange={e => setFilterType(e.target.value)}
-                      className="w-full px-3 py-1.5 text-xs bg-[#121214] border border-[#222224] rounded-lg text-[#E5E5E7] focus:border-emerald-500 focus:outline-none"
+                      className="w-full px-3 py-1.5 text-xs bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)] rounded-lg text-[var(--cbt-text-primary)] focus:border-[var(--cbt-accent)] focus:outline-none"
                     >
                       <option value="all">Semua Tipe Soal</option>
                       <option value="pilihan_ganda">Pilihan Ganda</option>
@@ -596,20 +596,20 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
                   filteredQuestions.map((q, idx) => (
                     <div
                       key={q.id}
-                      className="bg-[#161618] p-4 sm:p-5 rounded-2xl shadow-sm border border-[#222224] space-y-3"
+                      className="bg-[var(--cbt-bg-card)] p-4 sm:p-5 rounded-2xl shadow-sm border border-[var(--cbt-border)] space-y-3"
                     >
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center space-x-2">
-                          <span className="px-2.5 py-0.5 bg-emerald-600/30 border border-emerald-500/50 text-emerald-400 font-bold text-xs rounded-md">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <div className="flex items-center flex-wrap gap-2">
+                          <span className="px-2.5 py-0.5 bg-[var(--cbt-accent-soft)] border border-[var(--cbt-accent-border)] text-[var(--cbt-accent-text)] font-bold text-xs rounded-md">
                             Soal #{idx + 1}
                           </span>
-                          <span className="text-[11px] font-semibold text-[#A1A1AA] bg-[#121214] border border-[#222224] px-2 py-0.5 rounded uppercase">
+                          <span className="text-[11px] font-semibold text-[var(--cbt-text-secondary)] bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)] px-2 py-0.5 rounded uppercase">
                             {q.tipe.replace(/_/g, ' ')}
                           </span>
-                          <span className="text-[11px] font-medium text-[#71717A]">
+                          <span className="text-[11px] font-medium text-[var(--cbt-text-muted)]">
                             Bobot: {q.bobot} Poin
                           </span>
-                          <span className="text-[11px] text-amber-400 bg-amber-950/40 border border-amber-800/40 px-2 py-0.5 rounded">
+                          <span className="text-[11px] font-semibold text-[var(--cbt-amber-text)] bg-[var(--cbt-amber-bg)] border border-[var(--cbt-amber-border)] px-2 py-0.5 rounded">
                             {q.tingkatKesulitan}
                           </span>
                         </div>
@@ -618,21 +618,21 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
                         <div className="flex items-center space-x-1">
                           <button
                             onClick={() => setPreviewQuestion(q)}
-                            className="p-1.5 text-[#71717A] hover:bg-[#1C1C1F] hover:text-emerald-400 rounded-lg transition-colors"
+                            className="p-1.5 text-[var(--cbt-text-muted)] hover:bg-[var(--cbt-bg-elevated)] hover:text-[var(--cbt-accent-text)] rounded-lg transition-colors"
                             title="Preview Tampilan Siswa"
                           >
                             <Eye className="w-4 h-4" />
                           </button>
                           <button
                             onClick={() => duplicateQuestion(q.id)}
-                            className="p-1.5 text-[#71717A] hover:bg-[#1C1C1F] hover:text-blue-400 rounded-lg transition-colors"
+                            className="p-1.5 text-[var(--cbt-text-muted)] hover:bg-[var(--cbt-bg-elevated)] hover:text-[var(--cbt-blue-text)] rounded-lg transition-colors"
                             title="Duplikasi Soal"
                           >
                             <Copy className="w-4 h-4" />
                           </button>
                           <button
                             onClick={() => openQuestionModal(q)}
-                            className="p-1.5 text-[#71717A] hover:bg-[#1C1C1F] hover:text-amber-400 rounded-lg transition-colors"
+                            className="p-1.5 text-[var(--cbt-text-muted)] hover:bg-[var(--cbt-bg-elevated)] hover:text-[var(--cbt-amber-text)] rounded-lg transition-colors"
                             title="Edit Soal"
                           >
                             <Edit className="w-4 h-4" />
@@ -643,7 +643,7 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
                                 deleteQuestion(q.id);
                               }
                             }}
-                            className="p-1.5 text-[#71717A] hover:bg-[#1C1C1F] hover:text-rose-400 rounded-lg transition-colors"
+                            className="p-1.5 text-[var(--cbt-text-muted)] hover:bg-[var(--cbt-bg-elevated)] hover:text-[var(--cbt-rose-text)] rounded-lg transition-colors"
                             title="Hapus Soal"
                           >
                             <Trash2 className="w-4 h-4" />
@@ -652,13 +652,13 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
                       </div>
 
                       {/* Question Text */}
-                      <div className="text-xs sm:text-sm text-[#E5E5E7] font-medium whitespace-pre-line leading-relaxed">
+                      <div className="text-xs sm:text-sm text-[var(--cbt-text-primary)] font-medium whitespace-pre-line leading-relaxed">
                         {q.pertanyaan}
                       </div>
 
                       {/* Math LaTeX box if present */}
                       {q.rumusMath && (
-                        <div className="p-2.5 bg-[#0E0E10] border border-[#222224] rounded-lg font-mono text-xs text-emerald-400 font-semibold">
+                        <div className="p-2.5 bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)] rounded-lg font-mono text-xs text-[var(--cbt-accent-text)] font-semibold">
                           LaTeX: {q.rumusMath}
                         </div>
                       )}
@@ -671,15 +671,21 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
                               key={opt.id}
                               className={`p-2 rounded-lg text-xs border flex items-center space-x-2 ${
                                 opt.isCorrect
-                                  ? 'bg-[#1C1C1F] border-emerald-500/80 font-bold text-emerald-400'
-                                  : 'bg-[#121214] border-[#222224] text-[#A1A1AA]'
+                                  ? 'bg-[var(--cbt-accent-soft)] border-[var(--cbt-accent)] font-bold text-[var(--cbt-accent-text)]'
+                                  : 'bg-[var(--cbt-bg-subtle)] border-[var(--cbt-border)] text-[var(--cbt-text-body)]'
                               }`}
                             >
-                              <span className="w-5 h-5 rounded-full bg-[#1C1C1F] border border-[#2D2D31] flex items-center justify-center font-bold text-[10px] shrink-0">
+                              <span
+                                className={`w-5 h-5 rounded-full border flex items-center justify-center font-bold text-[10px] shrink-0 ${
+                                  opt.isCorrect
+                                    ? 'bg-[var(--cbt-accent)] text-white border-[var(--cbt-accent)]'
+                                    : 'bg-[var(--cbt-bg-card)] text-[var(--cbt-text-secondary)] border-[var(--cbt-border-strong)]'
+                                }`}
+                              >
                                 {opt.id}
                               </span>
                               <span className="truncate">{opt.text}</span>
-                              {opt.isCorrect && <span className="ml-auto text-emerald-400 text-[10px]">✓ Kunci</span>}
+                              {opt.isCorrect && <span className="ml-auto text-[var(--cbt-accent-text)] text-[10px]">✓ Kunci</span>}
                             </div>
                           ))}
                         </div>
@@ -687,14 +693,14 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
                     </div>
                   ))
                 ) : (
-                  <div className="bg-[#161618] p-12 rounded-2xl border border-[#222224] text-center text-[#52525B]">
+                  <div className="bg-[var(--cbt-bg-card)] p-12 rounded-2xl border border-[var(--cbt-border)] text-center text-[var(--cbt-text-muted)]">
                     Belum ada butir soal pada bank ini. Klik "Tambah Butir Soal" atau gunakan "Import Excel".
                   </div>
                 )}
               </div>
             </>
           ) : (
-            <div className="bg-[#161618] p-12 rounded-2xl border border-[#222224] text-center text-[#52525B]">
+            <div className="bg-[var(--cbt-bg-card)] p-12 rounded-2xl border border-[var(--cbt-border)] text-center text-[var(--cbt-text-muted)]">
               Pilih bank soal di kolom kiri atau buat bank soal baru.
             </div>
           )}
@@ -703,19 +709,19 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
 
       {/* Modal: Create/Edit Bank Soal */}
       {showBankModal && (
-        <div className="fixed inset-0 bg-black/75 backdrop-blur-xs flex items-center justify-center z-50 p-4">
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center z-50 p-4">
           <form
             onSubmit={handleSaveBank}
-            className="bg-[#161618] rounded-2xl shadow-2xl max-w-lg w-full p-6 border border-[#2D2D31] animate-in fade-in zoom-in-95 duration-150 space-y-4 text-[#D1D1D1]"
+            className="bg-[var(--cbt-bg-card)] rounded-2xl shadow-2xl max-w-lg w-full p-6 border border-[var(--cbt-border-strong)] animate-in fade-in zoom-in-95 duration-150 space-y-4 text-[var(--cbt-text-body)]"
           >
-            <div className="flex items-center justify-between pb-3 border-b border-[#222224]">
-              <h3 className="font-bold text-base text-white">
+            <div className="flex items-center justify-between pb-3 border-b border-[var(--cbt-border)]">
+              <h3 className="font-bold text-base text-[var(--cbt-text-primary)]">
                 {editingBank ? 'Edit Bank Soal' : 'Buat Bank Soal Baru'}
               </h3>
               <button
                 type="button"
                 onClick={() => setShowBankModal(false)}
-                className="p-1 text-[#71717A] hover:text-white"
+                className="p-1 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-text-primary)]"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -723,21 +729,21 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-[#A1A1AA] mb-1">Kode Bank Soal</label>
+                <label className="block text-xs font-semibold text-[var(--cbt-text-secondary)] mb-1">Kode Bank Soal</label>
                 <input
                   type="text"
                   required
                   value={bankKode}
                   onChange={e => setBankKode(e.target.value)}
-                  className="w-full px-3 py-2 text-xs bg-[#121214] border border-[#2D2D31] text-white rounded-xl font-mono focus:border-emerald-500 focus:outline-none"
+                  className="w-full px-3 py-2 text-xs bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] text-[var(--cbt-text-primary)] rounded-xl font-mono focus:border-[var(--cbt-accent)] focus:outline-none"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-[#A1A1AA] mb-1">Tingkat Kelas</label>
+                <label className="block text-xs font-semibold text-[var(--cbt-text-secondary)] mb-1">Tingkat Kelas</label>
                 <select
                   value={bankTingkat}
                   onChange={e => setBankTingkat(e.target.value)}
-                  className="w-full px-3 py-2 text-xs bg-[#121214] border border-[#2D2D31] text-white rounded-xl focus:border-emerald-500 focus:outline-none"
+                  className="w-full px-3 py-2 text-xs bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] text-[var(--cbt-text-primary)] rounded-xl focus:border-[var(--cbt-accent)] focus:outline-none"
                 >
                   <option value="7">Kelas VII (7) MTs</option>
                   <option value="8">Kelas VIII (8) MTs</option>
@@ -750,23 +756,23 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#A1A1AA] mb-1">Nama Bank Soal</label>
+              <label className="block text-xs font-semibold text-[var(--cbt-text-secondary)] mb-1">Nama Bank Soal</label>
               <input
                 type="text"
                 required
                 value={bankNama}
                 onChange={e => setBankNama(e.target.value)}
                 placeholder="Contoh: Bank Soal Asesmen Madrasah Matematika 2026"
-                className="w-full px-3 py-2 text-xs bg-[#121214] border border-[#2D2D31] text-white rounded-xl focus:border-emerald-500 focus:outline-none"
+                className="w-full px-3 py-2 text-xs bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] text-[var(--cbt-text-primary)] placeholder-[var(--cbt-text-muted)] rounded-xl focus:border-[var(--cbt-accent)] focus:outline-none"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#A1A1AA] mb-1">Mata Pelajaran</label>
+              <label className="block text-xs font-semibold text-[var(--cbt-text-secondary)] mb-1">Mata Pelajaran</label>
               <select
                 value={bankSubjectId}
                 onChange={e => setBankSubjectId(e.target.value)}
-                className="w-full px-3 py-2 text-xs bg-[#121214] border border-[#2D2D31] text-white rounded-xl focus:border-emerald-500 focus:outline-none"
+                className="w-full px-3 py-2 text-xs bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] text-[var(--cbt-text-primary)] rounded-xl focus:border-[var(--cbt-accent)] focus:outline-none"
               >
                 {subjects.map(s => (
                   <option key={s.id} value={s.id}>
@@ -777,27 +783,27 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#A1A1AA] mb-1">Cakupan Materi / KD</label>
+              <label className="block text-xs font-semibold text-[var(--cbt-text-secondary)] mb-1">Cakupan Materi / KD</label>
               <textarea
                 rows={3}
                 value={bankMateri}
                 onChange={e => setBankMateri(e.target.value)}
                 placeholder="Tuliskan ringkasan materi atau KD..."
-                className="w-full p-3 text-xs bg-[#121214] border border-[#2D2D31] text-white rounded-xl focus:border-emerald-500 focus:outline-none"
+                className="w-full p-3 text-xs bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] text-[var(--cbt-text-primary)] placeholder-[var(--cbt-text-muted)] rounded-xl focus:border-[var(--cbt-accent)] focus:outline-none"
               />
             </div>
 
-            <div className="pt-3 border-t border-[#222224] flex justify-end space-x-2">
+            <div className="pt-3 border-t border-[var(--cbt-border)] flex justify-end space-x-2">
               <button
                 type="button"
                 onClick={() => setShowBankModal(false)}
-                className="px-4 py-2 text-xs font-semibold text-[#A1A1AA] hover:bg-[#1C1C1F] rounded-xl"
+                className="px-4 py-2 text-xs font-semibold text-[var(--cbt-text-secondary)] hover:bg-[var(--cbt-bg-elevated)] rounded-xl"
               >
                 Batal
               </button>
               <button
                 type="submit"
-                className="px-5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl shadow-md transition-all"
+                className="px-5 py-2 bg-[var(--cbt-accent)] hover:bg-[var(--cbt-accent-hover)] text-white text-xs font-bold rounded-xl shadow-md transition-all"
               >
                 Simpan Bank Soal
               </button>
@@ -808,19 +814,19 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
 
       {/* Modal: Create/Edit Question with 6 Types */}
       {showQuestionModal && (
-        <div className="fixed inset-0 bg-black/75 backdrop-blur-xs flex items-center justify-center z-50 p-4">
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center z-50 p-4">
           <form
             onSubmit={handleSaveQuestion}
-            className="bg-[#161618] rounded-2xl shadow-2xl max-w-3xl w-full p-6 border border-[#2D2D31] max-h-[90vh] flex flex-col animate-in fade-in zoom-in-95 duration-150 text-[#D1D1D1]"
+            className="bg-[var(--cbt-bg-card)] rounded-2xl shadow-2xl max-w-3xl w-full p-6 border border-[var(--cbt-border-strong)] max-h-[90vh] flex flex-col animate-in fade-in zoom-in-95 duration-150 text-[var(--cbt-text-body)]"
           >
-            <div className="flex items-center justify-between pb-3 border-b border-[#222224]">
-              <h3 className="font-bold text-base text-white">
+            <div className="flex items-center justify-between pb-3 border-b border-[var(--cbt-border)]">
+              <h3 className="font-bold text-base text-[var(--cbt-text-primary)]">
                 {editingQuestion ? 'Edit Butir Soal' : 'Tambah Butir Soal Baru'}
               </h3>
               <button
                 type="button"
                 onClick={() => setShowQuestionModal(false)}
-                className="p-1 text-[#71717A] hover:text-white"
+                className="p-1 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-text-primary)]"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -830,11 +836,11 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
               {/* Type, Bobot, Difficulty */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-[#A1A1AA] mb-1">Tipe Soal</label>
+                  <label className="block text-xs font-semibold text-[var(--cbt-text-secondary)] mb-1">Tipe Soal</label>
                   <select
                     value={qTipe}
                     onChange={e => setQTipe(e.target.value as QuestionType)}
-                    className="w-full px-3 py-2 text-xs bg-[#121214] border border-[#2D2D31] text-white rounded-xl focus:border-emerald-500 focus:outline-none"
+                    className="w-full px-3 py-2 text-xs bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] text-[var(--cbt-text-primary)] rounded-xl focus:border-[var(--cbt-accent)] focus:outline-none"
                   >
                     <option value="pilihan_ganda">1. Pilihan Ganda (Tunggal)</option>
                     <option value="pilihan_ganda_kompleks">2. PG Kompleks (Multi Checkbox)</option>
@@ -846,23 +852,23 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-[#A1A1AA] mb-1">Bobot Poin</label>
+                  <label className="block text-xs font-semibold text-[var(--cbt-text-secondary)] mb-1">Bobot Poin</label>
                   <input
                     type="number"
                     min={1}
                     max={100}
                     value={qBobot}
                     onChange={e => setQBobot(Number(e.target.value))}
-                    className="w-full px-3 py-2 text-xs bg-[#121214] border border-[#2D2D31] text-white rounded-xl font-bold font-mono focus:border-emerald-500 focus:outline-none"
+                    className="w-full px-3 py-2 text-xs bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] text-[var(--cbt-text-primary)] rounded-xl font-bold font-mono focus:border-[var(--cbt-accent)] focus:outline-none"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-[#A1A1AA] mb-1">Tingkat Kesulitan</label>
+                  <label className="block text-xs font-semibold text-[var(--cbt-text-secondary)] mb-1">Tingkat Kesulitan</label>
                   <select
                     value={qDifficulty}
                     onChange={e => setQDifficulty(e.target.value as any)}
-                    className="w-full px-3 py-2 text-xs bg-[#121214] border border-[#2D2D31] text-white rounded-xl focus:border-emerald-500 focus:outline-none"
+                    className="w-full px-3 py-2 text-xs bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] text-[var(--cbt-text-primary)] rounded-xl focus:border-[var(--cbt-accent)] focus:outline-none"
                   >
                     <option value="Mudah">Mudah</option>
                     <option value="Sedang">Sedang</option>
@@ -873,37 +879,37 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
 
               {/* Question Text */}
               <div>
-                <label className="block text-xs font-semibold text-[#A1A1AA] mb-1">Teks Pertanyaan</label>
+                <label className="block text-xs font-semibold text-[var(--cbt-text-secondary)] mb-1">Teks Pertanyaan</label>
                 <textarea
                   rows={4}
                   required
                   value={qPertanyaan}
                   onChange={e => setQPertanyaan(e.target.value)}
                   placeholder="Ketik butir soal di sini..."
-                  className="w-full p-3 text-xs sm:text-sm bg-[#121214] border border-[#2D2D31] text-white rounded-xl focus:border-emerald-500 focus:outline-none"
+                  className="w-full p-3 text-xs sm:text-sm bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] text-[var(--cbt-text-primary)] placeholder-[var(--cbt-text-muted)] rounded-xl focus:border-[var(--cbt-accent)] focus:outline-none"
                 />
               </div>
 
               {/* Formula & Media */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-[#A1A1AA] mb-1">Rumus / Formula LaTeX (Opsional)</label>
+                  <label className="block text-xs font-semibold text-[var(--cbt-text-secondary)] mb-1">Rumus / Formula LaTeX (Opsional)</label>
                   <input
                     type="text"
                     value={qRumusMath}
                     onChange={e => setQRumusMath(e.target.value)}
                     placeholder="Contoh: \sqrt{a^2 + b^2}"
-                    className="w-full px-3 py-2 text-xs font-mono bg-[#121214] border border-[#2D2D31] text-emerald-400 rounded-xl focus:border-emerald-500 focus:outline-none"
+                    className="w-full px-3 py-2 text-xs font-mono bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] text-[var(--cbt-accent-text)] placeholder-[var(--cbt-text-muted)] rounded-xl focus:border-[var(--cbt-accent)] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#A1A1AA] mb-1">URL Gambar Media (Opsional)</label>
+                  <label className="block text-xs font-semibold text-[var(--cbt-text-secondary)] mb-1">URL Gambar Media (Opsional)</label>
                   <input
                     type="url"
                     value={qMediaUrl}
                     onChange={e => setQMediaUrl(e.target.value)}
                     placeholder="https://..."
-                    className="w-full px-3 py-2 text-xs bg-[#121214] border border-[#2D2D31] text-white rounded-xl focus:border-emerald-500 focus:outline-none"
+                    className="w-full px-3 py-2 text-xs bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] text-[var(--cbt-text-primary)] placeholder-[var(--cbt-text-muted)] rounded-xl focus:border-[var(--cbt-accent)] focus:outline-none"
                   />
                 </div>
               </div>
@@ -911,7 +917,7 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
               {/* Materi & Kompetensi untuk Kisi-Kisi Otomatis */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-[#A1A1AA] mb-1">
+                  <label className="block text-xs font-semibold text-[var(--cbt-text-secondary)] mb-1">
                     Materi Pokok (Untuk Kisi-Kisi)
                   </label>
                   <input
@@ -919,11 +925,11 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
                     value={qMateri}
                     onChange={e => setQMateri(e.target.value)}
                     placeholder="Contoh: Teorema Pythagoras (Otomatis jika kosong)"
-                    className="w-full px-3 py-2 text-xs bg-[#121214] border border-[#2D2D31] text-white rounded-xl focus:border-emerald-500 focus:outline-none"
+                    className="w-full px-3 py-2 text-xs bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] text-[var(--cbt-text-primary)] placeholder-[var(--cbt-text-muted)] rounded-xl focus:border-[var(--cbt-accent)] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#A1A1AA] mb-1">
+                  <label className="block text-xs font-semibold text-[var(--cbt-text-secondary)] mb-1">
                     Kompetensi / CP (Opsional, auto-generate jika kosong)
                   </label>
                   <input
@@ -931,7 +937,7 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
                     value={qKompetensi}
                     onChange={e => setQKompetensi(e.target.value)}
                     placeholder="Contoh: Penerapan Teorema Pythagoras pada bangun datar"
-                    className="w-full px-3 py-2 text-xs bg-[#121214] border border-[#2D2D31] text-white rounded-xl focus:border-emerald-500 focus:outline-none"
+                    className="w-full px-3 py-2 text-xs bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] text-[var(--cbt-text-primary)] placeholder-[var(--cbt-text-muted)] rounded-xl focus:border-[var(--cbt-accent)] focus:outline-none"
                   />
                 </div>
               </div>
@@ -940,13 +946,13 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
 
               {/* 1 & 2: Pilihan Ganda & Kompleks */}
               {(qTipe === 'pilihan_ganda' || qTipe === 'pilihan_ganda_kompleks') && (
-                <div className="p-4 bg-[#121214] rounded-2xl border border-[#222224] space-y-3">
-                  <div className="text-xs font-bold text-white flex items-center justify-between">
+                <div className="p-4 bg-[var(--cbt-bg-subtle)] rounded-2xl border border-[var(--cbt-border)] space-y-3">
+                  <div className="text-xs font-bold text-[var(--cbt-text-primary)] flex items-center justify-between">
                     <span>Pilihan Opsi Jawaban</span>
-                    <span className="text-[11px] text-[#71717A]">Centang opsi yang merupakan kunci jawaban</span>
+                    <span className="text-[11px] text-[var(--cbt-text-muted)]">Centang opsi yang merupakan kunci jawaban</span>
                   </div>
 
-                  {qOptions.map((opt, idx) => (
+                  {qOptions.map((opt) => (
                     <div key={opt.id} className="flex items-center space-x-2">
                       <button
                         type="button"
@@ -959,8 +965,8 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
                         }}
                         className={`w-8 h-8 rounded-lg font-bold text-xs shrink-0 flex items-center justify-center border transition-all ${
                           opt.isCorrect
-                            ? 'bg-emerald-600 text-white border-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.4)]'
-                            : 'bg-[#1C1C1F] text-[#A1A1AA] border-[#2D2D31]'
+                            ? 'bg-[var(--cbt-accent)] text-white border-[var(--cbt-accent)] shadow-xs'
+                            : 'bg-[var(--cbt-bg-card)] text-[var(--cbt-text-secondary)] border-[var(--cbt-border-strong)]'
                         }`}
                         title="Klik untuk jadikan kunci jawaban"
                       >
@@ -974,7 +980,7 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
                           setQOptions(prev => prev.map(o => (o.id === opt.id ? { ...o, text: val } : o)));
                         }}
                         placeholder={`Teks Opsi ${opt.id}...`}
-                        className="flex-1 px-3 py-2 text-xs bg-[#161618] border border-[#2D2D31] text-white rounded-xl focus:border-emerald-500 focus:outline-none"
+                        className="flex-1 px-3 py-2 text-xs bg-[var(--cbt-bg-card)] border border-[var(--cbt-border-strong)] text-[var(--cbt-text-primary)] placeholder-[var(--cbt-text-muted)] rounded-xl focus:border-[var(--cbt-accent)] focus:outline-none"
                       />
                     </div>
                   ))}
@@ -983,8 +989,8 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
 
               {/* 3: Benar / Salah */}
               {qTipe === 'benar_salah' && (
-                <div className="p-4 bg-[#121214] rounded-2xl border border-[#222224] space-y-3">
-                  <div className="text-xs font-bold text-white">Daftar Pernyataan (Benar / Salah)</div>
+                <div className="p-4 bg-[var(--cbt-bg-subtle)] rounded-2xl border border-[var(--cbt-border)] space-y-3">
+                  <div className="text-xs font-bold text-[var(--cbt-text-primary)]">Daftar Pernyataan (Benar / Salah)</div>
                   {qTFStatements.map((stmt, idx) => (
                     <div key={stmt.id} className="flex items-center space-x-2">
                       <input
@@ -995,7 +1001,7 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
                           setQTFStatements(prev => prev.map(s => (s.id === stmt.id ? { ...s, statement: val } : s)));
                         }}
                         placeholder={`Pernyataan ${idx + 1}...`}
-                        className="flex-1 px-3 py-2 text-xs bg-[#161618] border border-[#2D2D31] text-white rounded-xl focus:border-emerald-500 focus:outline-none"
+                        className="flex-1 px-3 py-2 text-xs bg-[var(--cbt-bg-card)] border border-[var(--cbt-border-strong)] text-[var(--cbt-text-primary)] placeholder-[var(--cbt-text-muted)] rounded-xl focus:border-[var(--cbt-accent)] focus:outline-none"
                       />
                       <select
                         value={stmt.correctValue ? 'true' : 'false'}
@@ -1003,7 +1009,7 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
                           const val = e.target.value === 'true';
                           setQTFStatements(prev => prev.map(s => (s.id === stmt.id ? { ...s, correctValue: val } : s)));
                         }}
-                        className="px-3 py-2 text-xs bg-[#161618] border border-[#2D2D31] rounded-xl font-bold text-emerald-400"
+                        className="px-3 py-2 text-xs bg-[var(--cbt-bg-card)] border border-[var(--cbt-border-strong)] rounded-xl font-bold text-[var(--cbt-accent-text)]"
                       >
                         <option value="true">Kunci: BENAR</option>
                         <option value="false">Kunci: SALAH</option>
@@ -1015,7 +1021,7 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
                     onClick={() =>
                       setQTFStatements(prev => [...prev, { id: 'stmt-' + Date.now(), statement: '', correctValue: true }])
                     }
-                    className="text-xs text-emerald-400 font-semibold hover:underline"
+                    className="text-xs text-[var(--cbt-accent-text)] font-semibold hover:underline"
                   >
                     + Tambah Pernyataan
                   </button>
@@ -1024,8 +1030,8 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
 
               {/* 4: Menjodohkan */}
               {qTipe === 'menjodohkan' && (
-                <div className="p-4 bg-[#121214] rounded-2xl border border-[#222224] space-y-3">
-                  <div className="text-xs font-bold text-white">Pasangan Menjodohkan (Premis & Pasangan)</div>
+                <div className="p-4 bg-[var(--cbt-bg-subtle)] rounded-2xl border border-[var(--cbt-border)] space-y-3">
+                  <div className="text-xs font-bold text-[var(--cbt-text-primary)]">Pasangan Menjodohkan (Premis & Pasangan)</div>
                   {qMatchingPairs.map((pair, idx) => (
                     <div key={pair.id} className="grid grid-cols-2 gap-2">
                       <input
@@ -1036,7 +1042,7 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
                           setQMatchingPairs(prev => prev.map(p => (p.id === pair.id ? { ...p, premise: val } : p)));
                         }}
                         placeholder={`Premis #${idx + 1}`}
-                        className="px-3 py-2 text-xs bg-[#161618] border border-[#2D2D31] text-white rounded-xl"
+                        className="px-3 py-2 text-xs bg-[var(--cbt-bg-card)] border border-[var(--cbt-border-strong)] text-[var(--cbt-text-primary)] placeholder-[var(--cbt-text-muted)] rounded-xl"
                       />
                       <input
                         type="text"
@@ -1046,7 +1052,7 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
                           setQMatchingPairs(prev => prev.map(p => (p.id === pair.id ? { ...p, match: val } : p)));
                         }}
                         placeholder={`Pasangan Jawaban #${idx + 1}`}
-                        className="px-3 py-2 text-xs bg-[#161618] border border-[#2D2D31] text-white rounded-xl"
+                        className="px-3 py-2 text-xs bg-[var(--cbt-bg-card)] border border-[var(--cbt-border-strong)] text-[var(--cbt-text-primary)] placeholder-[var(--cbt-text-muted)] rounded-xl"
                       />
                     </div>
                   ))}
@@ -1055,7 +1061,7 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
                     onClick={() =>
                       setQMatchingPairs(prev => [...prev, { id: 'm-' + Date.now(), premise: '', match: '' }])
                     }
-                    className="text-xs text-emerald-400 font-semibold hover:underline"
+                    className="text-xs text-[var(--cbt-accent-text)] font-semibold hover:underline"
                   >
                     + Tambah Baris Pasangan
                   </button>
@@ -1064,44 +1070,44 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
 
               {/* 5: Isian Singkat */}
               {qTipe === 'isian_singkat' && (
-                <div className="p-4 bg-[#121214] rounded-2xl border border-[#222224] space-y-2">
-                  <label className="block text-xs font-bold text-white">Kunci Jawaban Singkat (Sinonim/Alternatif)</label>
+                <div className="p-4 bg-[var(--cbt-bg-subtle)] rounded-2xl border border-[var(--cbt-border)] space-y-2">
+                  <label className="block text-xs font-bold text-[var(--cbt-text-primary)]">Kunci Jawaban Singkat (Sinonim/Alternatif)</label>
                   <input
                     type="text"
                     value={qShortAnswers}
                     onChange={e => setQShortAnswers(e.target.value)}
                     placeholder="Pisahkan dengan koma, contoh: 1/2, 0.5, 50%"
-                    className="w-full px-3 py-2 text-xs bg-[#161618] border border-[#2D2D31] text-white rounded-xl focus:border-emerald-500 focus:outline-none"
+                    className="w-full px-3 py-2 text-xs bg-[var(--cbt-bg-card)] border border-[var(--cbt-border-strong)] text-[var(--cbt-text-primary)] placeholder-[var(--cbt-text-muted)] rounded-xl focus:border-[var(--cbt-accent)] focus:outline-none"
                   />
                 </div>
               )}
 
               {/* 6: Essay */}
               {qTipe === 'essay' && (
-                <div className="p-4 bg-[#121214] rounded-2xl border border-[#222224] space-y-2">
-                  <label className="block text-xs font-bold text-white">Rubrik & Panduan Penilaian Guru</label>
+                <div className="p-4 bg-[var(--cbt-bg-subtle)] rounded-2xl border border-[var(--cbt-border)] space-y-2">
+                  <label className="block text-xs font-bold text-[var(--cbt-text-primary)]">Rubrik & Panduan Penilaian Guru</label>
                   <textarea
                     rows={3}
                     value={qRubrikEssay}
                     onChange={e => setQRubrikEssay(e.target.value)}
                     placeholder="Tuliskan kriteria pemberian skor (contoh: Langkah aljabar benar skor 10...)"
-                    className="w-full p-3 text-xs bg-[#161618] border border-[#2D2D31] text-white rounded-xl focus:border-emerald-500 focus:outline-none"
+                    className="w-full p-3 text-xs bg-[var(--cbt-bg-card)] border border-[var(--cbt-border-strong)] text-[var(--cbt-text-primary)] placeholder-[var(--cbt-text-muted)] rounded-xl focus:border-[var(--cbt-accent)] focus:outline-none"
                   />
                 </div>
               )}
             </div>
 
-            <div className="pt-3 border-t border-[#222224] flex justify-end space-x-2">
+            <div className="pt-3 border-t border-[var(--cbt-border)] flex justify-end space-x-2">
               <button
                 type="button"
                 onClick={() => setShowQuestionModal(false)}
-                className="px-4 py-2 text-xs font-semibold text-[#A1A1AA] hover:bg-[#1C1C1F] rounded-xl"
+                className="px-4 py-2 text-xs font-semibold text-[var(--cbt-text-secondary)] hover:bg-[var(--cbt-bg-elevated)] rounded-xl"
               >
                 Batal
               </button>
               <button
                 type="submit"
-                className="px-5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl shadow-md transition-all"
+                className="px-5 py-2 bg-[var(--cbt-accent)] hover:bg-[var(--cbt-accent-hover)] text-white text-xs font-bold rounded-xl shadow-md transition-all"
               >
                 Simpan Butir Soal
               </button>
@@ -1112,31 +1118,31 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
 
       {/* Modal: Preview Question */}
       {previewQuestion && (
-        <div className="fixed inset-0 bg-black/75 backdrop-blur-xs flex items-center justify-center z-50 p-4">
-          <div className="bg-[#161618] rounded-2xl shadow-2xl max-w-xl w-full p-6 border border-[#2D2D31] animate-in fade-in zoom-in-95 duration-150 text-[#D1D1D1]">
-            <div className="flex items-center justify-between pb-3 border-b border-[#222224]">
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center z-50 p-4">
+          <div className="bg-[var(--cbt-bg-card)] rounded-2xl shadow-2xl max-w-xl w-full p-6 border border-[var(--cbt-border-strong)] animate-in fade-in zoom-in-95 duration-150 text-[var(--cbt-text-body)]">
+            <div className="flex items-center justify-between pb-3 border-b border-[var(--cbt-border)]">
               <div className="flex items-center space-x-2">
-                <Sparkles className="w-5 h-5 text-emerald-400" />
-                <h3 className="font-bold text-sm text-white">Preview Tampilan Siswa</h3>
+                <Sparkles className="w-5 h-5 text-[var(--cbt-accent-text)]" />
+                <h3 className="font-bold text-sm text-[var(--cbt-text-primary)]">Preview Tampilan Siswa</h3>
               </div>
               <button
                 onClick={() => setPreviewQuestion(null)}
-                className="p-1 text-[#71717A] hover:text-white"
+                className="p-1 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-text-primary)]"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             <div className="py-4 space-y-3">
-              <div className="text-xs font-bold text-emerald-400 bg-emerald-950/50 border border-emerald-800/40 px-2.5 py-1 rounded inline-block uppercase">
+              <div className="text-xs font-bold text-[var(--cbt-accent-text)] bg-[var(--cbt-accent-soft)] border border-[var(--cbt-accent-border)] px-2.5 py-1 rounded inline-block uppercase">
                 {previewQuestion.tipe.replace(/_/g, ' ')} • {previewQuestion.bobot} Poin
               </div>
-              <div className="text-sm font-medium text-[#E5E5E7] whitespace-pre-line">
+              <div className="text-sm font-medium text-[var(--cbt-text-primary)] whitespace-pre-line">
                 {previewQuestion.pertanyaan}
               </div>
 
               {previewQuestion.rumusMath && (
-                <div className="p-3 bg-[#0E0E10] border border-[#222224] rounded-xl font-mono text-xs text-emerald-400">
+                <div className="p-3 bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)] rounded-xl font-mono text-xs text-[var(--cbt-accent-text)]">
                   {previewQuestion.rumusMath}
                 </div>
               )}
@@ -1147,24 +1153,32 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
                     <div
                       key={opt.id}
                       className={`p-3 rounded-xl border text-xs flex items-center space-x-2.5 ${
-                        opt.isCorrect ? 'bg-[#1C1C1F] border-emerald-500/80 font-bold text-white' : 'bg-[#121214] border-[#222224] text-[#A1A1AA]'
+                        opt.isCorrect
+                          ? 'bg-[var(--cbt-accent-soft)] border-[var(--cbt-accent)] font-bold text-[var(--cbt-text-primary)]'
+                          : 'bg-[var(--cbt-bg-subtle)] border-[var(--cbt-border)] text-[var(--cbt-text-body)]'
                       }`}
                     >
-                      <span className="w-6 h-6 rounded-full bg-[#1C1C1F] border border-[#2D2D31] flex items-center justify-center font-bold text-xs">
+                      <span
+                        className={`w-6 h-6 rounded-full border flex items-center justify-center font-bold text-xs ${
+                          opt.isCorrect
+                            ? 'bg-[var(--cbt-accent)] text-white border-[var(--cbt-accent)]'
+                            : 'bg-[var(--cbt-bg-card)] text-[var(--cbt-text-secondary)] border-[var(--cbt-border-strong)]'
+                        }`}
+                      >
                         {opt.id}
                       </span>
                       <span>{opt.text}</span>
-                      {opt.isCorrect && <span className="ml-auto text-[10px] text-emerald-400 font-bold">KUNCI</span>}
+                      {opt.isCorrect && <span className="ml-auto text-[10px] text-[var(--cbt-accent-text)] font-bold">KUNCI</span>}
                     </div>
                   ))}
                 </div>
               )}
             </div>
 
-            <div className="pt-3 border-t border-[#222224] flex justify-end">
+            <div className="pt-3 border-t border-[var(--cbt-border)] flex justify-end">
               <button
                 onClick={() => setPreviewQuestion(null)}
-                className="px-4 py-2 bg-[#1C1C1F] text-white border border-[#2D2D31] text-xs font-semibold rounded-xl hover:bg-[#252529]"
+                className="px-4 py-2 bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] text-xs font-semibold rounded-xl hover:bg-[var(--cbt-bg-elevated)]"
               >
                 Tutup Preview
               </button>

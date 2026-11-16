@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useCBT } from '../context/CBTContext';
 import { UserRole } from '../types';
 import { MobileWifiGuideModal } from './MobileWifiGuideModal';
+import { ThemeSwitcher } from './ThemeSwitcher';
 import {
   ShieldCheck,
   Server,
@@ -82,34 +83,36 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
   };
 
   return (
-    <div className="min-h-screen bg-[#09090B] text-[#D1D1D1] flex flex-col justify-between selection:bg-emerald-500 selection:text-black">
+    <div className="min-h-screen bg-[var(--cbt-bg-canvas)] text-[var(--cbt-text-body)] flex flex-col justify-between selection:bg-[var(--cbt-accent)] selection:text-white transition-colors duration-200">
       {/* Top Status Bar */}
-      <div className="bg-[#121214] border-b border-[#222224] px-4 py-2.5">
+      <div className="bg-[var(--cbt-bg-shell)] border-b border-[var(--cbt-border)] px-4 py-2.5">
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3 text-xs">
           <div className="flex items-center space-x-2.5">
             <span className="flex h-2 w-2 relative">
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+              <span className="relative inline-flex rounded-full h-2 w-2 bg-[var(--cbt-accent)]"></span>
             </span>
-            <span className="font-semibold text-white">Server CBT Madrasah:</span>
-            <span className="font-mono text-emerald-400 font-bold">{madrasah.serverIp}:{madrasah.serverPort || '8393'}</span>
-            <span className="hidden sm:inline-block text-[#52525B]">•</span>
-            <span className="hidden sm:inline-block text-[#71717A]">Jaringan LAN / Wi-Fi Lokal</span>
+            <span className="font-semibold text-[var(--cbt-text-primary)]">Server CBT Madrasah:</span>
+            <span className="font-mono text-[var(--cbt-accent-text)] font-bold">{madrasah.serverIp}:{madrasah.serverPort || '8393'}</span>
+            <span className="hidden sm:inline-block text-[var(--cbt-text-muted)]">•</span>
+            <span className="hidden sm:inline-block text-[var(--cbt-text-secondary)]">Jaringan LAN / Wi-Fi Lokal</span>
           </div>
 
-          <div className="flex items-center space-x-3 text-[11px] text-[#A1A1AA]">
+          <div className="flex items-center space-x-2.5 text-[11px] text-[var(--cbt-text-secondary)]">
+            <ThemeSwitcher compact />
+
             <button
               type="button"
               onClick={() => setShowMobileGuide(true)}
-              className="flex items-center space-x-1.5 text-emerald-400 hover:text-emerald-300 bg-[#1C1C1F] border border-emerald-500/30 px-2.5 py-1 rounded-lg transition-colors"
+              className="flex items-center space-x-1.5 text-[var(--cbt-accent-text)] hover:bg-[var(--cbt-accent-soft)] bg-[var(--cbt-bg-card)] border border-[var(--cbt-accent-border)] px-2.5 py-1.5 rounded-lg transition-colors font-semibold shadow-xs"
             >
               <Smartphone className="w-3.5 h-3.5" />
               <span>Akses HP (Wi-Fi)</span>
             </button>
 
-            <div className="flex items-center space-x-1.5 font-mono">
-              <Clock className="w-3.5 h-3.5 text-amber-400" />
-              <span><strong className="text-white">{systemHealth.serverTime} {madrasah.timezone}</strong></span>
+            <div className="flex items-center space-x-1.5 font-mono bg-[var(--cbt-bg-card)] border border-[var(--cbt-border)] px-2.5 py-1.5 rounded-lg">
+              <Clock className="w-3.5 h-3.5 text-[var(--cbt-amber-text)]" />
+              <span><strong className="text-[var(--cbt-text-primary)]">{systemHealth.serverTime} {madrasah.timezone}</strong></span>
             </div>
           </div>
         </div>
@@ -120,30 +123,30 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
         <div className="max-w-3xl w-full">
           {/* Madrasah Branding & Identity */}
           <div className="text-center mb-6 space-y-2">
-            <div className="inline-flex items-center justify-center p-3 bg-gradient-to-b from-[#1C1C1F] to-[#121214] border border-[#2D2D31] rounded-2xl shadow-xl mb-1">
-              <div className="w-12 h-12 rounded-xl bg-emerald-950/80 border border-emerald-500/40 flex items-center justify-center text-emerald-400">
+            <div className="inline-flex items-center justify-center p-3 bg-[var(--cbt-bg-card)] border border-[var(--cbt-border-strong)] rounded-2xl shadow-sm mb-1">
+              <div className="w-12 h-12 rounded-xl bg-[var(--cbt-accent-soft)] border border-[var(--cbt-accent-border)] flex items-center justify-center text-[var(--cbt-accent-text)]">
                 <School className="w-7 h-7" />
               </div>
             </div>
 
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-[var(--cbt-text-primary)] tracking-tight">
               {madrasah.namaMadrasah}
             </h1>
-            <p className="text-xs sm:text-sm text-[#A1A1AA] max-w-xl mx-auto">
-              Sistem Ujian Berbasis Komputer & Jaringan Lokal Madrasah (CBT Pro) • NSM: <span className="font-mono font-semibold text-white">{madrasah.nsm}</span> | NPSN: <span className="font-mono font-semibold text-white">{madrasah.npsn}</span>
+            <p className="text-xs sm:text-sm text-[var(--cbt-text-secondary)] max-w-xl mx-auto">
+              Sistem Ujian Berbasis Komputer & Jaringan Lokal Madrasah (CBT Pro) • NSM: <span className="font-mono font-semibold text-[var(--cbt-text-primary)]">{madrasah.nsm}</span> | NPSN: <span className="font-mono font-semibold text-[var(--cbt-text-primary)]">{madrasah.npsn}</span>
             </p>
           </div>
 
           {/* FORM LOGIN KREDENSIAL */}
-          <div className="bg-[#161618] border border-[#262629] rounded-3xl shadow-2xl overflow-hidden">
+          <div className="bg-[var(--cbt-bg-card)] border border-[var(--cbt-border-strong)] rounded-3xl shadow-xl overflow-hidden">
             {/* Role Option Bar */}
-            <div className="p-4 sm:p-6 bg-[#121214] border-b border-[#222224]">
+            <div className="p-4 sm:p-6 bg-[var(--cbt-bg-subtle)] border-b border-[var(--cbt-border)]">
               <div className="flex items-center justify-between mb-3">
-                <span className="text-xs font-bold text-white uppercase tracking-wider flex items-center space-x-1.5">
-                  <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                <span className="text-xs font-bold text-[var(--cbt-text-primary)] uppercase tracking-wider flex items-center space-x-1.5">
+                  <Sparkles className="w-3.5 h-3.5 text-[var(--cbt-amber-text)]" />
                   <span>Langkah 1: Pilih Opsi Peran Login</span>
                 </span>
-                <span className="text-[11px] text-[#71717A]">
+                <span className="text-[11px] text-[var(--cbt-text-muted)]">
                   Pilih akses sesuai tugas Anda
                 </span>
               </div>
@@ -155,22 +158,22 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
                   onClick={() => handleSelectRoleOption('super_admin')}
                   className={`p-3 rounded-2xl border text-left transition-all relative ${
                     selectedRole === 'super_admin'
-                      ? 'bg-rose-950/30 border-rose-500/60 ring-1 ring-rose-500/40 text-white'
-                      : 'bg-[#18181B] border-[#27272A] text-[#A1A1AA] hover:border-[#3F3F46]'
+                      ? 'bg-[var(--cbt-rose-bg)] border-[var(--cbt-rose-border)] ring-1 ring-[var(--cbt-rose-border)] text-[var(--cbt-text-primary)]'
+                      : 'bg-[var(--cbt-bg-card)] border-[var(--cbt-border)] text-[var(--cbt-text-secondary)] hover:border-[var(--cbt-border-strong)]'
                   }`}
                 >
                   <div className="flex items-center justify-between mb-2">
-                    <div className={`p-1.5 rounded-lg ${selectedRole === 'super_admin' ? 'bg-rose-500/20 text-rose-400' : 'bg-[#222225] text-[#71717A]'}`}>
+                    <div className={`p-1.5 rounded-lg ${selectedRole === 'super_admin' ? 'bg-rose-500/15 text-[var(--cbt-rose-text)]' : 'bg-[var(--cbt-bg-elevated)] text-[var(--cbt-text-muted)]'}`}>
                       <ShieldCheck className="w-4 h-4" />
                     </div>
                     {selectedRole === 'super_admin' && (
-                      <span className="w-4 h-4 rounded-full bg-rose-500 text-white flex items-center justify-center text-[10px] font-bold">
+                      <span className="w-4 h-4 rounded-full bg-rose-600 text-white flex items-center justify-center text-[10px] font-bold">
                         ✓
                       </span>
                     )}
                   </div>
-                  <div className="font-bold text-xs">Super Admin</div>
-                  <div className="text-[10px] text-[#71717A] mt-0.5">Proktor Utama Server</div>
+                  <div className="font-bold text-xs text-[var(--cbt-text-primary)]">Super Admin</div>
+                  <div className="text-[10px] text-[var(--cbt-text-muted)] mt-0.5">Proktor Utama Server</div>
                 </button>
 
                 {/* Operator / Admin */}
@@ -179,22 +182,22 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
                   onClick={() => handleSelectRoleOption('admin')}
                   className={`p-3 rounded-2xl border text-left transition-all relative ${
                     selectedRole === 'admin'
-                      ? 'bg-blue-950/30 border-blue-500/60 ring-1 ring-blue-500/40 text-white'
-                      : 'bg-[#18181B] border-[#27272A] text-[#A1A1AA] hover:border-[#3F3F46]'
+                      ? 'bg-[var(--cbt-blue-bg)] border-[var(--cbt-blue-border)] ring-1 ring-[var(--cbt-blue-border)] text-[var(--cbt-text-primary)]'
+                      : 'bg-[var(--cbt-bg-card)] border-[var(--cbt-border)] text-[var(--cbt-text-secondary)] hover:border-[var(--cbt-border-strong)]'
                   }`}
                 >
                   <div className="flex items-center justify-between mb-2">
-                    <div className={`p-1.5 rounded-lg ${selectedRole === 'admin' ? 'bg-blue-500/20 text-blue-400' : 'bg-[#222225] text-[#71717A]'}`}>
+                    <div className={`p-1.5 rounded-lg ${selectedRole === 'admin' ? 'bg-sky-500/15 text-[var(--cbt-blue-text)]' : 'bg-[var(--cbt-bg-elevated)] text-[var(--cbt-text-muted)]'}`}>
                       <Server className="w-4 h-4" />
                     </div>
                     {selectedRole === 'admin' && (
-                      <span className="w-4 h-4 rounded-full bg-blue-500 text-white flex items-center justify-center text-[10px] font-bold">
+                      <span className="w-4 h-4 rounded-full bg-sky-600 text-white flex items-center justify-center text-[10px] font-bold">
                         ✓
                       </span>
                     )}
                   </div>
-                  <div className="font-bold text-xs">Operator CBT</div>
-                  <div className="text-[10px] text-[#71717A] mt-0.5">Data & Jadwal Ujian</div>
+                  <div className="font-bold text-xs text-[var(--cbt-text-primary)]">Operator CBT</div>
+                  <div className="text-[10px] text-[var(--cbt-text-muted)] mt-0.5">Data & Jadwal Ujian</div>
                 </button>
 
                 {/* Guru Mapel */}
@@ -203,22 +206,22 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
                   onClick={() => handleSelectRoleOption('guru')}
                   className={`p-3 rounded-2xl border text-left transition-all relative ${
                     selectedRole === 'guru'
-                      ? 'bg-amber-950/30 border-amber-500/60 ring-1 ring-amber-500/40 text-white'
-                      : 'bg-[#18181B] border-[#27272A] text-[#A1A1AA] hover:border-[#3F3F46]'
+                      ? 'bg-[var(--cbt-amber-bg)] border-[var(--cbt-amber-border)] ring-1 ring-[var(--cbt-amber-border)] text-[var(--cbt-text-primary)]'
+                      : 'bg-[var(--cbt-bg-card)] border-[var(--cbt-border)] text-[var(--cbt-text-secondary)] hover:border-[var(--cbt-border-strong)]'
                   }`}
                 >
                   <div className="flex items-center justify-between mb-2">
-                    <div className={`p-1.5 rounded-lg ${selectedRole === 'guru' ? 'bg-amber-500/20 text-amber-400' : 'bg-[#222225] text-[#71717A]'}`}>
+                    <div className={`p-1.5 rounded-lg ${selectedRole === 'guru' ? 'bg-amber-500/15 text-[var(--cbt-amber-text)]' : 'bg-[var(--cbt-bg-elevated)] text-[var(--cbt-text-muted)]'}`}>
                       <BookOpen className="w-4 h-4" />
                     </div>
                     {selectedRole === 'guru' && (
-                      <span className="w-4 h-4 rounded-full bg-amber-500 text-black flex items-center justify-center text-[10px] font-bold">
+                      <span className="w-4 h-4 rounded-full bg-amber-600 text-white flex items-center justify-center text-[10px] font-bold">
                         ✓
                       </span>
                     )}
                   </div>
-                  <div className="font-bold text-xs">Guru Mapel</div>
-                  <div className="text-[10px] text-[#71717A] mt-0.5">Bank Soal & Penilaian</div>
+                  <div className="font-bold text-xs text-[var(--cbt-text-primary)]">Guru Mapel</div>
+                  <div className="text-[10px] text-[var(--cbt-text-muted)] mt-0.5">Bank Soal & Penilaian</div>
                 </button>
 
                 {/* Peserta (Siswa) */}
@@ -227,22 +230,22 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
                   onClick={() => handleSelectRoleOption('siswa')}
                   className={`p-3 rounded-2xl border text-left transition-all relative ${
                     selectedRole === 'siswa'
-                      ? 'bg-emerald-950/40 border-emerald-500/70 ring-1 ring-emerald-500/50 text-white'
-                      : 'bg-[#18181B] border-[#27272A] text-[#A1A1AA] hover:border-[#3F3F46]'
+                      ? 'bg-[var(--cbt-accent-soft)] border-[var(--cbt-accent-border)] ring-1 ring-[var(--cbt-accent-border)] text-[var(--cbt-text-primary)]'
+                      : 'bg-[var(--cbt-bg-card)] border-[var(--cbt-border)] text-[var(--cbt-text-secondary)] hover:border-[var(--cbt-border-strong)]'
                   }`}
                 >
                   <div className="flex items-center justify-between mb-2">
-                    <div className={`p-1.5 rounded-lg ${selectedRole === 'siswa' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-[#222225] text-[#71717A]'}`}>
+                    <div className={`p-1.5 rounded-lg ${selectedRole === 'siswa' ? 'bg-emerald-500/15 text-[var(--cbt-accent-text)]' : 'bg-[var(--cbt-bg-elevated)] text-[var(--cbt-text-muted)]'}`}>
                       <GraduationCap className="w-4 h-4" />
                     </div>
                     {selectedRole === 'siswa' && (
-                      <span className="w-4 h-4 rounded-full bg-emerald-500 text-black flex items-center justify-center text-[10px] font-bold">
+                      <span className="w-4 h-4 rounded-full bg-[var(--cbt-accent)] text-white flex items-center justify-center text-[10px] font-bold">
                         ✓
                       </span>
                     )}
                   </div>
-                  <div className="font-bold text-xs">Peserta</div>
-                  <div className="text-[10px] text-[#71717A] mt-0.5">Peserta Ujian CBT</div>
+                  <div className="font-bold text-xs text-[var(--cbt-text-primary)]">Peserta</div>
+                  <div className="text-[10px] text-[var(--cbt-text-muted)] mt-0.5">Peserta Ujian CBT</div>
                 </button>
               </div>
             </div>
@@ -250,15 +253,15 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
             {/* Login Form Body */}
             <form onSubmit={handleFormLogin} className="p-6 sm:p-8 space-y-5">
               <div>
-                <span className="text-xs font-bold text-white uppercase tracking-wider block">
+                <span className="text-xs font-bold text-[var(--cbt-text-primary)] uppercase tracking-wider block">
                   Langkah 2: Masukkan Kredensial Akun
                 </span>
               </div>
 
               {/* Error Banner */}
               {errorMessage && (
-                <div className="p-3.5 bg-rose-950/40 border border-rose-500/40 rounded-2xl flex items-start space-x-3 text-xs text-rose-300 animate-in fade-in duration-100">
-                  <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                <div className="p-3.5 bg-[var(--cbt-rose-bg)] border border-[var(--cbt-rose-border)] rounded-2xl flex items-start space-x-3 text-xs text-[var(--cbt-rose-text)] animate-in fade-in duration-100">
+                  <AlertCircle className="w-4 h-4 text-[var(--cbt-rose-text)] shrink-0 mt-0.5" />
                   <div>
                     <span className="font-bold block">Gagal Masuk:</span>
                     <span>{errorMessage}</span>
@@ -269,13 +272,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
               <div className="space-y-4">
                 {/* Username / Identifier Input */}
                 <div>
-                  <label className="block text-xs font-semibold text-[#A1A1AA] mb-1.5">
+                  <label className="block text-xs font-semibold text-[var(--cbt-text-secondary)] mb-1.5">
                     {selectedRole === 'siswa' ? 'Username / NISN / Nomor Peserta' :
                      selectedRole === 'guru' ? 'Username / NIP / NUPTK / Email' :
                      'Username Administrator / Email'}
                   </label>
                   <div className="relative">
-                    <UserIcon className="w-4 h-4 text-[#52525B] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <UserIcon className="w-4 h-4 text-[var(--cbt-text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
                       required
@@ -286,54 +289,54 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
                         selectedRole === 'guru' ? 'Contoh: guru.fauzi atau 198205142008011012' :
                         'Contoh: admin atau operator'
                       }
-                      className="w-full pl-10 pr-4 py-3 bg-[#121214] border border-[#2D2D31] rounded-xl text-white placeholder-[#52525B] text-sm focus:outline-none focus:border-emerald-500 transition-colors font-mono"
+                      className="w-full pl-10 pr-4 py-3 bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] rounded-xl text-[var(--cbt-text-primary)] placeholder-[var(--cbt-text-muted)] text-sm focus:outline-none focus:border-[var(--cbt-accent)] transition-colors font-mono"
                     />
                   </div>
                 </div>
 
                 {/* Password Input */}
                 <div>
-                  <label className="block text-xs font-semibold text-[#A1A1AA] mb-1.5">
+                  <label className="block text-xs font-semibold text-[var(--cbt-text-secondary)] mb-1.5">
                     {selectedRole === 'siswa' ? 'Password / PIN Peserta' : 'Password Akun'}
                   </label>
                   <div className="relative">
-                    <Lock className="w-4 h-4 text-[#52525B] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <Lock className="w-4 h-4 text-[var(--cbt-text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2" />
                     <input
                       type={showPassword ? 'text' : 'password'}
                       required
                       value={password}
                       onChange={e => setPassword(e.target.value)}
                       placeholder="Masukkan password akun..."
-                      className="w-full pl-10 pr-10 py-3 bg-[#121214] border border-[#2D2D31] rounded-xl text-white placeholder-[#52525B] text-sm focus:outline-none focus:border-emerald-500 transition-colors"
+                      className="w-full pl-10 pr-10 py-3 bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] rounded-xl text-[var(--cbt-text-primary)] placeholder-[var(--cbt-text-muted)] text-sm focus:outline-none focus:border-[var(--cbt-accent)] transition-colors"
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword(!showPassword)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-[#71717A] hover:text-white p-2 min-w-[40px] flex items-center justify-center"
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-text-primary)] p-2 min-w-[40px] flex items-center justify-center"
                       aria-label="Toggle Password Visibility"
                     >
                       {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
                   </div>
-                  <div className="flex items-center justify-between mt-1 text-[11px] text-[#71717A]">
-                    <span>Password bawaan akun demo: <code className="text-emerald-400 font-mono">123456</code></span>
+                  <div className="flex items-center justify-between mt-1 text-[11px] text-[var(--cbt-text-muted)]">
+                    <span>Password bawaan akun demo: <code className="text-[var(--cbt-accent-text)] font-mono font-semibold">123456</code></span>
                   </div>
                 </div>
 
                 {/* Remember Me Checkbox */}
                 <div className="flex items-center justify-between text-xs pt-1">
-                  <label className="flex items-center space-x-2 text-[#A1A1AA] cursor-pointer">
+                  <label className="flex items-center space-x-2 text-[var(--cbt-text-secondary)] cursor-pointer">
                     <input
                       type="checkbox"
                       checked={rememberMe}
                       onChange={e => setRememberMe(e.target.checked)}
-                      className="w-4 h-4 rounded border-[#2D2D31] text-emerald-500 focus:ring-0 cursor-pointer"
+                      className="w-4 h-4 rounded border-[var(--cbt-border-strong)] accent-[var(--cbt-accent)] focus:ring-0 cursor-pointer"
                     />
                     <span>Ingat sesi di perangkat ini</span>
                   </label>
 
                   {selectedRole === 'siswa' && (
-                    <span className="text-[11px] text-amber-400/90 font-medium">
+                    <span className="text-[11px] text-[var(--cbt-amber-text)] font-medium">
                       Pastikan berada di ruang & sesi ujian Anda
                     </span>
                   )}
@@ -344,7 +347,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
               <button
                 type="submit"
                 disabled={isLoading}
-                className="w-full py-3.5 bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white font-bold text-sm sm:text-base rounded-xl shadow-lg hover:shadow-emerald-900/30 transition-all flex items-center justify-center space-x-2 disabled:opacity-50 min-h-[48px]"
+                className="w-full py-3.5 bg-[var(--cbt-accent)] hover:bg-[var(--cbt-accent-hover)] text-white font-bold text-sm sm:text-base rounded-xl shadow-md transition-all flex items-center justify-center space-x-2 disabled:opacity-50 min-h-[48px]"
               >
                 {isLoading ? (
                   <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
@@ -364,12 +367,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
           </div>
 
           {/* Session Overview & Mobile Wifi Guidance Card */}
-          <div className="mt-6 p-4 bg-[#121214] border border-[#222224] rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-[#71717A]">
+          <div className="mt-6 p-4 bg-[var(--cbt-bg-card)] border border-[var(--cbt-border)] rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-[var(--cbt-text-secondary)] shadow-xs">
             <div className="flex items-center space-x-2">
-              <Clock className="w-4 h-4 text-amber-400 shrink-0" />
+              <Clock className="w-4 h-4 text-[var(--cbt-amber-text)] shrink-0" />
               <div>
-                <span className="font-bold text-white">Jadwal Sesi Ujian Hari Ini (Maks. 4 Sesi):</span>
-                <span className="block sm:inline sm:ml-2 text-[#A1A1AA]">
+                <span className="font-bold text-[var(--cbt-text-primary)]">Jadwal Sesi Ujian Hari Ini (Maks. 4 Sesi):</span>
+                <span className="block sm:inline sm:ml-2 text-[var(--cbt-text-secondary)]">
                   {(sessionConfigs || []).map(s => `Sesi ${s.nomorSesi} (${s.jamMulai}-${s.jamSelesai})`).join(' • ') || 'Sesi 1-4 Terjadwal'}
                 </span>
               </div>
@@ -378,7 +381,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
             <button
               type="button"
               onClick={() => setShowMobileGuide(true)}
-              className="flex items-center space-x-1 text-emerald-400 hover:text-emerald-300 font-semibold shrink-0"
+              className="flex items-center space-x-1 text-[var(--cbt-accent-text)] hover:underline font-semibold shrink-0"
             >
               <QrCode className="w-3.5 h-3.5" />
               <span>Panduan HP & Scan QR</span>
@@ -388,7 +391,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
       </div>
 
       {/* Footer Note */}
-      <div className="text-center py-4 text-[11px] text-[#52525B] border-t border-[#1C1C1F]">
+      <div className="text-center py-4 text-[11px] text-[var(--cbt-text-muted)] border-t border-[var(--cbt-border)] bg-[var(--cbt-bg-shell)]">
         © {new Date().getFullYear()} {madrasah.namaMadrasah}. Hak Cipta Dilindungi. Sistem Ujian Berbasis Komputer & Jaringan Madrasah.
       </div>
 

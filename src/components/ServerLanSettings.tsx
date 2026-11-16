@@ -93,14 +93,14 @@ export const ServerLanSettings: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Top Header Card */}
-      <div className="bg-[#161618] p-5 sm:p-6 rounded-2xl shadow-sm border border-[#222224] flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+      <div className="bg-[var(--cbt-bg-card)] p-5 sm:p-6 rounded-2xl shadow-xs border border-[var(--cbt-border)] flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div className="flex items-center space-x-3">
-          <div className="p-3 bg-[#1C1C1F] text-emerald-400 border border-[#2D2D31] rounded-2xl">
+          <div className="p-3 bg-[var(--cbt-accent-soft)] text-[var(--cbt-accent-text)] border border-[var(--cbt-accent-border)] rounded-2xl">
             <Server className="w-6 h-6" />
           </div>
           <div>
-            <h1 className="text-xl font-bold text-white tracking-tight">Server CBT & Jaringan LAN / Wi-Fi</h1>
-            <p className="text-xs text-[#71717A]">
+            <h1 className="text-xl font-bold text-[var(--cbt-text-primary)] tracking-tight">Server CBT & Jaringan LAN / Wi-Fi</h1>
+            <p className="text-xs text-[var(--cbt-text-secondary)]">
               Konfigurasi server lokal, akses HP via Wi-Fi, latensi jaringan, backup/restore, dan log sistem.
             </p>
           </div>
@@ -109,7 +109,7 @@ export const ServerLanSettings: React.FC = () => {
         <div className="flex items-center space-x-2">
           <button
             onClick={() => setShowMobileModal(true)}
-            className="flex items-center space-x-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl transition-all shadow-sm"
+            className="flex items-center space-x-1.5 px-3.5 py-2 bg-[var(--cbt-accent)] hover:bg-[var(--cbt-accent-hover)] text-white text-xs font-bold rounded-xl transition-all shadow-xs"
           >
             <Smartphone className="w-3.5 h-3.5" />
             <span>Panduan Akses HP</span>
@@ -118,7 +118,7 @@ export const ServerLanSettings: React.FC = () => {
           <button
             onClick={handleTestPing}
             disabled={isPinging}
-            className="flex items-center space-x-1.5 px-4 py-2 bg-[#1C1C1F] hover:bg-[#252529] text-emerald-400 border border-emerald-500/40 text-xs font-bold rounded-xl transition-all shadow-sm"
+            className="flex items-center space-x-1.5 px-4 py-2 bg-[var(--cbt-bg-subtle)] hover:bg-[var(--cbt-bg-elevated)] text-[var(--cbt-accent-text)] border border-[var(--cbt-accent-border)] text-xs font-bold rounded-xl transition-all shadow-xs"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isPinging ? 'animate-spin' : ''}`} />
             <span>Test Latensi LAN</span>
@@ -127,37 +127,37 @@ export const ServerLanSettings: React.FC = () => {
       </div>
 
       {/* SPECIAL CARD: AKSI CEPAT AKSES SMARTPHONE / HP VIA WI-FI */}
-      <div className="bg-gradient-to-br from-[#161618] to-[#121214] border border-emerald-500/30 rounded-3xl p-6 shadow-xl relative overflow-hidden">
+      <div className="bg-[var(--cbt-bg-card)] border border-[var(--cbt-accent-border)] rounded-3xl p-6 shadow-xs relative overflow-hidden">
         <div className="flex flex-col lg:flex-row items-center justify-between gap-6">
           <div className="space-y-3 flex-1">
-            <div className="inline-flex items-center space-x-2 px-3 py-1 bg-emerald-950/60 border border-emerald-500/40 rounded-full text-xs font-bold text-emerald-400">
+            <div className="inline-flex items-center space-x-2 px-3 py-1 bg-[var(--cbt-accent-soft)] border border-[var(--cbt-accent-border)] rounded-full text-xs font-bold text-[var(--cbt-accent-text)]">
               <Wifi className="w-3.5 h-3.5" />
               <span>AKSES UJIAN VIA PONSEL PESERTA (ANDROID / IPHONE)</span>
             </div>
 
-            <h2 className="text-lg font-bold text-white">
+            <h2 className="text-lg font-bold text-[var(--cbt-text-primary)]">
               Siswa Dapat Mengikuti Ujian Menggunakan Ponsel Pintar (HP)
             </h2>
-            <p className="text-xs text-[#A1A1AA] leading-relaxed max-w-2xl">
+            <p className="text-xs text-[var(--cbt-text-secondary)] leading-relaxed max-w-2xl">
               Peserta cukup menghubungkan ponsel ke <strong>Wi-Fi yang sama dengan komputer server</strong>, mematikan Data Seluler, lalu mengarahkan kamera HP ke QR Code di bawah atau membuka URL di browser Google Chrome / Safari.
             </p>
 
             <div className="flex flex-wrap items-center gap-3 pt-2">
-              <div className="flex items-center bg-[#1C1C1F] border border-[#2D2D31] rounded-xl px-3.5 py-2 font-mono text-emerald-400 text-xs">
+              <div className="flex items-center bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] rounded-xl px-3.5 py-2 font-mono text-[var(--cbt-accent-text)] font-semibold text-xs">
                 <span>{serverUrl}</span>
               </div>
 
               <button
                 onClick={handleCopyUrl}
-                className="px-4 py-2 bg-[#1C1C1F] hover:bg-[#252529] border border-[#2D2D31] text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors"
+                className="px-4 py-2 bg-[var(--cbt-bg-subtle)] hover:bg-[var(--cbt-bg-elevated)] border border-[var(--cbt-border-strong)] text-[var(--cbt-text-primary)] rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors"
               >
-                {copiedUrl ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                {copiedUrl ? <Check className="w-3.5 h-3.5 text-[var(--cbt-accent-text)]" /> : <Copy className="w-3.5 h-3.5" />}
                 <span>{copiedUrl ? 'Tersalin' : 'Salin URL'}</span>
               </button>
 
               <button
                 onClick={() => setShowMobileModal(true)}
-                className="px-4 py-2 bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors"
+                className="px-4 py-2 bg-[var(--cbt-accent-soft)] hover:opacity-90 border border-[var(--cbt-accent-border)] text-[var(--cbt-accent-text)] rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors"
               >
                 <QrCode className="w-3.5 h-3.5" />
                 <span>Lihat Kode QR & Panduan Lengkap</span>
@@ -165,9 +165,9 @@ export const ServerLanSettings: React.FC = () => {
             </div>
           </div>
 
-          <div className="shrink-0 text-center bg-[#121214] p-4 rounded-2xl border border-[#222224]">
+          <div className="shrink-0 text-center bg-[var(--cbt-bg-subtle)] p-4 rounded-2xl border border-[var(--cbt-border)]">
             <QRCodeDisplay url={serverUrl} size={140} />
-            <span className="block text-[10px] text-[#71717A] mt-2 font-medium">
+            <span className="block text-[10px] text-[var(--cbt-text-muted)] mt-2 font-medium">
               Scan Kamera HP Peserta
             </span>
           </div>
@@ -177,103 +177,103 @@ export const ServerLanSettings: React.FC = () => {
       {/* Grid: Server Topology & LAN Specs */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
         {/* Node 1: Host Server */}
-        <div className="bg-[#161618] p-5 rounded-3xl border border-[#222224] shadow-sm space-y-3">
+        <div className="bg-[var(--cbt-bg-card)] p-5 rounded-3xl border border-[var(--cbt-border)] shadow-xs space-y-3">
           <div className="flex items-center justify-between">
-            <div className="flex items-center space-x-2 text-emerald-400 font-bold text-xs">
+            <div className="flex items-center space-x-2 text-[var(--cbt-accent-text)] font-bold text-xs">
               <Cpu className="w-4 h-4" />
               <span>Host Server Utama</span>
             </div>
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_8px_rgba(16,185,129,0.8)]" />
+            <span className="w-2.5 h-2.5 rounded-full bg-[var(--cbt-accent)] animate-pulse" />
           </div>
 
           <div>
-            <div className="text-xs text-[#71717A]">IP Host Server (Gateway LAN)</div>
-            <div className="font-mono text-base font-extrabold text-white mt-0.5">
+            <div className="text-xs text-[var(--cbt-text-muted)]">IP Host Server (Gateway LAN)</div>
+            <div className="font-mono text-base font-extrabold text-[var(--cbt-text-primary)] mt-0.5 tabular-nums">
               {madrasah.serverIp}:{madrasah.serverPort || '8393'}
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#222224] text-xs">
+          <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[var(--cbt-border)] text-xs">
             <div>
-              <span className="text-[#71717A] text-[10px] block">Status Ingress</span>
-              <span className="font-bold text-emerald-400">ONLINE (Port {madrasah.serverPort || '8393'})</span>
+              <span className="text-[var(--cbt-text-muted)] text-[10px] block">Status Ingress</span>
+              <span className="font-bold text-[var(--cbt-accent-text)]">ONLINE (Port {madrasah.serverPort || '8393'})</span>
             </div>
             <div>
-              <span className="text-[#71717A] text-[10px] block">Zona Waktu</span>
-              <span className="font-bold text-white">{madrasah.timezone}</span>
+              <span className="text-[var(--cbt-text-muted)] text-[10px] block">Zona Waktu</span>
+              <span className="font-bold text-[var(--cbt-text-primary)]">{madrasah.timezone}</span>
             </div>
           </div>
         </div>
 
         {/* Node 2: Network Topology */}
-        <div className="bg-[#161618] p-5 rounded-3xl border border-[#222224] shadow-sm space-y-3">
+        <div className="bg-[var(--cbt-bg-card)] p-5 rounded-3xl border border-[var(--cbt-border)] shadow-xs space-y-3">
           <div className="flex items-center justify-between">
-            <div className="flex items-center space-x-2 text-blue-400 font-bold text-xs">
+            <div className="flex items-center space-x-2 text-[var(--cbt-blue-text)] font-bold text-xs">
               <Radio className="w-4 h-4" />
               <span>Jaringan Topologi LAN / Wi-Fi</span>
             </div>
-            <span className="text-[10px] font-bold bg-blue-950/50 text-blue-400 border border-blue-800/40 px-2 py-0.5 rounded">
+            <span className="text-[10px] font-bold bg-[var(--cbt-blue-bg)] text-[var(--cbt-blue-text)] border border-[var(--cbt-blue-border)] px-2 py-0.5 rounded">
               Subnet /24
             </span>
           </div>
 
           <div>
-            <div className="text-xs text-[#71717A]">Latensi Jaringan Klien</div>
-            <div className="font-mono text-base font-extrabold text-blue-400 mt-0.5">
+            <div className="text-xs text-[var(--cbt-text-muted)]">Latensi Jaringan Klien</div>
+            <div className="font-mono text-base font-extrabold text-[var(--cbt-blue-text)] mt-0.5 tabular-nums">
               ~ {pingLatency} ms (Sangat Stabil)
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#222224] text-xs">
+          <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[var(--cbt-border)] text-xs">
             <div>
-              <span className="text-[#71717A] text-[10px] block">Protokol</span>
-              <span className="font-bold text-white">HTTP / WebSocket</span>
+              <span className="text-[var(--cbt-text-muted)] text-[10px] block">Protokol</span>
+              <span className="font-bold text-[var(--cbt-text-primary)]">HTTP / WebSocket</span>
             </div>
             <div>
-              <span className="text-[#71717A] text-[10px] block">DHCP Pool</span>
-              <span className="font-bold text-[#D1D1D1]">192.168.0.100-250</span>
+              <span className="text-[var(--cbt-text-muted)] text-[10px] block">DHCP Pool</span>
+              <span className="font-bold text-[var(--cbt-text-body)]">192.168.0.100-250</span>
             </div>
           </div>
         </div>
 
         {/* Node 3: Database Storage */}
-        <div className="bg-[#161618] p-5 rounded-3xl border border-[#222224] shadow-sm space-y-3">
+        <div className="bg-[var(--cbt-bg-card)] p-5 rounded-3xl border border-[var(--cbt-border)] shadow-xs space-y-3">
           <div className="flex items-center justify-between">
-            <div className="flex items-center space-x-2 text-teal-400 font-bold text-xs">
+            <div className="flex items-center space-x-2 text-[var(--cbt-accent-text)] font-bold text-xs">
               <HardDrive className="w-4 h-4" />
               <span>Penyimpanan Basis Data</span>
             </div>
-            <span className="text-[10px] font-bold bg-teal-950/50 text-teal-400 border border-teal-800/40 px-2 py-0.5 rounded">
+            <span className="text-[10px] font-bold bg-[var(--cbt-accent-soft)] text-[var(--cbt-accent-text)] border border-[var(--cbt-accent-border)] px-2 py-0.5 rounded">
               Lokal Terenkripsi
             </span>
           </div>
 
           <div>
-            <div className="text-xs text-[#71717A]">Sinkronisasi State</div>
-            <div className="font-mono text-base font-extrabold text-teal-400 mt-0.5">
-              LocalStorage + State Engine
+            <div className="text-xs text-[var(--cbt-text-muted)]">Sinkronisasi State</div>
+            <div className="font-mono text-base font-extrabold text-[var(--cbt-accent-text)] mt-0.5">
+              IndexedDB + State Engine
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#222224] text-xs">
+          <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[var(--cbt-border)] text-xs">
             <div>
-              <span className="text-[#71717A] text-[10px] block">Autosave Interval</span>
-              <span className="font-bold text-white">Setiap 5 Detik</span>
+              <span className="text-[var(--cbt-text-muted)] text-[10px] block">Autosave Interval</span>
+              <span className="font-bold text-[var(--cbt-text-primary)]">Setiap 5 Detik</span>
             </div>
             <div>
-              <span className="text-[#71717A] text-[10px] block">Snapshot</span>
-              <span className="font-bold text-white">Realtime</span>
+              <span className="text-[var(--cbt-text-muted)] text-[10px] block">Snapshot</span>
+              <span className="font-bold text-[var(--cbt-text-primary)]">Realtime</span>
             </div>
           </div>
         </div>
       </div>
 
       {/* Backup & Disaster Recovery Card */}
-      <div className="bg-[#161618] p-6 rounded-3xl border border-[#222224] shadow-sm space-y-5">
-        <div className="flex items-center justify-between pb-3 border-b border-[#222224]">
+      <div className="bg-[var(--cbt-bg-card)] p-6 rounded-3xl border border-[var(--cbt-border)] shadow-xs space-y-5">
+        <div className="flex items-center justify-between pb-3 border-b border-[var(--cbt-border)]">
           <div>
-            <h2 className="text-base font-bold text-white">Backup & Pemulihan Basis Data (Disaster Recovery)</h2>
-            <p className="text-xs text-[#71717A]">
+            <h2 className="text-base font-bold text-[var(--cbt-text-primary)]">Backup & Pemulihan Basis Data (Disaster Recovery)</h2>
+            <p className="text-xs text-[var(--cbt-text-secondary)]">
               Amankan seluruh master data siswa, bank soal, jadwal ujian, dan lembar jawaban peserta ke file cadangan JSON.
             </p>
           </div>
@@ -281,38 +281,38 @@ export const ServerLanSettings: React.FC = () => {
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           {/* Backup Action */}
-          <div className="p-5 bg-[#121214] rounded-2xl border border-[#222224] space-y-3 flex flex-col justify-between">
+          <div className="p-5 bg-[var(--cbt-bg-subtle)] rounded-2xl border border-[var(--cbt-border)] space-y-3 flex flex-col justify-between">
             <div>
-              <div className="p-2 w-fit bg-[#1C1C1F] text-emerald-400 border border-[#2D2D31] rounded-xl mb-2">
+              <div className="p-2 w-fit bg-[var(--cbt-accent-soft)] text-[var(--cbt-accent-text)] border border-[var(--cbt-accent-border)] rounded-xl mb-2">
                 <Download className="w-5 h-5" />
               </div>
-              <h3 className="font-bold text-xs text-white">Download Backup JSON</h3>
-              <p className="text-[11px] text-[#71717A] mt-1">
+              <h3 className="font-bold text-xs text-[var(--cbt-text-primary)]">Download Backup JSON</h3>
+              <p className="text-[11px] text-[var(--cbt-text-secondary)] mt-1">
                 Ekspor seluruh data sistem CBT saat ini ke dalam format file `.json` untuk disimpan di flashdisk proktor.
               </p>
             </div>
 
             <button
               onClick={handleDownloadBackup}
-              className="w-full py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl shadow-xs transition-all"
+              className="w-full py-2 bg-[var(--cbt-accent)] hover:bg-[var(--cbt-accent-hover)] text-white text-xs font-bold rounded-xl shadow-xs transition-all"
             >
               Unduh File Backup
             </button>
           </div>
 
           {/* Restore Action */}
-          <div className="p-5 bg-[#121214] rounded-2xl border border-[#222224] space-y-3 flex flex-col justify-between">
+          <div className="p-5 bg-[var(--cbt-bg-subtle)] rounded-2xl border border-[var(--cbt-border)] space-y-3 flex flex-col justify-between">
             <div>
-              <div className="p-2 w-fit bg-[#1C1C1F] text-blue-400 border border-[#2D2D31] rounded-xl mb-2">
+              <div className="p-2 w-fit bg-[var(--cbt-blue-bg)] text-[var(--cbt-blue-text)] border border-[var(--cbt-blue-border)] rounded-xl mb-2">
                 <Upload className="w-5 h-5" />
               </div>
-              <h3 className="font-bold text-xs text-white">Restore Database</h3>
-              <p className="text-[11px] text-[#71717A] mt-1">
+              <h3 className="font-bold text-xs text-[var(--cbt-text-primary)]">Restore Database</h3>
+              <p className="text-[11px] text-[var(--cbt-text-secondary)] mt-1">
                 Pulihkan data dari file `.json` yang telah diekspor sebelumnya.
               </p>
             </div>
 
-            <label className="w-full py-2 bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold rounded-xl shadow-xs transition-all text-center cursor-pointer block">
+            <label className="w-full py-2 bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold rounded-xl shadow-xs transition-all text-center cursor-pointer block">
               Pilih File Backup
               <input
                 type="file"
@@ -324,13 +324,13 @@ export const ServerLanSettings: React.FC = () => {
           </div>
 
           {/* Reset Action */}
-          <div className="p-5 bg-[#121214] rounded-2xl border border-[#222224] space-y-3 flex flex-col justify-between">
+          <div className="p-5 bg-[var(--cbt-bg-subtle)] rounded-2xl border border-[var(--cbt-border)] space-y-3 flex flex-col justify-between">
             <div>
-              <div className="p-2 w-fit bg-[#1C1C1F] text-rose-400 border border-[#2D2D31] rounded-xl mb-2">
+              <div className="p-2 w-fit bg-[var(--cbt-rose-bg)] text-[var(--cbt-rose-text)] border border-[var(--cbt-rose-border)] rounded-xl mb-2">
                 <RotateCcw className="w-5 h-5" />
               </div>
-              <h3 className="font-bold text-xs text-white">Reset Data Pabrik</h3>
-              <p className="text-[11px] text-[#71717A] mt-1">
+              <h3 className="font-bold text-xs text-[var(--cbt-text-primary)]">Reset Data Pabrik</h3>
+              <p className="text-[11px] text-[var(--cbt-text-secondary)] mt-1">
                 Kembalikan seluruh data sistem CBT ke pengaturan awal bawaan madrasah.
               </p>
             </div>
@@ -350,18 +350,18 @@ export const ServerLanSettings: React.FC = () => {
       </div>
 
       {/* Activity Logs & Audit Table */}
-      <div className="bg-[#161618] p-6 rounded-3xl border border-[#222224] shadow-sm space-y-4">
+      <div className="bg-[var(--cbt-bg-card)] p-6 rounded-3xl border border-[var(--cbt-border)] shadow-xs space-y-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center space-x-2">
-            <Activity className="w-5 h-5 text-emerald-400" />
-            <h2 className="text-base font-bold text-white">Log Aktivitas & Audit Sistem</h2>
+            <Activity className="w-5 h-5 text-[var(--cbt-accent-text)]" />
+            <h2 className="text-base font-bold text-[var(--cbt-text-primary)]">Log Aktivitas & Audit Sistem</h2>
           </div>
-          <span className="text-xs text-[#71717A]">{(activityLogs || []).length} Entri Tercatat</span>
+          <span className="text-xs text-[var(--cbt-text-muted)]">{(activityLogs || []).length} Entri Tercatat</span>
         </div>
 
-        <div className="border border-[#222224] rounded-2xl overflow-hidden max-h-72 overflow-y-auto">
+        <div className="border border-[var(--cbt-border)] rounded-2xl overflow-hidden max-h-72 overflow-y-auto">
           <table className="w-full text-left text-xs">
-            <thead className="bg-[#121214] text-[#A1A1AA] border-b border-[#222224] sticky top-0">
+            <thead className="bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-secondary)] border-b border-[var(--cbt-border)] sticky top-0">
               <tr>
                 <th className="p-3">Waktu</th>
                 <th className="p-3">Aktor</th>
@@ -370,18 +370,18 @@ export const ServerLanSettings: React.FC = () => {
                 <th className="p-3">Alamat IP</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#222224] font-mono">
+            <tbody className="divide-y divide-[var(--cbt-border)] font-mono">
               {(activityLogs || []).map(log => (
-                <tr key={log.id} className="hover:bg-[#1C1C1F] transition-colors">
-                  <td className="p-3 text-[#71717A]">{log.timestamp}</td>
-                  <td className="p-3 font-bold text-white">{log.actor}</td>
-                  <td className="p-3 text-[#D1D1D1]">{log.action}</td>
+                <tr key={log.id} className="hover:bg-[var(--cbt-bg-subtle)] transition-colors">
+                  <td className="p-3 text-[var(--cbt-text-muted)]">{log.timestamp}</td>
+                  <td className="p-3 font-bold text-[var(--cbt-text-primary)]">{log.actor}</td>
+                  <td className="p-3 text-[var(--cbt-text-body)]">{log.action}</td>
                   <td className="p-3">
-                    <span className="px-2 py-0.5 bg-[#1C1C1F] text-emerald-400 rounded text-[10px] border border-[#2D2D31]">
+                    <span className="px-2 py-0.5 bg-[var(--cbt-accent-soft)] text-[var(--cbt-accent-text)] rounded text-[10px] border border-[var(--cbt-accent-border)] font-bold">
                       {log.targetModule}
                     </span>
                   </td>
-                  <td className="p-3 text-[#71717A]">{log.ipAddress}</td>
+                  <td className="p-3 text-[var(--cbt-text-muted)]">{log.ipAddress}</td>
                 </tr>
               ))}
             </tbody>

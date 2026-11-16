@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { CBTProvider, useCBT } from './context/CBTContext';
+import { ThemeProvider } from './context/ThemeContext';
 import { Navbar } from './components/Navbar';
 import { Sidebar, NavView } from './components/Sidebar';
 import { Dashboard } from './components/Dashboard';
@@ -95,7 +96,7 @@ const CBTAppContent: React.FC = () => {
   const isStudentRole = currentUser?.role === 'siswa';
 
   return (
-    <div className="h-screen overflow-hidden bg-[#0A0A0B] text-[#D1D1D1] flex flex-col antialiased">
+    <div className="h-screen overflow-hidden bg-[var(--cbt-bg-canvas)] text-[var(--cbt-text-body)] flex flex-col antialiased transition-colors duration-200">
       {/* Top Navbar */}
       <div className="shrink-0">
         <Navbar onToggleSidebar={() => setSidebarOpen(!sidebarOpen)} isSidebarOpen={sidebarOpen} />
@@ -161,8 +162,10 @@ const CBTAppContent: React.FC = () => {
 
 export default function App() {
   return (
-    <CBTProvider>
-      <CBTAppContent />
-    </CBTProvider>
+    <ThemeProvider>
+      <CBTProvider>
+        <CBTAppContent />
+      </CBTProvider>
+    </ThemeProvider>
   );
 }

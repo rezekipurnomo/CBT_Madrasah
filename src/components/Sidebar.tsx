@@ -70,7 +70,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       icon: Activity,
       roles: ['super_admin', 'admin', 'guru'],
       badge: liveParticipantsCount > 0 ? `${liveParticipantsCount} Aktif` : undefined,
-      badgeColor: 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40'
+      badgeColor: 'bg-[var(--cbt-accent-soft)] text-[var(--cbt-accent-text)] border border-[var(--cbt-accent-border)]'
     },
     // 3. Bank Soal (Guru / Admin / Super Admin)
     {
@@ -88,14 +88,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
       roles: ['super_admin', 'admin', 'guru'],
       badge: kisiKisiList.length > 0 ? `${kisiKisiList.length}` : undefined
     },
-    // 4. Jadwal & Konfigurasi Ujian (Guru / Admin / Super Admin)
+    // 5. Jadwal & Konfigurasi Ujian (Guru / Admin / Super Admin)
     {
       id: 'exams' as NavView,
       label: 'Jadwal & Token Ujian',
       icon: CalendarCheck,
       roles: ['super_admin', 'admin', 'guru'],
       badge: activeExamsCount > 0 ? `${activeExamsCount} Aktif` : undefined,
-      badgeColor: 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40'
+      badgeColor: 'bg-[var(--cbt-accent-soft)] text-[var(--cbt-accent-text)] border border-[var(--cbt-accent-border)]'
     },
     // 5. Data Master (Admin / Super Admin)
     {
@@ -140,14 +140,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
       )}
 
       <aside
-        className={`fixed top-16 bottom-0 left-0 z-40 w-64 bg-[#0F0F11] text-[#D1D1D1] border-r border-[#222224] transition-transform duration-200 ease-in-out lg:static lg:h-full lg:translate-x-0 overflow-hidden shrink-0 ${
+        className={`fixed top-16 bottom-0 left-0 z-40 w-64 bg-[var(--cbt-bg-shell)] text-[var(--cbt-text-body)] border-r border-[var(--cbt-border)] transition-all duration-200 ease-in-out lg:static lg:h-full lg:translate-x-0 overflow-hidden shrink-0 ${
           isOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
         <div className="p-3.5 flex flex-col h-full">
-          <div className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.2em] text-[#52525B] border-b border-[#222224] flex items-center justify-between shrink-0">
+          <div className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.2em] text-[var(--cbt-text-muted)] border-b border-[var(--cbt-border)] flex items-center justify-between shrink-0">
             <span>Navigasi Sistem</span>
-            <span className="text-[10px] bg-[#161618] text-emerald-400 border border-emerald-500/30 px-2 py-0.5 rounded font-mono">
+            <span className="text-[10px] bg-[var(--cbt-bg-card)] text-[var(--cbt-accent-text)] border border-[var(--cbt-accent-border)] px-2 py-0.5 rounded font-mono">
               LAN CBT
             </span>
           </div>
@@ -166,14 +166,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   }}
                   className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs transition-all ${
                     isActive
-                      ? 'bg-[#1C1C1F] border border-emerald-500/40 text-white font-semibold shadow-[0_0_12px_rgba(16,185,129,0.15)]'
-                      : 'text-[#A1A1AA] hover:bg-[#161618] hover:text-[#E5E5E7] border border-transparent'
+                      ? 'bg-[var(--cbt-bg-card)] border border-[var(--cbt-accent-border)] text-[var(--cbt-accent-text)] font-bold shadow-xs'
+                      : 'text-[var(--cbt-text-secondary)] hover:bg-[var(--cbt-bg-elevated)] hover:text-[var(--cbt-text-primary)] border border-transparent font-medium'
                   }`}
                 >
                   <div className="flex items-center space-x-2.5 truncate">
                     <Icon
                       className={`w-4 h-4 shrink-0 ${
-                        isActive ? 'text-emerald-400' : 'text-[#71717A]'
+                        isActive ? 'text-[var(--cbt-accent-text)]' : 'text-[var(--cbt-text-muted)]'
                       }`}
                     />
                     <span className="truncate">{item.label}</span>
@@ -181,8 +181,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
                   {item.badge && (
                     <span
-                      className={`ml-2 px-2 py-0.5 text-[10px] font-bold rounded text-white shrink-0 ${
-                        item.badgeColor || 'bg-[#252529] text-[#A1A1AA] border border-[#2D2D31]'
+                      className={`ml-2 px-2 py-0.5 text-[10px] font-bold rounded shrink-0 tabular-nums ${
+                        item.badgeColor || 'bg-[var(--cbt-bg-card)] text-[var(--cbt-text-secondary)] border border-[var(--cbt-border)]'
                       }`}
                     >
                       {item.badge}
@@ -194,15 +194,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </nav>
 
           {/* Offline / LAN Status Box */}
-          <div className="mt-3 p-3 rounded-xl bg-[#161618] border border-[#222224] text-xs shrink-0">
-            <div className="flex items-center justify-between text-[#D1D1D1] mb-1">
-              <span className="font-semibold text-[11px] text-emerald-400 flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(16,185,129,0.6)] animate-pulse"></span>
+          <div className="mt-3 p-3 rounded-xl bg-[var(--cbt-bg-card)] border border-[var(--cbt-border)] text-xs shrink-0">
+            <div className="flex items-center justify-between text-[var(--cbt-text-primary)] mb-1">
+              <span className="font-semibold text-[11px] text-[var(--cbt-accent-text)] flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-[var(--cbt-accent)]"></span>
                 Server LAN Aktif
               </span>
-              <span className="text-[10px] text-[#71717A] font-mono">100% Offline</span>
+              <span className="text-[10px] text-[var(--cbt-text-muted)] font-mono">100% Offline</span>
             </div>
-            <p className="text-[10px] text-[#71717A] leading-relaxed">
+            <p className="text-[10px] text-[var(--cbt-text-secondary)] leading-relaxed">
               Arsitektur terisolasi lokal. Aman dari kendala koneksi internet.
             </p>
           </div>

@@ -106,35 +106,35 @@ export const LiveMonitoring: React.FC = () => {
     switch (status) {
       case 'sedang_mengerjakan':
         return (
-          <span className="inline-flex items-center px-2.5 py-0.5 rounded text-[10px] font-bold bg-emerald-950/50 text-emerald-400 border border-emerald-800/40">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse mr-1.5 shadow-[0_0_6px_rgba(16,185,129,0.8)]" />
+          <span className="inline-flex items-center px-2.5 py-0.5 rounded text-[10px] font-bold bg-[var(--cbt-accent-soft)] text-[var(--cbt-accent-text)] border border-[var(--cbt-accent-border)]">
+            <span className="w-1.5 h-1.5 rounded-full bg-[var(--cbt-accent)] animate-pulse mr-1.5" />
             Mengerjakan
           </span>
         );
       case 'selesai':
         return (
-          <span className="inline-flex items-center px-2.5 py-0.5 rounded text-[10px] font-bold bg-blue-950/50 text-blue-400 border border-blue-800/40">
-            <CheckCircle2 className="w-3 h-3 mr-1 text-blue-400" />
+          <span className="inline-flex items-center px-2.5 py-0.5 rounded text-[10px] font-bold bg-[var(--cbt-blue-bg)] text-[var(--cbt-blue-text)] border border-[var(--cbt-blue-border)]">
+            <CheckCircle2 className="w-3 h-3 mr-1 text-[var(--cbt-blue-text)]" />
             Selesai
           </span>
         );
       case 'waktu_habis':
         return (
-          <span className="inline-flex items-center px-2.5 py-0.5 rounded text-[10px] font-bold bg-amber-950/50 text-amber-400 border border-amber-800/40">
-            <Clock className="w-3 h-3 mr-1 text-amber-400" />
+          <span className="inline-flex items-center px-2.5 py-0.5 rounded text-[10px] font-bold bg-[var(--cbt-amber-bg)] text-[var(--cbt-amber-text)] border border-[var(--cbt-amber-border)]">
+            <Clock className="w-3 h-3 mr-1 text-[var(--cbt-amber-text)]" />
             Waktu Habis
           </span>
         );
       case 'terputus':
         return (
-          <span className="inline-flex items-center px-2.5 py-0.5 rounded text-[10px] font-bold bg-rose-950/50 text-rose-400 border border-rose-800/40">
-            <XCircle className="w-3 h-3 mr-1 text-rose-400" />
+          <span className="inline-flex items-center px-2.5 py-0.5 rounded text-[10px] font-bold bg-[var(--cbt-rose-bg)] text-[var(--cbt-rose-text)] border border-[var(--cbt-rose-border)]">
+            <XCircle className="w-3 h-3 mr-1 text-[var(--cbt-rose-text)]" />
             Terputus
           </span>
         );
       default:
         return (
-          <span className="inline-flex items-center px-2.5 py-0.5 rounded text-[10px] font-semibold bg-[#1C1C1F] text-[#71717A] border border-[#2D2D31]">
+          <span className="inline-flex items-center px-2.5 py-0.5 rounded text-[10px] font-semibold bg-[var(--cbt-bg-elevated)] text-[var(--cbt-text-muted)] border border-[var(--cbt-border-strong)]">
             Belum Mulai
           </span>
         );
@@ -144,17 +144,17 @@ export const LiveMonitoring: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Top Header Card */}
-      <div className="bg-[#161618] p-5 sm:p-6 rounded-2xl shadow-sm border border-[#222224] flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+      <div className="bg-[var(--cbt-bg-card)] p-5 sm:p-6 rounded-2xl shadow-xs border border-[var(--cbt-border)] flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
           <div className="flex items-center space-x-3">
-            <div className="p-2.5 rounded-xl bg-[#1C1C1F] text-rose-400 border border-[#2D2D31]">
+            <div className="p-2.5 rounded-xl bg-[var(--cbt-rose-bg)] text-[var(--cbt-rose-text)] border border-[var(--cbt-rose-border)]">
               <Activity className="w-5 h-5 animate-pulse" />
             </div>
             <div>
-              <h1 className="text-xl font-bold text-white tracking-tight">
+              <h1 className="text-xl font-bold text-[var(--cbt-text-primary)] tracking-tight">
                 Monitoring Ujian Realtime
               </h1>
-              <p className="text-xs text-[#71717A]">
+              <p className="text-xs text-[var(--cbt-text-secondary)]">
                 Pantau progres pengerjaan, status koneksi LAN, dan kendalikan sesi siswa secara langsung.
               </p>
             </div>
@@ -173,39 +173,39 @@ export const LiveMonitoring: React.FC = () => {
           />
           <button
             onClick={() => fileInputRef.current?.click()}
-            className="flex items-center space-x-1.5 px-3.5 py-2 rounded-xl bg-[#1C1C1F] hover:bg-[#252529] text-emerald-400 border border-emerald-500/40 text-xs font-bold transition-all shadow-xs active:scale-95"
+            className="flex items-center space-x-1.5 px-3.5 py-2 rounded-xl bg-[var(--cbt-accent-soft)] hover:opacity-90 text-[var(--cbt-accent-text)] border border-[var(--cbt-accent-border)] text-xs font-bold transition-all shadow-xs active:scale-95"
             title="Impor berkas cadangan jawaban darurat dari HP/Laptop siswa jika jaringan lab terputus"
           >
-            <Upload className="w-3.5 h-3.5 text-emerald-400" />
+            <Upload className="w-3.5 h-3.5 text-[var(--cbt-accent-text)]" />
             <span>Impor Jawaban Darurat (.cbt)</span>
           </button>
 
-          <div className="px-4 py-2 bg-[#121214] border border-[#222224] rounded-xl text-center min-w-[90px]">
-            <div className="text-lg font-extrabold text-emerald-400 font-mono">{activeCount}</div>
-            <div className="text-[10px] font-semibold text-[#71717A] uppercase tracking-wide">Aktif</div>
+          <div className="px-4 py-2 bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)] rounded-xl text-center min-w-[90px]">
+            <div className="text-lg font-extrabold text-[var(--cbt-accent-text)] font-mono tabular-nums">{activeCount}</div>
+            <div className="text-[10px] font-semibold text-[var(--cbt-text-muted)] uppercase tracking-wide">Aktif</div>
           </div>
-          <div className="px-4 py-2 bg-[#121214] border border-[#222224] rounded-xl text-center min-w-[90px]">
-            <div className="text-lg font-extrabold text-blue-400 font-mono">{completedCount}</div>
-            <div className="text-[10px] font-semibold text-[#71717A] uppercase tracking-wide">Selesai</div>
+          <div className="px-4 py-2 bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)] rounded-xl text-center min-w-[90px]">
+            <div className="text-lg font-extrabold text-[var(--cbt-blue-text)] font-mono tabular-nums">{completedCount}</div>
+            <div className="text-[10px] font-semibold text-[var(--cbt-text-muted)] uppercase tracking-wide">Selesai</div>
           </div>
-          <div className="px-4 py-2 bg-[#121214] border border-[#222224] rounded-xl text-center min-w-[90px]">
-            <div className="text-lg font-extrabold text-white font-mono">{totalCount}</div>
-            <div className="text-[10px] font-semibold text-[#71717A] uppercase tracking-wide">Total</div>
+          <div className="px-4 py-2 bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)] rounded-xl text-center min-w-[90px]">
+            <div className="text-lg font-extrabold text-[var(--cbt-text-primary)] font-mono tabular-nums">{totalCount}</div>
+            <div className="text-[10px] font-semibold text-[var(--cbt-text-muted)] uppercase tracking-wide">Total</div>
           </div>
         </div>
       </div>
 
       {/* Filter & Controls Bar */}
-      <div className="bg-[#161618] p-4 rounded-2xl shadow-sm border border-[#222224] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-center">
+      <div className="bg-[var(--cbt-bg-card)] p-4 rounded-2xl shadow-xs border border-[var(--cbt-border)] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-center">
         {/* Search */}
         <div className="lg:col-span-4 relative">
-          <Search className="w-4 h-4 text-[#52525B] absolute left-3.5 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 text-[var(--cbt-text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
             placeholder="Cari nama siswa / NISN / kelas..."
-            className="w-full pl-9 pr-4 py-2 text-xs bg-[#121214] border border-[#222224] rounded-xl text-[#E5E5E7] placeholder-[#52525B] focus:border-emerald-500 focus:outline-none"
+            className="w-full pl-9 pr-4 py-2 text-xs bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] rounded-xl text-[var(--cbt-text-primary)] placeholder-[var(--cbt-text-muted)] focus:border-[var(--cbt-accent)] focus:outline-none"
           />
         </div>
 
@@ -214,7 +214,7 @@ export const LiveMonitoring: React.FC = () => {
           <select
             value={selectedExamId}
             onChange={e => setSelectedExamId(e.target.value)}
-            className="w-full px-3 py-2 text-xs bg-[#121214] border border-[#222224] rounded-xl text-[#E5E5E7] focus:border-emerald-500 focus:outline-none"
+            className="w-full px-3 py-2 text-xs bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] rounded-xl text-[var(--cbt-text-primary)] focus:border-[var(--cbt-accent)] focus:outline-none"
           >
             <option value="all">Semua Ujian Aktif</option>
             {exams.map(e => (
@@ -230,7 +230,7 @@ export const LiveMonitoring: React.FC = () => {
           <select
             value={selectedRoom}
             onChange={e => setSelectedRoom(e.target.value)}
-            className="w-full px-3 py-2 text-xs bg-[#121214] border border-[#222224] rounded-xl text-[#E5E5E7] focus:border-emerald-500 focus:outline-none"
+            className="w-full px-3 py-2 text-xs bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] rounded-xl text-[var(--cbt-text-primary)] focus:border-[var(--cbt-accent)] focus:outline-none"
           >
             <option value="all">Semua Ruang</option>
             {rooms.map(r => (
@@ -246,7 +246,7 @@ export const LiveMonitoring: React.FC = () => {
           <select
             value={selectedStatus}
             onChange={e => setSelectedStatus(e.target.value)}
-            className="w-full px-3 py-2 text-xs bg-[#121214] border border-[#222224] rounded-xl text-[#E5E5E7] focus:border-emerald-500 focus:outline-none"
+            className="w-full px-3 py-2 text-xs bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] rounded-xl text-[var(--cbt-text-primary)] focus:border-[var(--cbt-accent)] focus:outline-none"
           >
             <option value="all">Semua Status</option>
             <option value="sedang_mengerjakan">Sedang Mengerjakan</option>
@@ -262,8 +262,8 @@ export const LiveMonitoring: React.FC = () => {
             onClick={() => setIsAutoRefresh(!isAutoRefresh)}
             className={`p-2 rounded-xl text-xs font-semibold flex items-center gap-1 border transition-all ${
               isAutoRefresh
-                ? 'bg-[#1C1C1F] text-emerald-400 border-emerald-500/40 shadow-[0_0_8px_rgba(16,185,129,0.2)]'
-                : 'bg-[#121214] text-[#71717A] border-[#222224]'
+                ? 'bg-[var(--cbt-accent-soft)] text-[var(--cbt-accent-text)] border-[var(--cbt-accent-border)]'
+                : 'bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-muted)] border-[var(--cbt-border)]'
             }`}
             title={isAutoRefresh ? 'Auto Refresh Aktif (Tiap 3 detik)' : 'Auto Refresh Nonaktif'}
           >
@@ -273,10 +273,10 @@ export const LiveMonitoring: React.FC = () => {
       </div>
 
       {/* Participants Live Table */}
-      <div className="bg-[#161618] rounded-2xl shadow-sm border border-[#222224] overflow-hidden">
+      <div className="bg-[var(--cbt-bg-card)] rounded-2xl shadow-xs border border-[var(--cbt-border)] overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="bg-[#0F0F11] text-[#71717A] font-bold border-b border-[#222224]">
+            <thead className="bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-secondary)] font-bold border-b border-[var(--cbt-border)]">
               <tr>
                 <th className="p-3.5">No</th>
                 <th className="p-3.5">Nama Peserta / NISN</th>
@@ -289,41 +289,41 @@ export const LiveMonitoring: React.FC = () => {
                 <th className="p-3.5 text-center">Aksi Proktor</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#222224]">
+            <tbody className="divide-y divide-[var(--cbt-border)]">
               {filteredSessions.length > 0 ? (
                 filteredSessions.map((s, idx) => {
                   const percent = s.totalQuestions > 0 ? Math.round((s.totalAnswered / s.totalQuestions) * 100) : 0;
                   return (
-                    <tr key={s.id} className="hover:bg-[#1C1C1F] transition-colors">
-                      <td className="p-3.5 font-bold text-[#52525B]">{idx + 1}</td>
+                    <tr key={s.id} className="hover:bg-[var(--cbt-bg-subtle)] transition-colors">
+                      <td className="p-3.5 font-bold text-[var(--cbt-text-muted)]">{idx + 1}</td>
                       <td className="p-3.5">
-                        <div className="font-bold text-white">{s.studentName}</div>
-                        <div className="text-[11px] text-[#71717A] font-mono">NISN: {s.nisn}</div>
+                        <div className="font-bold text-[var(--cbt-text-primary)]">{s.studentName}</div>
+                        <div className="text-[11px] text-[var(--cbt-text-muted)] font-mono">NISN: {s.nisn}</div>
                       </td>
                       <td className="p-3.5">
-                        <div className="font-semibold text-[#D1D1D1]">{s.namaKelas}</div>
-                        <div className="text-[11px] text-emerald-400 font-medium">{s.roomName}</div>
+                        <div className="font-semibold text-[var(--cbt-text-body)]">{s.namaKelas}</div>
+                        <div className="text-[11px] text-[var(--cbt-accent-text)] font-medium">{s.roomName}</div>
                       </td>
-                      <td className="p-3.5 font-mono text-[11px] text-[#A1A1AA]">
+                      <td className="p-3.5 font-mono text-[11px] text-[var(--cbt-text-secondary)]">
                         <div>{s.ipAddress}</div>
-                        <div className="text-[10px] text-[#52525B] truncate max-w-[120px]">{s.deviceInfo || 'Chrome / LAN'}</div>
+                        <div className="text-[10px] text-[var(--cbt-text-muted)] truncate max-w-[120px]">{s.deviceInfo || 'Chrome / LAN'}</div>
                       </td>
                       <td className="p-3.5 text-center">{getStatusBadge(s.status)}</td>
-                      <td className="p-3.5 text-center font-mono text-[#71717A]">
+                      <td className="p-3.5 text-center font-mono text-[var(--cbt-text-muted)]">
                         {s.startedAt?.split(' ')[1] || s.startedAt || '-'}
                       </td>
-                      <td className="p-3.5 text-center font-mono font-bold">
-                        <span className={s.remainingSeconds < 300 && s.status === 'sedang_mengerjakan' ? 'text-rose-400' : 'text-white'}>
+                      <td className="p-3.5 text-center font-mono font-bold tabular-nums">
+                        <span className={s.remainingSeconds < 300 && s.status === 'sedang_mengerjakan' ? 'text-[var(--cbt-rose-text)]' : 'text-[var(--cbt-text-primary)]'}>
                           {s.status === 'sedang_mengerjakan' ? formatSeconds(s.remainingSeconds) : '-'}
                         </span>
                       </td>
                       <td className="p-3.5 text-center">
-                        <div className="font-bold text-white font-mono">
+                        <div className="font-bold text-[var(--cbt-text-primary)] font-mono tabular-nums">
                           {s.totalAnswered} / {s.totalQuestions}
                         </div>
-                        <div className="w-16 bg-[#121214] h-1.5 rounded-full mx-auto mt-1 overflow-hidden border border-[#222224]">
+                        <div className="w-16 bg-[var(--cbt-bg-elevated)] h-1.5 rounded-full mx-auto mt-1 overflow-hidden border border-[var(--cbt-border)]">
                           <div
-                            className="bg-emerald-500 h-full rounded-full transition-all"
+                            className="bg-[var(--cbt-accent)] h-full rounded-full transition-all"
                             style={{ width: `${percent}%` }}
                           />
                         </div>
@@ -333,7 +333,7 @@ export const LiveMonitoring: React.FC = () => {
                           {/* View Answers */}
                           <button
                             onClick={() => setSelectedSessionForView(s)}
-                            className="p-1.5 rounded-lg text-[#A1A1AA] hover:bg-[#1C1C1F] hover:text-emerald-400 transition-colors border border-transparent hover:border-[#2D2D31]"
+                            className="p-1.5 rounded-lg text-[var(--cbt-text-secondary)] hover:bg-[var(--cbt-bg-elevated)] hover:text-[var(--cbt-accent-text)] transition-colors border border-transparent hover:border-[var(--cbt-border-strong)]"
                             title="Lihat Log Lembar Jawaban Siswa"
                           >
                             <Eye className="w-4 h-4" />
@@ -346,7 +346,7 @@ export const LiveMonitoring: React.FC = () => {
                                 resetStudentSession(s.id);
                               }
                             }}
-                            className="p-1.5 rounded-lg text-amber-400 hover:bg-[#1C1C1F] transition-colors border border-transparent hover:border-[#2D2D31]"
+                            className="p-1.5 rounded-lg text-[var(--cbt-amber-text)] hover:bg-[var(--cbt-amber-bg)] transition-colors border border-transparent hover:border-[var(--cbt-amber-border)]"
                             title="Reset Sesi Login Siswa"
                           >
                             <RotateCcw className="w-4 h-4" />
@@ -356,7 +356,7 @@ export const LiveMonitoring: React.FC = () => {
                           {s.status === 'sedang_mengerjakan' && (
                             <button
                               onClick={() => addTimeSession(s.id, 15)}
-                              className="p-1.5 rounded-lg text-emerald-400 hover:bg-[#1C1C1F] transition-colors border border-transparent hover:border-[#2D2D31]"
+                              className="p-1.5 rounded-lg text-[var(--cbt-accent-text)] hover:bg-[var(--cbt-accent-soft)] transition-colors border border-transparent hover:border-[var(--cbt-accent-border)]"
                               title="Tambah Waktu +15 Menit"
                             >
                               <PlusCircle className="w-4 h-4" />
@@ -371,7 +371,7 @@ export const LiveMonitoring: React.FC = () => {
                                   finishExamSession(s.id, false);
                                 }
                               }}
-                              className="p-1.5 rounded-lg text-rose-400 hover:bg-[#1C1C1F] transition-colors border border-transparent hover:border-[#2D2D31]"
+                              className="p-1.5 rounded-lg text-[var(--cbt-rose-text)] hover:bg-[var(--cbt-rose-bg)] transition-colors border border-transparent hover:border-[var(--cbt-rose-border)]"
                               title="Paksa Kumpulkan Ujian"
                             >
                               <Send className="w-4 h-4" />
@@ -384,7 +384,7 @@ export const LiveMonitoring: React.FC = () => {
                 })
               ) : (
                 <tr>
-                  <td colSpan={9} className="p-8 text-center text-[#52525B]">
+                  <td colSpan={9} className="p-8 text-center text-[var(--cbt-text-muted)]">
                     Tidak ada data peserta ujian yang sesuai dengan kriteria filter.
                   </td>
                 </tr>
@@ -396,20 +396,20 @@ export const LiveMonitoring: React.FC = () => {
 
       {/* View Student Answers Modal */}
       {selectedSessionForView && (
-        <div className="fixed inset-0 bg-black/75 backdrop-blur-xs flex items-center justify-center z-50 p-4">
-          <div className="bg-[#161618] rounded-2xl shadow-2xl max-w-2xl w-full p-6 border border-[#2D2D31] max-h-[85vh] flex flex-col animate-in fade-in zoom-in-95 duration-150 text-[#D1D1D1]">
-            <div className="flex items-center justify-between pb-3 border-b border-[#222224]">
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center z-50 p-4">
+          <div className="bg-[var(--cbt-bg-card)] rounded-2xl shadow-2xl max-w-2xl w-full p-6 border border-[var(--cbt-border-strong)] max-h-[85vh] flex flex-col animate-in fade-in zoom-in-95 duration-150 text-[var(--cbt-text-body)]">
+            <div className="flex items-center justify-between pb-3 border-b border-[var(--cbt-border)]">
               <div>
-                <h3 className="font-bold text-base text-white">
+                <h3 className="font-bold text-base text-[var(--cbt-text-primary)]">
                   Detail Lembar Jawaban: {selectedSessionForView.studentName}
                 </h3>
-                <p className="text-xs text-[#71717A] font-mono">
+                <p className="text-xs text-[var(--cbt-text-muted)] font-mono">
                   NISN: {selectedSessionForView.nisn} | Kelas: {selectedSessionForView.namaKelas}
                 </p>
               </div>
               <button
                 onClick={() => setSelectedSessionForView(null)}
-                className="p-2 text-[#71717A] hover:text-white hover:bg-[#1C1C1F] rounded-xl"
+                className="p-2 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-text-primary)] hover:bg-[var(--cbt-bg-elevated)] rounded-xl"
               >
                 ✕
               </button>
@@ -417,29 +417,29 @@ export const LiveMonitoring: React.FC = () => {
 
             <div className="flex-1 overflow-y-auto py-4 space-y-3">
               {(Object.values(selectedSessionForView.answers) as StudentAnswer[]).map((ans, idx) => (
-                <div key={idx} className="p-3.5 bg-[#121214] border border-[#222224] rounded-xl text-xs">
-                  <div className="flex items-center justify-between font-semibold text-[#A1A1AA] mb-1">
+                <div key={idx} className="p-3.5 bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)] rounded-xl text-xs">
+                  <div className="flex items-center justify-between font-semibold text-[var(--cbt-text-secondary)] mb-1">
                     <span>Soal #{idx + 1} ({ans.tipe.replace(/_/g, ' ')})</span>
-                    <span className={ans.isAnswered ? 'text-emerald-400 font-bold' : 'text-[#52525B]'}>
+                    <span className={ans.isAnswered ? 'text-[var(--cbt-accent-text)] font-bold' : 'text-[var(--cbt-text-muted)]'}>
                       {ans.isAnswered ? '✓ Terjawab' : '○ Belum Dijawab'}
                     </span>
                   </div>
-                  <div className="text-white font-mono bg-[#0E0E10] p-2.5 rounded-lg border border-[#2D2D31] mt-1">
+                  <div className="text-[var(--cbt-text-primary)] font-mono bg-[var(--cbt-bg-card)] p-2.5 rounded-lg border border-[var(--cbt-border-strong)] mt-1">
                     {typeof ans.jawaban === 'object'
                       ? JSON.stringify(ans.jawaban, null, 2)
                       : String(ans.jawaban || '(Kosong)')}
                   </div>
-                  <div className="text-[10px] text-[#52525B] mt-1 font-mono">
+                  <div className="text-[10px] text-[var(--cbt-text-muted)] mt-1 font-mono">
                     Terakhir disimpan: {ans.savedAt || '-'}
                   </div>
                 </div>
               ))}
             </div>
 
-            <div className="pt-3 border-t border-[#222224] flex justify-end">
+            <div className="pt-3 border-t border-[var(--cbt-border)] flex justify-end">
               <button
                 onClick={() => setSelectedSessionForView(null)}
-                className="px-4 py-2 bg-[#1C1C1F] text-white border border-[#2D2D31] text-xs font-semibold rounded-xl hover:bg-[#252529]"
+                className="px-4 py-2 bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] text-xs font-semibold rounded-xl hover:bg-[var(--cbt-bg-elevated)]"
               >
                 Tutup
               </button>

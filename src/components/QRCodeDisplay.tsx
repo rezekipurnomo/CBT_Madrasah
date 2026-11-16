@@ -305,7 +305,7 @@ export const QRCodeDisplay: React.FC<QRCodeDisplayProps> = ({
     return (
       <div
         style={{ width: size, height: size }}
-        className={`bg-white rounded-xl flex items-center justify-center p-3 shadow-md ${className}`}
+        className={`bg-white border border-[var(--cbt-border)] rounded-xl flex items-center justify-center p-3 shadow-sm ${className}`}
       >
         <span className="text-xs text-neutral-500 font-mono">Menyiapkan QR...</span>
       </div>
@@ -318,7 +318,7 @@ export const QRCodeDisplay: React.FC<QRCodeDisplayProps> = ({
 
   return (
     <div
-      className={`bg-white p-3 rounded-2xl shadow-md inline-block select-none ${className}`}
+      className={`bg-white border border-[var(--cbt-border)] p-3 rounded-2xl shadow-sm inline-block select-none ${className}`}
       style={{ width: size + 24, height: size + 24 }}
     >
       <svg

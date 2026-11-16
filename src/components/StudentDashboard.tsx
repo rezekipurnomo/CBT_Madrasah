@@ -133,10 +133,10 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onStartExam 
 
   // Predikat Nilai helper
   const getGradePredikat = (score: number) => {
-    if (score >= 88) return { label: 'A (Sangat Baik)', color: 'text-emerald-400', bg: 'bg-emerald-950/60 border-emerald-800/50' };
-    if (score >= 75) return { label: 'B (Baik / Tuntas)', color: 'text-blue-400', bg: 'bg-blue-950/60 border-blue-800/50' };
-    if (score >= 60) return { label: 'C (Cukup)', color: 'text-amber-400', bg: 'bg-amber-950/60 border-amber-800/50' };
-    return { label: 'D (Perlu Bimbingan)', color: 'text-rose-400', bg: 'bg-rose-950/60 border-rose-800/50' };
+    if (score >= 88) return { label: 'A (Sangat Baik)', color: 'text-[var(--cbt-accent-text)]', bg: 'bg-[var(--cbt-accent-soft)] border-[var(--cbt-accent-border)]' };
+    if (score >= 75) return { label: 'B (Baik / Tuntas)', color: 'text-[var(--cbt-blue-text)]', bg: 'bg-[var(--cbt-blue-bg)] border-[var(--cbt-blue-border)]' };
+    if (score >= 60) return { label: 'C (Cukup)', color: 'text-[var(--cbt-amber-text)]', bg: 'bg-[var(--cbt-amber-bg)] border-[var(--cbt-amber-border)]' };
+    return { label: 'D (Perlu Bimbingan)', color: 'text-[var(--cbt-rose-text)]', bg: 'bg-[var(--cbt-rose-bg)] border-[var(--cbt-rose-border)]' };
   };
 
   const predikat = getGradePredikat(averageGrade);
@@ -144,17 +144,17 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onStartExam 
   return (
     <div className="space-y-6">
       {/* Student Welcome Banner */}
-      <div className="bg-[#0F0F11] border border-[#222224] rounded-2xl p-5 sm:p-8 text-[#E5E5E7] shadow-xl shadow-black/60 relative overflow-hidden">
+      <div className="bg-[var(--cbt-bg-shell)] border border-[var(--cbt-border-strong)] rounded-2xl p-5 sm:p-8 text-[var(--cbt-text-body)] shadow-sm relative overflow-hidden">
         <div className="relative z-10 flex flex-col md:flex-row md:items-center md:justify-between gap-6">
           <div className="space-y-2.5">
-            <div className="inline-flex items-center space-x-2 px-3 py-1 bg-[#161618] rounded-full text-xs font-mono text-emerald-400 border border-[#2D2D31]">
-              <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+            <div className="inline-flex items-center space-x-2 px-3 py-1 bg-[var(--cbt-bg-card)] rounded-full text-xs font-mono font-semibold text-[var(--cbt-accent-text)] border border-[var(--cbt-accent-border)]">
+              <Sparkles className="w-3.5 h-3.5 text-[var(--cbt-amber-text)]" />
               <span>PORTAL ASESMEN SISWA MADRASAH</span>
             </div>
-            <h1 className="text-xl sm:text-3xl font-bold tracking-tight text-white">
+            <h1 className="text-xl sm:text-3xl font-bold tracking-tight text-[var(--cbt-text-primary)]">
               Ahlan Wa Sahlan, {currentStudent?.nama}!
             </h1>
-            <p className="text-xs sm:text-sm text-[#A1A1AA] max-w-xl leading-relaxed">
+            <p className="text-xs sm:text-sm text-[var(--cbt-text-secondary)] max-w-xl leading-relaxed">
               Selamat datang di sistem CBT {madrasah.namaMadrasah}. Pantau rekap capaian belajar, progres ujian terjadwal, dan riwayat nilai asesmen Anda secara transparan.
             </p>
 
@@ -162,31 +162,31 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onStartExam 
               <button
                 type="button"
                 onClick={() => setShowMobileGuide(true)}
-                className="inline-flex items-center space-x-2 text-xs font-semibold text-emerald-400 hover:text-emerald-300 bg-[#161618] hover:bg-[#1C1C1F] border border-emerald-500/40 px-3.5 py-2 rounded-xl transition-all shadow-sm"
+                className="inline-flex items-center space-x-2 text-xs font-semibold text-[var(--cbt-accent-text)] bg-[var(--cbt-bg-card)] hover:bg-[var(--cbt-bg-elevated)] border border-[var(--cbt-accent-border)] px-3.5 py-2 rounded-xl transition-all shadow-xs"
               >
-                <Smartphone className="w-4 h-4 text-emerald-400" />
+                <Smartphone className="w-4 h-4 text-[var(--cbt-accent-text)]" />
                 <span>Panduan Akses HP & Scan Barcode QR</span>
               </button>
             </div>
           </div>
 
           {/* Student ID Card Badge */}
-          <div className="bg-[#161618] p-4 rounded-xl border border-[#2D2D31] text-xs space-y-1.5 shrink-0 min-w-[240px]">
+          <div className="bg-[var(--cbt-bg-card)] p-4 rounded-xl border border-[var(--cbt-border-strong)] text-xs space-y-1.5 shrink-0 min-w-[240px] shadow-xs">
             <div className="flex justify-between">
-              <span className="text-[#71717A]">NISN:</span>
-              <span className="font-mono font-bold text-white">{currentStudent?.nisn}</span>
+              <span className="text-[var(--cbt-text-muted)]">NISN:</span>
+              <span className="font-mono font-bold text-[var(--cbt-text-primary)]">{currentStudent?.nisn}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-[#71717A]">Kelas / Rombel:</span>
-              <span className="font-bold text-white">{currentStudent?.namaKelas}</span>
+              <span className="text-[var(--cbt-text-muted)]">Kelas / Rombel:</span>
+              <span className="font-bold text-[var(--cbt-text-primary)]">{currentStudent?.namaKelas}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-[#71717A]">Nomor Peserta:</span>
-              <span className="font-mono font-bold text-amber-400">{currentStudent?.nomorPeserta}</span>
+              <span className="text-[var(--cbt-text-muted)]">Nomor Peserta:</span>
+              <span className="font-mono font-bold text-[var(--cbt-amber-text)]">{currentStudent?.nomorPeserta}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-[#71717A]">Ruang Ujian:</span>
-              <span className="font-bold text-emerald-400">{currentStudent?.ruangId || 'LAB-01'}</span>
+              <span className="text-[var(--cbt-text-muted)]">Ruang Ujian:</span>
+              <span className="font-bold text-[var(--cbt-accent-text)]">{currentStudent?.ruangId || 'LAB-01'}</span>
             </div>
           </div>
         </div>
@@ -195,46 +195,46 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onStartExam 
       {/* Visual Performance Summary Matrix */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Card 1: Rata-Rata Nilai */}
-        <div className="bg-[#161618] rounded-2xl p-5 border border-[#222224] shadow-sm flex flex-col justify-between space-y-3">
+        <div className="bg-[var(--cbt-bg-card)] rounded-2xl p-5 border border-[var(--cbt-border)] shadow-sm flex flex-col justify-between space-y-3">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-[#71717A]">Rata-Rata Nilai</span>
-            <div className="w-8 h-8 rounded-xl bg-[#1C1C1F] border border-emerald-500/30 flex items-center justify-center">
-              <Award className="w-4 h-4 text-emerald-400" />
+            <span className="text-xs font-semibold text-[var(--cbt-text-secondary)]">Rata-Rata Nilai</span>
+            <div className="w-8 h-8 rounded-xl bg-[var(--cbt-accent-soft)] border border-[var(--cbt-accent-border)] flex items-center justify-center">
+              <Award className="w-4 h-4 text-[var(--cbt-accent-text)]" />
             </div>
           </div>
 
           <div>
             <div className="flex items-baseline space-x-2">
-              <span className="text-3xl font-extrabold font-mono text-white">
+              <span className="text-3xl font-extrabold font-mono text-[var(--cbt-text-primary)]">
                 {completedCount > 0 ? averageGrade : '—'}
               </span>
-              <span className="text-xs text-[#71717A] font-mono">/ 100</span>
+              <span className="text-xs text-[var(--cbt-text-muted)] font-mono">/ 100</span>
             </div>
 
             {/* Score progress bar */}
             <div className="mt-2.5 space-y-1">
-              <div className="w-full bg-[#1C1C1F] h-2 rounded-full overflow-hidden relative">
+              <div className="w-full bg-[var(--cbt-bg-elevated)] h-2 rounded-full overflow-hidden relative">
                 <div
                   className="h-full bg-linear-to-r from-emerald-600 to-emerald-400 rounded-full transition-all duration-500"
                   style={{ width: `${Math.min(100, averageGrade)}%` }}
                 />
                 {/* KKM 75 Benchmark Marker */}
                 <div
-                  className="absolute top-0 bottom-0 w-0.5 bg-amber-400 z-10"
+                  className="absolute top-0 bottom-0 w-0.5 bg-amber-500 z-10"
                   style={{ left: '75%' }}
                   title="Batas KKM (75)"
                 />
               </div>
-              <div className="flex justify-between text-[10px] text-[#71717A]">
+              <div className="flex justify-between text-[10px] text-[var(--cbt-text-muted)]">
                 <span>0</span>
-                <span className="text-amber-400 font-mono">KKM 75</span>
+                <span className="text-[var(--cbt-amber-text)] font-mono font-semibold">KKM 75</span>
                 <span>100</span>
               </div>
             </div>
           </div>
 
-          <div className="pt-2 border-t border-[#222224] flex items-center justify-between">
-            <span className="text-[11px] text-[#71717A]">Predikat:</span>
+          <div className="pt-2 border-t border-[var(--cbt-border)] flex items-center justify-between">
+            <span className="text-[11px] text-[var(--cbt-text-muted)]">Predikat:</span>
             <span className={`text-[11px] font-bold px-2 py-0.5 rounded-md border ${predikat.bg} ${predikat.color}`}>
               {completedCount > 0 ? predikat.label : 'Belum Ada Data'}
             </span>
@@ -242,113 +242,113 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onStartExam 
         </div>
 
         {/* Card 2: Tingkat Kelulusan */}
-        <div className="bg-[#161618] rounded-2xl p-5 border border-[#222224] shadow-sm flex flex-col justify-between space-y-3">
+        <div className="bg-[var(--cbt-bg-card)] rounded-2xl p-5 border border-[var(--cbt-border)] shadow-sm flex flex-col justify-between space-y-3">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-[#71717A]">Tingkat Kelulusan</span>
-            <div className="w-8 h-8 rounded-xl bg-[#1C1C1F] border border-blue-500/30 flex items-center justify-center">
-              <Target className="w-4 h-4 text-blue-400" />
+            <span className="text-xs font-semibold text-[var(--cbt-text-secondary)]">Tingkat Kelulusan</span>
+            <div className="w-8 h-8 rounded-xl bg-[var(--cbt-blue-bg)] border border-[var(--cbt-blue-border)] flex items-center justify-center">
+              <Target className="w-4 h-4 text-[var(--cbt-blue-text)]" />
             </div>
           </div>
 
           <div>
             <div className="flex items-baseline space-x-2">
-              <span className="text-3xl font-extrabold font-mono text-blue-400">
+              <span className="text-3xl font-extrabold font-mono text-[var(--cbt-blue-text)]">
                 {completedCount > 0 ? `${passRate}%` : '0%'}
               </span>
-              <span className="text-xs text-[#71717A]">Tuntas KKM</span>
+              <span className="text-xs text-[var(--cbt-text-muted)]">Tuntas KKM</span>
             </div>
 
             <div className="mt-2.5 space-y-1">
-              <div className="w-full bg-[#1C1C1F] h-2 rounded-full overflow-hidden">
+              <div className="w-full bg-[var(--cbt-bg-elevated)] h-2 rounded-full overflow-hidden">
                 <div
-                  className="h-full bg-linear-to-r from-blue-600 to-blue-400 rounded-full transition-all duration-500"
+                  className="h-full bg-linear-to-r from-sky-600 to-sky-400 rounded-full transition-all duration-500"
                   style={{ width: `${passRate}%` }}
                 />
               </div>
-              <div className="text-[10px] text-[#71717A] text-right font-mono">
+              <div className="text-[10px] text-[var(--cbt-text-muted)] text-right font-mono">
                 {passedCount} dari {completedCount} Ujian Tuntas
               </div>
             </div>
           </div>
 
-          <div className="pt-2 border-t border-[#222224] flex items-center justify-between text-[11px]">
-            <span className="text-[#71717A]">Status Asesmen:</span>
-            <span className={`font-semibold ${passRate >= 75 ? 'text-emerald-400' : 'text-amber-400'}`}>
+          <div className="pt-2 border-t border-[var(--cbt-border)] flex items-center justify-between text-[11px]">
+            <span className="text-[var(--cbt-text-muted)]">Status Asesmen:</span>
+            <span className={`font-semibold ${passRate >= 75 ? 'text-[var(--cbt-accent-text)]' : 'text-[var(--cbt-amber-text)]'}`}>
               {passRate >= 75 ? 'Memuaskan' : 'Perlu Peningkatan'}
             </span>
           </div>
         </div>
 
         {/* Card 3: Progres Ujian Semester */}
-        <div className="bg-[#161618] rounded-2xl p-5 border border-[#222224] shadow-sm flex flex-col justify-between space-y-3">
+        <div className="bg-[var(--cbt-bg-card)] rounded-2xl p-5 border border-[var(--cbt-border)] shadow-sm flex flex-col justify-between space-y-3">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-[#71717A]">Progres Kurikulum</span>
-            <div className="w-8 h-8 rounded-xl bg-[#1C1C1F] border border-amber-500/30 flex items-center justify-center">
-              <TrendingUp className="w-4 h-4 text-amber-400" />
+            <span className="text-xs font-semibold text-[var(--cbt-text-secondary)]">Progres Kurikulum</span>
+            <div className="w-8 h-8 rounded-xl bg-[var(--cbt-amber-bg)] border border-[var(--cbt-amber-border)] flex items-center justify-center">
+              <TrendingUp className="w-4 h-4 text-[var(--cbt-amber-text)]" />
             </div>
           </div>
 
           <div>
             <div className="flex items-baseline space-x-2">
-              <span className="text-3xl font-extrabold font-mono text-white">
+              <span className="text-3xl font-extrabold font-mono text-[var(--cbt-text-primary)]">
                 {completedCount}
               </span>
-              <span className="text-xs text-[#71717A] font-mono">/ {totalExamsCount} Ujian</span>
+              <span className="text-xs text-[var(--cbt-text-muted)] font-mono">/ {totalExamsCount} Ujian</span>
             </div>
 
             <div className="mt-2.5 space-y-1">
-              <div className="w-full bg-[#1C1C1F] h-2 rounded-full overflow-hidden">
+              <div className="w-full bg-[var(--cbt-bg-elevated)] h-2 rounded-full overflow-hidden">
                 <div
                   className="h-full bg-linear-to-r from-amber-600 to-amber-400 rounded-full transition-all duration-500"
                   style={{ width: `${completionProgress}%` }}
                 />
               </div>
-              <div className="flex justify-between text-[10px] text-[#71717A]">
+              <div className="flex justify-between text-[10px] text-[var(--cbt-text-muted)]">
                 <span>Selesai</span>
-                <span className="text-amber-400 font-mono font-bold">{completionProgress}%</span>
+                <span className="text-[var(--cbt-amber-text)] font-mono font-bold">{completionProgress}%</span>
               </div>
             </div>
           </div>
 
-          <div className="pt-2 border-t border-[#222224] flex items-center justify-between text-[11px]">
-            <span className="text-[#71717A]">Sisa Ujian:</span>
-            <span className="font-bold text-white font-mono">{upcomingExams.length} Mata Pelajaran</span>
+          <div className="pt-2 border-t border-[var(--cbt-border)] flex items-center justify-between text-[11px]">
+            <span className="text-[var(--cbt-text-muted)]">Sisa Ujian:</span>
+            <span className="font-bold text-[var(--cbt-text-primary)] font-mono">{upcomingExams.length} Mata Pelajaran</span>
           </div>
         </div>
 
         {/* Card 4: Ujian Mendatang */}
-        <div className="bg-[#161618] rounded-2xl p-5 border border-[#222224] shadow-sm flex flex-col justify-between space-y-3">
+        <div className="bg-[var(--cbt-bg-card)] rounded-2xl p-5 border border-[var(--cbt-border)] shadow-sm flex flex-col justify-between space-y-3">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-[#71717A]">Jadwal Terdekat</span>
-            <div className="w-8 h-8 rounded-xl bg-[#1C1C1F] border border-purple-500/30 flex items-center justify-center">
-              <CalendarCheck className="w-4 h-4 text-purple-400" />
+            <span className="text-xs font-semibold text-[var(--cbt-text-secondary)]">Jadwal Terdekat</span>
+            <div className="w-8 h-8 rounded-xl bg-[var(--cbt-accent-soft)] border border-[var(--cbt-accent-border)] flex items-center justify-center">
+              <CalendarCheck className="w-4 h-4 text-[var(--cbt-accent-text)]" />
             </div>
           </div>
 
           <div>
             {upcomingExams.length > 0 ? (
               <div className="space-y-1">
-                <span className="text-base font-bold text-white line-clamp-1">
+                <span className="text-base font-bold text-[var(--cbt-text-primary)] line-clamp-1">
                   {upcomingExams[0].namaUjian}
                 </span>
-                <div className="text-xs font-medium text-emerald-400">
+                <div className="text-xs font-medium text-[var(--cbt-accent-text)]">
                   {upcomingExams[0].subjectName}
                 </div>
-                <div className="text-[11px] text-[#71717A] flex items-center gap-1 font-mono pt-1">
-                  <Clock className="w-3 h-3 text-amber-400" />
+                <div className="text-[11px] text-[var(--cbt-text-muted)] flex items-center gap-1 font-mono pt-1">
+                  <Clock className="w-3 h-3 text-[var(--cbt-amber-text)]" />
                   <span>{upcomingExams[0].tanggalMulai} • {upcomingExams[0].durasiMenit} Menit</span>
                 </div>
               </div>
             ) : (
-              <div className="py-2 text-center text-xs text-[#71717A]">
+              <div className="py-2 text-center text-xs text-[var(--cbt-text-muted)]">
                 Semua mata ujian telah selesai dikerjakan.
               </div>
             )}
           </div>
 
-          <div className="pt-2 border-t border-[#222224] flex items-center justify-between text-[11px]">
-            <span className="text-[#71717A]">Status Pelaksanaan:</span>
-            <span className="font-semibold text-emerald-400">
+          <div className="pt-2 border-t border-[var(--cbt-border)] flex items-center justify-between text-[11px]">
+            <span className="text-[var(--cbt-text-muted)]">Status Pelaksanaan:</span>
+            <span className="font-semibold text-[var(--cbt-accent-text)]">
               {upcomingExams.some(e => e.status === 'aktif') ? 'Ujian Aktif Tersedia' : 'Menunggu Sesi'}
             </span>
           </div>
@@ -356,22 +356,22 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onStartExam 
       </div>
 
       {/* Visual Performance History & Progress Chart */}
-      <div className="bg-[#161618] p-5 sm:p-6 rounded-2xl border border-[#222224] shadow-sm space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#222224]">
+      <div className="bg-[var(--cbt-bg-card)] p-5 sm:p-6 rounded-2xl border border-[var(--cbt-border)] shadow-sm space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[var(--cbt-border)]">
           <div className="flex items-center space-x-2">
-            <BarChart3 className="w-4 h-4 text-emerald-400" />
-            <h2 className="text-sm font-bold text-white uppercase tracking-wider">
+            <BarChart3 className="w-4 h-4 text-[var(--cbt-accent-text)]" />
+            <h2 className="text-sm font-bold text-[var(--cbt-text-primary)] uppercase tracking-wider">
               Grafik Riwayat & Capaian Nilai Siswa
             </h2>
           </div>
           <div className="flex items-center space-x-4 text-xs">
             <div className="flex items-center space-x-1.5">
-              <span className="w-3 h-3 rounded bg-emerald-500" />
-              <span className="text-[#A1A1AA]">Nilai Ujian</span>
+              <span className="w-3 h-3 rounded bg-[var(--cbt-accent)]" />
+              <span className="text-[var(--cbt-text-secondary)]">Nilai Ujian</span>
             </div>
             <div className="flex items-center space-x-1.5">
-              <span className="w-3 h-0.5 bg-amber-400" />
-              <span className="text-amber-400 font-mono">Batas KKM (75)</span>
+              <span className="w-3 h-0.5 bg-amber-500" />
+              <span className="text-[var(--cbt-amber-text)] font-mono font-semibold">Batas KKM (75)</span>
             </div>
           </div>
         </div>
@@ -386,53 +386,53 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onStartExam 
                 const percentage = Math.min(100, Math.max(5, score));
 
                 return (
-                  <div key={r.id || idx} className="p-3.5 bg-[#121214] border border-[#222224] rounded-xl hover:border-[#2D2D31] transition-all space-y-2">
+                  <div key={r.id || idx} className="p-3.5 bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)] rounded-xl hover:border-[var(--cbt-border-strong)] transition-all space-y-2">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
                       <div>
-                        <div className="flex items-center space-x-2">
-                          <span className="text-xs font-bold text-white">{r.examName}</span>
-                          <span className="text-[10px] text-emerald-400 bg-emerald-950/40 border border-emerald-800/40 px-2 py-0.5 rounded font-medium">
+                        <div className="flex items-center space-x-2 flex-wrap gap-y-1">
+                          <span className="text-xs font-bold text-[var(--cbt-text-primary)]">{r.examName}</span>
+                          <span className="text-[10px] text-[var(--cbt-accent-text)] bg-[var(--cbt-accent-soft)] border border-[var(--cbt-accent-border)] px-2 py-0.5 rounded font-medium">
                             {r.subjectName}
                           </span>
                         </div>
-                        <div className="text-[10px] text-[#71717A] font-mono mt-0.5">
+                        <div className="text-[10px] text-[var(--cbt-text-muted)] font-mono mt-0.5">
                           Diselesaikan: {r.submittedAt} • Benar: {r.benarCount}/{r.totalSoal} Soal
                         </div>
                       </div>
 
                       <div className="flex items-center space-x-3 self-end sm:self-center">
                         <span
-                          className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                          className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
                             isPass
-                              ? 'bg-emerald-950/50 text-emerald-400 border border-emerald-800/40'
-                              : 'bg-rose-950/50 text-rose-400 border border-rose-800/40'
+                              ? 'bg-[var(--cbt-accent-soft)] text-[var(--cbt-accent-text)] border-[var(--cbt-accent-border)]'
+                              : 'bg-[var(--cbt-rose-bg)] text-[var(--cbt-rose-text)] border-[var(--cbt-rose-border)]'
                           }`}
                         >
                           {isPass ? 'LULUS KKM' : 'REMIDI'}
                         </span>
                         <div className="text-right">
-                          <span className="text-lg font-extrabold font-mono text-emerald-400">
+                          <span className="text-lg font-extrabold font-mono text-[var(--cbt-accent-text)]">
                             {score}
                           </span>
-                          <span className="text-[10px] text-[#71717A] font-mono block">KKM: {r.kkm || 75}</span>
+                          <span className="text-[10px] text-[var(--cbt-text-muted)] font-mono block">KKM: {r.kkm || 75}</span>
                         </div>
                       </div>
                     </div>
 
                     {/* Visual Stepped / Linear Bar with KKM Marker */}
                     <div className="relative pt-1">
-                      <div className="w-full bg-[#1C1C1F] h-3.5 rounded-lg overflow-hidden relative">
+                      <div className="w-full bg-[var(--cbt-bg-elevated)] h-3.5 rounded-lg overflow-hidden relative">
                         <div
                           className={`h-full rounded-lg transition-all duration-700 ${
                             isPass
-                              ? 'bg-linear-to-r from-emerald-600 via-teal-500 to-emerald-400 shadow-[0_0_10px_rgba(16,185,129,0.3)]'
-                              : 'bg-linear-to-r from-rose-600 to-rose-400 shadow-[0_0_10px_rgba(244,63,94,0.3)]'
+                              ? 'bg-linear-to-r from-emerald-600 via-teal-500 to-emerald-400'
+                              : 'bg-linear-to-r from-rose-600 to-rose-400'
                           }`}
                           style={{ width: `${percentage}%` }}
                         />
                         {/* KKM 75 Reference Line Indicator */}
                         <div
-                          className="absolute top-0 bottom-0 w-0.5 bg-amber-400/90 z-20"
+                          className="absolute top-0 bottom-0 w-0.5 bg-amber-500 z-20"
                           style={{ left: `${r.kkm || 75}%` }}
                           title={`Ambang Batas KKM (${r.kkm || 75})`}
                         />
@@ -444,24 +444,24 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onStartExam 
             </div>
 
             {/* Performance Analysis Note */}
-            <div className="p-3 bg-[#121214] border border-[#222224] rounded-xl flex items-start space-x-2.5 text-xs text-[#A1A1AA]">
-              <Info className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+            <div className="p-3 bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)] rounded-xl flex items-start space-x-2.5 text-xs text-[var(--cbt-text-secondary)]">
+              <Info className="w-4 h-4 text-[var(--cbt-accent-text)] shrink-0 mt-0.5" />
               <div className="space-y-0.5">
-                <span className="font-semibold text-white">Catatan Evaluasi Pembelajaran Siswa:</span>
+                <span className="font-semibold text-[var(--cbt-text-primary)]">Catatan Evaluasi Pembelajaran Siswa:</span>
                 <p className="leading-relaxed text-[11px]">
-                  Rata-rata nilai keseluruhan Anda adalah <strong className="text-emerald-400 font-mono">{averageGrade}</strong> dengan predikat <strong className="text-white">{predikat.label}</strong>. Pertahankan konsistensi belajar Anda pada mata ujian berikutnya.
+                  Rata-rata nilai keseluruhan Anda adalah <strong className="text-[var(--cbt-accent-text)] font-mono">{averageGrade}</strong> dengan predikat <strong className="text-[var(--cbt-text-primary)]">{predikat.label}</strong>. Pertahankan konsistensi belajar Anda pada mata ujian berikutnya.
                 </p>
               </div>
             </div>
           </div>
         ) : (
-          <div className="p-8 text-center bg-[#121214] border border-[#222224] rounded-xl space-y-3">
-            <div className="w-12 h-12 rounded-2xl bg-[#1C1C1F] border border-[#2D2D31] flex items-center justify-center mx-auto text-[#71717A]">
-              <BarChart3 className="w-6 h-6 text-[#71717A]" />
+          <div className="p-8 text-center bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)] rounded-xl space-y-3">
+            <div className="w-12 h-12 rounded-2xl bg-[var(--cbt-bg-card)] border border-[var(--cbt-border-strong)] flex items-center justify-center mx-auto text-[var(--cbt-text-muted)]">
+              <BarChart3 className="w-6 h-6 text-[var(--cbt-text-muted)]" />
             </div>
             <div className="space-y-1">
-              <h4 className="font-bold text-white text-sm">Belum Ada Riwayat Ujian</h4>
-              <p className="text-xs text-[#71717A] max-w-md mx-auto">
+              <h4 className="font-bold text-[var(--cbt-text-primary)] text-sm">Belum Ada Riwayat Ujian</h4>
+              <p className="text-xs text-[var(--cbt-text-muted)] max-w-md mx-auto">
                 Grafik performa dan rekap nilai otomatis terisi setelah Anda menyelesaikan ujian pada daftar jadwal di bawah.
               </p>
             </div>
@@ -473,10 +473,10 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onStartExam 
       <div className="space-y-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center space-x-2">
-            <CalendarCheck className="w-4 h-4 text-emerald-400" />
-            <h2 className="text-sm font-bold text-white uppercase tracking-wider">Jadwal Ujian Tersedia & Mendatang</h2>
+            <CalendarCheck className="w-4 h-4 text-[var(--cbt-accent-text)]" />
+            <h2 className="text-sm font-bold text-[var(--cbt-text-primary)] uppercase tracking-wider">Jadwal Ujian Tersedia & Mendatang</h2>
           </div>
-          <span className="text-xs font-mono text-[#71717A]">
+          <span className="text-xs font-mono text-[var(--cbt-text-muted)]">
             {availableExams.length} Mata Ujian Terdaftar
           </span>
         </div>
@@ -491,59 +491,59 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onStartExam 
             return (
               <div
                 key={exam.id}
-                className="bg-[#161618] rounded-2xl p-5 border border-[#222224] shadow-sm flex flex-col justify-between space-y-4 hover:border-emerald-500/40 transition-all"
+                className="bg-[var(--cbt-bg-card)] rounded-2xl p-5 border border-[var(--cbt-border)] shadow-sm flex flex-col justify-between space-y-4 hover:border-[var(--cbt-accent-border)] transition-all"
               >
                 <div>
                   <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-mono font-bold bg-[#1C1C1F] text-[#A1A1AA] border border-[#2D2D31] px-2 py-0.5 rounded">
+                    <span className="text-[10px] font-mono font-bold bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-secondary)] border border-[var(--cbt-border-strong)] px-2 py-0.5 rounded">
                       {exam.kodeUjian}
                     </span>
                     {isCompleted ? (
-                      <span className="px-2.5 py-0.5 rounded text-[10px] font-bold bg-blue-950/50 text-blue-400 border border-blue-800/40 flex items-center gap-1">
+                      <span className="px-2.5 py-0.5 rounded text-[10px] font-bold bg-[var(--cbt-blue-bg)] text-[var(--cbt-blue-text)] border border-[var(--cbt-blue-border)] flex items-center gap-1">
                         <CheckCircle2 className="w-3.5 h-3.5" />
                         Sudah Selesai
                       </span>
                     ) : isAktif ? (
-                      <span className="px-2.5 py-0.5 rounded text-[10px] font-bold bg-emerald-950/50 text-emerald-400 border border-emerald-800/40 flex items-center gap-1">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(16,185,129,0.8)] animate-pulse" />
+                      <span className="px-2.5 py-0.5 rounded text-[10px] font-bold bg-[var(--cbt-accent-soft)] text-[var(--cbt-accent-text)] border border-[var(--cbt-accent-border)] flex items-center gap-1">
+                        <span className="w-1.5 h-1.5 rounded-full bg-[var(--cbt-accent)] animate-pulse" />
                         Sedang Berlangsung
                       </span>
                     ) : (
-                      <span className="px-2.5 py-0.5 rounded text-[10px] font-semibold bg-[#1C1C1F] text-[#71717A] border border-[#2D2D31] capitalize">
+                      <span className="px-2.5 py-0.5 rounded text-[10px] font-semibold bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-muted)] border border-[var(--cbt-border)] capitalize">
                         {exam.status === 'draft' ? 'Akan Datang (Terjadwal)' : exam.status}
                       </span>
                     )}
                   </div>
 
-                  <h3 className="text-base font-bold text-white mt-2">
+                  <h3 className="text-base font-bold text-[var(--cbt-text-primary)] mt-2">
                     {exam.namaUjian}
                   </h3>
-                  <div className="text-xs font-semibold text-emerald-400 mt-0.5">
+                  <div className="text-xs font-semibold text-[var(--cbt-accent-text)] mt-0.5">
                     {exam.subjectName} • {exam.jenisUjian}
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2 mt-3 p-3 bg-[#121214] border border-[#222224] rounded-xl text-xs text-[#A1A1AA]">
+                  <div className="grid grid-cols-2 gap-2 mt-3 p-3 bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)] rounded-xl text-xs text-[var(--cbt-text-secondary)]">
                     <div>
-                      <span className="text-[10px] text-[#71717A] block">Jadwal Pelaksanaan</span>
-                      <span className="font-semibold text-[#E5E5E7]">
+                      <span className="text-[10px] text-[var(--cbt-text-muted)] block">Jadwal Pelaksanaan</span>
+                      <span className="font-semibold text-[var(--cbt-text-primary)]">
                         {exam.tanggalMulai} ({exam.jamMulai} - {exam.jamSelesai})
                       </span>
                     </div>
                     <div>
-                      <span className="text-[10px] text-[#71717A] block">Alokasi Waktu & Soal</span>
-                      <span className="font-semibold text-[#E5E5E7]">{exam.durasiMenit} Menit ({exam.jumlahSoal || 0} Soal)</span>
+                      <span className="text-[10px] text-[var(--cbt-text-muted)] block">Alokasi Waktu & Soal</span>
+                      <span className="font-semibold text-[var(--cbt-text-primary)]">{exam.durasiMenit} Menit ({exam.jumlahSoal || 0} Soal)</span>
                     </div>
                   </div>
                 </div>
 
                 {isCompleted ? (
-                  <div className="p-3 bg-[#121214] border border-[#222224] rounded-xl text-center text-xs text-[#71717A]">
+                  <div className="p-3 bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)] rounded-xl text-center text-xs text-[var(--cbt-text-muted)]">
                     Hasil lembar jawaban Anda telah tersimpan di server.
                   </div>
                 ) : isAktif ? (
                   <button
                     onClick={() => handleStartExamClick(exam)}
-                    className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl shadow-[0_0_15px_rgba(16,185,129,0.3)] flex items-center justify-center space-x-2 transition-all active:scale-98 min-h-[44px]"
+                    className="w-full py-3 bg-[var(--cbt-accent)] hover:bg-[var(--cbt-accent-hover)] text-white text-xs font-bold rounded-xl shadow-sm flex items-center justify-center space-x-2 transition-all active:scale-98 min-h-[44px]"
                   >
                     <Play className="w-3.5 h-3.5 fill-white" />
                     <span>Mulai Kerjakan Ujian</span>
@@ -551,7 +551,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onStartExam 
                 ) : (
                   <button
                     disabled
-                    className="w-full py-3 bg-[#1C1C1F] text-[#52525B] border border-[#222224] text-xs font-bold rounded-xl cursor-not-allowed min-h-[44px]"
+                    className="w-full py-3 bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-muted)] border border-[var(--cbt-border)] text-xs font-bold rounded-xl cursor-not-allowed min-h-[44px]"
                   >
                     Ujian Belum Dibuka
                   </button>
@@ -564,15 +564,15 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onStartExam 
 
       {/* Detailed Exam Results Table */}
       {studentResults.length > 0 && (
-        <div className="bg-[#161618] p-5 sm:p-6 rounded-2xl border border-[#222224] shadow-sm space-y-4">
-          <div className="flex items-center space-x-2 pb-3 border-b border-[#222224]">
-            <Award className="w-4 h-4 text-amber-400" />
-            <h2 className="text-sm font-bold text-white uppercase tracking-wider">Tabel Rincian Lembar Jawaban & Nilai</h2>
+        <div className="bg-[var(--cbt-bg-card)] p-5 sm:p-6 rounded-2xl border border-[var(--cbt-border)] shadow-sm space-y-4">
+          <div className="flex items-center space-x-2 pb-3 border-b border-[var(--cbt-border)]">
+            <Award className="w-4 h-4 text-[var(--cbt-amber-text)]" />
+            <h2 className="text-sm font-bold text-[var(--cbt-text-primary)] uppercase tracking-wider">Tabel Rincian Lembar Jawaban & Nilai</h2>
           </div>
 
-          <div className="border border-[#222224] rounded-xl overflow-x-auto">
+          <div className="border border-[var(--cbt-border)] rounded-xl overflow-x-auto">
             <table className="w-full text-left text-xs min-w-[500px]">
-              <thead className="bg-[#0F0F11] text-[#71717A] font-bold border-b border-[#222224]">
+              <thead className="bg-[var(--cbt-bg-shell)] text-[var(--cbt-text-secondary)] font-bold border-b border-[var(--cbt-border)]">
                 <tr>
                   <th className="p-3">Mata Ujian</th>
                   <th className="p-3">Waktu Selesai</th>
@@ -581,23 +581,23 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onStartExam 
                   <th className="p-3 text-center">Status</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#222224]">
+              <tbody className="divide-y divide-[var(--cbt-border)]">
                 {studentResults.map(r => (
-                  <tr key={r.id} className="hover:bg-[#1C1C1F] transition-colors">
-                    <td className="p-3 font-bold text-white">{r.examName}</td>
-                    <td className="p-3 text-[#71717A] font-mono">{r.submittedAt}</td>
+                  <tr key={r.id} className="hover:bg-[var(--cbt-bg-subtle)] transition-colors">
+                    <td className="p-3 font-bold text-[var(--cbt-text-primary)]">{r.examName}</td>
+                    <td className="p-3 text-[var(--cbt-text-muted)] font-mono">{r.submittedAt}</td>
                     <td className="p-3 text-center">
-                      <span className="font-bold text-emerald-400 font-mono">{r.benarCount}</span> / {r.totalSoal}
+                      <span className="font-bold text-[var(--cbt-accent-text)] font-mono">{r.benarCount}</span> / {r.totalSoal}
                     </td>
-                    <td className="p-3 text-center font-mono font-extrabold text-sm text-emerald-400">
+                    <td className="p-3 text-center font-mono font-extrabold text-sm text-[var(--cbt-accent-text)]">
                       {r.nilaiAkhir}
                     </td>
                     <td className="p-3 text-center">
                       <span
-                        className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                        className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
                           r.statusLulus === 'LULUS'
-                            ? 'bg-emerald-950/50 text-emerald-400 border border-emerald-800/40'
-                            : 'bg-rose-950/50 text-rose-400 border border-rose-800/40'
+                            ? 'bg-[var(--cbt-accent-soft)] text-[var(--cbt-accent-text)] border-[var(--cbt-accent-border)]'
+                            : 'bg-[var(--cbt-rose-bg)] text-[var(--cbt-rose-text)] border-[var(--cbt-rose-border)]'
                         }`}
                       >
                         {r.statusLulus}
@@ -612,14 +612,14 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onStartExam 
       )}
 
       {/* Tata Tertib & Rules Card */}
-      <div className="bg-[#161618] border border-[#2D2D31] rounded-2xl p-5 space-y-3 text-xs">
-        <div className="flex items-center space-x-2 font-bold text-amber-400">
-          <Info className="w-4 h-4 text-amber-400" />
+      <div className="bg-[var(--cbt-bg-card)] border border-[var(--cbt-border-strong)] rounded-2xl p-5 space-y-3 text-xs">
+        <div className="flex items-center space-x-2 font-bold text-[var(--cbt-amber-text)]">
+          <Info className="w-4 h-4 text-[var(--cbt-amber-text)]" />
           <span className="uppercase tracking-wider">Tata Tertib & Petunjuk Pengerjaan CBT Madrasah</span>
         </div>
-        <ul className="list-disc list-inside space-y-1.5 text-[#A1A1AA] text-[11px] leading-relaxed">
+        <ul className="list-disc list-inside space-y-1.5 text-[var(--cbt-text-secondary)] text-[11px] leading-relaxed">
           <li>Pastikan perangkat HP/laptop Anda terhubung ke jaringan Wi-Fi CBT Madrasah yang sama dengan komputer server.</li>
-          <li>Masukkan <strong className="text-white">Token Ujian</strong> yang diberikan oleh Bapak/Ibu Pengawas Ruang.</li>
+          <li>Masukkan <strong className="text-[var(--cbt-text-primary)]">Token Ujian</strong> yang diberikan oleh Bapak/Ibu Pengawas Ruang.</li>
           <li>Jawaban Anda otomatis tersimpan (autosave) secara berkala setiap detik ke server lokal dan IndexedDB.</li>
           <li>Dilarang membuka tab baru, browser lain, atau aplikasi selain jendela ujian CBT.</li>
           <li>Jika terjadi kendala sinyal atau baterai HP habis, segera hubungi Proktor Ruang untuk melanjutkan ujian.</li>
@@ -628,17 +628,17 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onStartExam 
 
       {/* Modal: Input Token */}
       {selectedExamForToken && (
-        <div className="fixed inset-0 bg-black/75 backdrop-blur-xs flex items-center justify-center z-50 p-4">
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center z-50 p-4">
           <form
             onSubmit={handleConfirmToken}
-            className="bg-[#161618] rounded-2xl shadow-2xl max-w-sm w-full p-6 border border-[#2D2D31] space-y-4 animate-in fade-in zoom-in-95 duration-150 text-[#D1D1D1]"
+            className="bg-[var(--cbt-bg-card)] rounded-2xl shadow-2xl max-w-sm w-full p-6 border border-[var(--cbt-border-strong)] space-y-4 animate-in fade-in zoom-in-95 duration-150 text-[var(--cbt-text-body)]"
           >
             <div className="text-center space-y-1">
-              <div className="w-12 h-12 bg-[#1C1C1F] text-emerald-400 border border-emerald-500/30 rounded-xl flex items-center justify-center mx-auto mb-2 shadow-[0_0_12px_rgba(16,185,129,0.2)]">
+              <div className="w-12 h-12 bg-[var(--cbt-accent-soft)] text-[var(--cbt-accent-text)] border border-[var(--cbt-accent-border)] rounded-xl flex items-center justify-center mx-auto mb-2">
                 <KeyRound className="w-5 h-5" />
               </div>
-              <h3 className="font-bold text-base text-white">Masukkan Token Ujian</h3>
-              <p className="text-xs text-[#71717A]">
+              <h3 className="font-bold text-base text-[var(--cbt-text-primary)]">Masukkan Token Ujian</h3>
+              <p className="text-xs text-[var(--cbt-text-muted)]">
                 {selectedExamForToken.namaUjian}
               </p>
             </div>
@@ -651,9 +651,9 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onStartExam 
                 value={inputToken}
                 onChange={e => setInputToken(e.target.value.toUpperCase())}
                 placeholder="CONTOH: CBT-2026-01"
-                className="w-full px-4 py-3 text-center font-mono font-bold text-lg uppercase tracking-widest bg-[#0E0E10] border border-[#2D2D31] focus:border-emerald-500 rounded-xl focus:outline-none text-emerald-400 focus:shadow-[0_0_12px_rgba(16,185,129,0.2)]"
+                className="w-full px-4 py-3 text-center font-mono font-bold text-lg uppercase tracking-widest bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] focus:border-[var(--cbt-accent)] rounded-xl focus:outline-none text-[var(--cbt-accent-text)] placeholder-[var(--cbt-text-muted)]"
               />
-              <div className="text-[10px] text-center text-[#52525B] mt-1.5">
+              <div className="text-[10px] text-center text-[var(--cbt-text-muted)] mt-1.5">
                 (Mintalah token resmi kepada pengawas di ruang ujian)
               </div>
             </div>
@@ -662,13 +662,13 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onStartExam 
               <button
                 type="button"
                 onClick={() => setSelectedExamForToken(null)}
-                className="flex-1 py-2.5 bg-[#1C1C1F] hover:bg-[#252529] text-[#A1A1AA] border border-[#2D2D31] text-xs font-semibold rounded-xl transition-colors"
+                className="flex-1 py-2.5 bg-[var(--cbt-bg-subtle)] hover:bg-[var(--cbt-bg-elevated)] text-[var(--cbt-text-secondary)] border border-[var(--cbt-border-strong)] text-xs font-semibold rounded-xl transition-colors"
               >
                 Batal
               </button>
               <button
                 type="submit"
-                className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl shadow-[0_0_12px_rgba(16,185,129,0.3)] transition-all"
+                className="flex-1 py-2.5 bg-[var(--cbt-accent)] hover:bg-[var(--cbt-accent-hover)] text-white text-xs font-bold rounded-xl shadow-sm transition-all"
               >
                 Konfirmasi & Mulai
               </button>
