@@ -1,5 +1,5 @@
 import * as XLSX from 'xlsx';
-import { Student, Teacher, Question, ExamResult, QuestionOption } from '../types';
+import { Student, Teacher, Question, ExamResult, QuestionOption, KisiKisi } from '../types';
 
 export function exportStudentsToExcel(students: Student[], filename = 'Data_Siswa_CBT.xlsx') {
   const data = students.map((s, idx) => ({
@@ -224,4 +224,48 @@ export async function parseExcelFile<T = any>(file: File): Promise<T[]> {
     reader.onerror = (err) => reject(err);
     reader.readAsArrayBuffer(file);
   });
+}
+
+export function exportKisiKisiToExcel(kisiKisi: KisiKisi) {
+  const headerRows = [
+    { 'No': 'KISI-KISI PENULISAN SOAL MADRASAH' },
+    { 'No': 'Judul', 'No. Soal': kisiKisi.judulKisi },
+    { 'No': 'Mata Pelajaran', 'No. Soal': kisiKisi.subjectName },
+    { 'No': 'Kelas / Jenjang', 'No. Soal': `Kelas ${kisiKisi.tingkat} (${kisiKisi.jenjang})` },
+    { 'No': 'Tahun / Semester', 'No. Soal': `${kisiKisi.tahunPelajaran} / ${kisiKisi.semester}` },
+    { 'No': 'Kurikulum', 'No. Soal': kisiKisi.kurikulum },
+    { 'No': 'Penyusun', 'No. Soal': kisiKisi.penyusun },
+    {}
+  ];
+
+  const dataRows = kisiKisi.items.map((item, idx) => ({
+    'No': idx + 1,
+    'No. Soal': item.nomorSoal,
+    'Kompetensi / Capaian Pembelajaran': item.kompetensiDasar,
+    'Materi Pokok': item.materiPokok,
+    'Indikator Soal': item.indikatorSoal,
+    'Level Kognitif': item.levelKognitif,
+    'Bentuk Soal': item.bentukSoal,
+    'Tingkat Kesulitan': item.tingkatKesulitan,
+    'Bobot': item.bobot
+  }));
+
+  const worksheet = XLSX.utils.json_to_sheet(headerRows, { skipHeader: true });
+  XLSX.utils.sheet_add_json(worksheet, dataRows, { origin: 'A10' });
+  worksheet['!cols'] = [
+    { wch: 6 },
+    { wch: 10 },
+    { wch: 36 },
+    { wch: 24 },
+    { wch: 48 },
+    { wch: 16 },
+    { wch: 18 },
+    { wch: 16 },
+    { wch: 10 }
+  ];
+
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, worksheet, 'Kisi-Kisi Soal');
+  const safeName = kisiKisi.subjectName.replace(/[^a-zA-Z0-9]+/g, '_');
+  XLSX.writeFile(workbook, `Kisi_Kisi_${safeName}_Kelas_${kisiKisi.tingkat}.xlsx`);
 }

@@ -19,7 +19,9 @@ import {
   StudentAnswer,
   ActivityLog,
   BackupItem,
-  SystemHealthStatus
+  SystemHealthStatus,
+  KisiKisi,
+  KisiKisiItem
 } from '../types';
 import {
   initialMadrasah,
@@ -41,6 +43,7 @@ import {
   initialSessionConfigs
 } from '../data/initialData';
 import { offlineSyncManager } from '../utils/offlineSyncManager';
+import { generateKisiKisiFromBank } from '../utils/kisiKisiGenerator';
 
 interface Toast {
   id: string;
@@ -117,6 +120,22 @@ interface CBTContextType {
   deleteQuestion: (id: string) => void;
   duplicateQuestion: (id: string) => void;
   importQuestionsList: (qList: Question[]) => void;
+
+  // Kisi-Kisi Soal (Auto-generated & Editable)
+  kisiKisiList: KisiKisi[];
+  generateKisiKisiForBank: (
+    bankId: string,
+    options?: {
+      forceRegenerate?: boolean;
+      kurikulum?: KisiKisi['kurikulum'];
+      jenisAsesmen?: string;
+      alokasiWaktuMenit?: number;
+      silent?: boolean;
+    }
+  ) => KisiKisi | null;
+  updateKisiKisi: (kisi: KisiKisi) => void;
+  updateKisiKisiItem: (kisiId: string, item: KisiKisiItem) => void;
+  deleteKisiKisi: (id: string) => void;
 
   // Exams
   exams: Exam[];
@@ -241,6 +260,22 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return getStoredArray(`${STORAGE_KEY}_questions`, initialQuestions);
   });
 
+  const [kisiKisiList, setKisiKisiList] = useState<KisiKisi[]>(() => {
+    const saved = getStoredArray<KisiKisi>(`${STORAGE_KEY}_kisi_kisi`, []);
+    if (saved.length > 0) return saved;
+    const activeAY = initialAcademicYears.find(a => a.statusAktif)?.tahunPelajaran || '2025/2026';
+    const activeSem = initialSemesters.find(s => s.statusAktif)?.semester || 'Genap';
+    return initialQuestionBanks.map(bank =>
+      generateKisiKisiFromBank({
+        bank,
+        questions: initialQuestions,
+        tahunPelajaran: activeAY,
+        semester: activeSem,
+        relatedExam: initialExams.find(e => e.bankId === bank.id)
+      })
+    );
+  });
+
   const [exams, setExams] = useState<Exam[]>(() => {
     return getStoredArray(`${STORAGE_KEY}_exams`, initialExams);
   });
@@ -331,6 +366,9 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     localStorage.setItem(`${STORAGE_KEY}_questions`, JSON.stringify(questions));
   }, [questions]);
+  useEffect(() => {
+    localStorage.setItem(`${STORAGE_KEY}_kisi_kisi`, JSON.stringify(kisiKisiList));
+  }, [kisiKisiList]);
   useEffect(() => {
     localStorage.setItem(`${STORAGE_KEY}_exams`, JSON.stringify(exams));
   }, [exams]);
@@ -757,6 +795,35 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     showToast(`Berhasil menerapkan Sesi ${sessionNumber} ke ${studentIds.length} siswa!`, 'success');
   };
 
+  const syncKisiKisiWithBankAndQuestions = useCallback((
+    bankId: string,
+    nextQuestions: Question[],
+    bankOverride?: QuestionBank
+  ) => {
+    const targetBank = bankOverride || questionBanks.find(b => b.id === bankId);
+    if (!targetBank) return;
+    const activeAY = academicYears.find(a => a.statusAktif)?.tahunPelajaran || '2025/2026';
+    const activeSem = semesters.find(s => s.statusAktif)?.semester || 'Genap';
+    const relatedExam = exams.find(e => e.bankId === bankId);
+
+    setKisiKisiList(prev => {
+      const existing = prev.find(k => k.bankId === bankId);
+      const generated = generateKisiKisiFromBank({
+        bank: targetBank,
+        questions: nextQuestions,
+        tahunPelajaran: activeAY,
+        semester: activeSem,
+        relatedExam,
+        existingKisi: existing,
+        forceRegenerate: false
+      });
+      if (existing) {
+        return prev.map(k => (k.bankId === bankId ? generated : k));
+      }
+      return [generated, ...prev];
+    });
+  }, [questionBanks, academicYears, semesters, exams]);
+
   // Question Banks & Questions
   const addQuestionBank = (qb: QuestionBank) => {
     setQuestionBanks(prev => [...prev, qb]);
@@ -765,16 +832,19 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
   const updateQuestionBank = (qb: QuestionBank) => {
     setQuestionBanks(prev => prev.map(b => b.id === qb.id ? qb : b));
+    syncKisiKisiWithBankAndQuestions(qb.id, questions, qb);
     showToast(`Bank soal ${qb.namaBank} berhasil diperbarui!`, 'success');
   };
   const deleteQuestionBank = (id: string) => {
     setQuestionBanks(prev => prev.filter(b => b.id !== id));
     setQuestions(prev => prev.filter(q => q.bankId !== id));
-    showToast('Bank soal beserta seluruh soal di dalamnya berhasil dihapus.', 'info');
+    setKisiKisiList(prev => prev.filter(k => k.bankId !== id));
+    showToast('Bank soal beserta seluruh soal dan kisi-kisinya berhasil dihapus.', 'info');
   };
 
   const addQuestion = (q: Question) => {
-    setQuestions(prev => [...prev, q]);
+    const nextQuestions = [...questions, q];
+    setQuestions(nextQuestions);
     // update totalSoal in bank
     setQuestionBanks(prev => prev.map(b => {
       if (b.id === q.bankId) {
@@ -782,14 +852,18 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       return b;
     }));
-    showToast('Soal berhasil ditambahkan ke bank soal!', 'success');
+    syncKisiKisiWithBankAndQuestions(q.bankId, nextQuestions);
+    showToast('Soal berhasil ditambahkan & kisi-kisi soal otomatis diperbarui!', 'success');
   };
   const updateQuestion = (q: Question) => {
-    setQuestions(prev => prev.map(item => item.id === q.id ? q : item));
-    showToast('Soal berhasil diperbarui!', 'success');
+    const nextQuestions = questions.map(item => item.id === q.id ? q : item);
+    setQuestions(nextQuestions);
+    syncKisiKisiWithBankAndQuestions(q.bankId, nextQuestions);
+    showToast('Soal berhasil diperbarui & kisi-kisi otomatis disinkronkan!', 'success');
   };
   const deleteQuestion = (id: string) => {
     const target = questions.find(q => q.id === id);
+    const nextQuestions = questions.filter(item => item.id !== id);
     if (target) {
       setQuestionBanks(prev => prev.map(b => {
         if (b.id === target.bankId) {
@@ -798,7 +872,10 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return b;
       }));
     }
-    setQuestions(prev => prev.filter(item => item.id !== id));
+    setQuestions(nextQuestions);
+    if (target) {
+      syncKisiKisiWithBankAndQuestions(target.bankId, nextQuestions);
+    }
     showToast('Soal berhasil dihapus dari bank soal.', 'info');
   };
   const duplicateQuestion = (id: string) => {
@@ -811,12 +888,13 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       pertanyaan: target.pertanyaan + ' (Salinan)'
     };
     addQuestion(duplicated);
-    showToast('Soal berhasil diduplikasi!', 'success');
+    showToast('Soal berhasil diduplikasi & kisi-kisi diperbarui!', 'success');
   };
   const importQuestionsList = (qList: Question[]) => {
     if (qList.length === 0) return;
     const bankId = qList[0].bankId;
-    setQuestions(prev => [...prev, ...qList]);
+    const nextQuestions = [...questions, ...qList];
+    setQuestions(nextQuestions);
     const addedWeight = qList.reduce((acc, c) => acc + c.bobot, 0);
     setQuestionBanks(prev => prev.map(b => {
       if (b.id === bankId) {
@@ -824,8 +902,85 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       return b;
     }));
-    logActivity('IMPORT_QUESTIONS', `Mengimpor ${qList.length} butir soal ke bank soal`);
-    showToast(`Berhasil mengimpor ${qList.length} soal ke bank soal!`, 'success');
+    syncKisiKisiWithBankAndQuestions(bankId, nextQuestions);
+    logActivity('IMPORT_QUESTIONS', `Mengimpor ${qList.length} butir soal ke bank soal dan menyinkronkan kisi-kisi`);
+    showToast(`Berhasil mengimpor ${qList.length} soal & meng-generate kisi-kisi otomatis!`, 'success');
+  };
+
+  // Kisi-Kisi Operations
+  const generateKisiKisiForBank = (
+    bankId: string,
+    options?: {
+      forceRegenerate?: boolean;
+      kurikulum?: KisiKisi['kurikulum'];
+      jenisAsesmen?: string;
+      alokasiWaktuMenit?: number;
+      silent?: boolean;
+    }
+  ): KisiKisi | null => {
+    const bank = questionBanks.find(b => b.id === bankId);
+    if (!bank) return null;
+
+    const activeAY = academicYears.find(a => a.statusAktif)?.tahunPelajaran || '2025/2026';
+    const activeSem = semesters.find(s => s.statusAktif)?.semester || 'Genap';
+    const relatedExam = exams.find(e => e.bankId === bankId);
+    const existing = kisiKisiList.find(k => k.bankId === bankId);
+
+    const generated = generateKisiKisiFromBank({
+      bank,
+      questions,
+      tahunPelajaran: activeAY,
+      semester: activeSem,
+      relatedExam,
+      existingKisi: existing,
+      forceRegenerate: options?.forceRegenerate ?? false,
+      kurikulum: options?.kurikulum,
+      jenisAsesmen: options?.jenisAsesmen,
+      alokasiWaktuMenit: options?.alokasiWaktuMenit
+    });
+
+    setKisiKisiList(prev => {
+      const exists = prev.some(k => k.bankId === bankId);
+      if (exists) {
+        return prev.map(k => (k.bankId === bankId ? generated : k));
+      }
+      return [generated, ...prev];
+    });
+
+    logActivity('GENERATE_KISI_KISI', `Meng-generate kisi-kisi soal otomatis untuk ${bank.namaBank} (${generated.items.length} butir)`);
+    if (!options?.silent) {
+      showToast(`Kisi-kisi soal "${bank.subjectName}" berhasil di-generate (${generated.items.length} butir)!`, 'success');
+    }
+    return generated;
+  };
+
+  const updateKisiKisi = (kisi: KisiKisi) => {
+    const updated: KisiKisi = {
+      ...kisi,
+      updatedAt: new Date().toISOString().replace('T', ' ').substring(0, 19)
+    };
+    setKisiKisiList(prev => prev.map(k => (k.id === updated.id ? updated : k)));
+    showToast('Metadata kisi-kisi soal berhasil diperbarui!', 'success');
+  };
+
+  const updateKisiKisiItem = (kisiId: string, item: KisiKisiItem) => {
+    const nowStr = new Date().toISOString().replace('T', ' ').substring(0, 19);
+    setKisiKisiList(prev =>
+      prev.map(k => {
+        if (k.id !== kisiId) return k;
+        return {
+          ...k,
+          updatedAt: nowStr,
+          items: k.items.map(it => (it.id === item.id ? { ...item, isEditedManually: true } : it))
+        };
+      })
+    );
+    showToast(`Butir kisi-kisi soal No. ${item.nomorSoal} berhasil disimpan!`, 'success');
+  };
+
+  const deleteKisiKisi = (id: string) => {
+    setKisiKisiList(prev => prev.filter(k => k.id !== id));
+    showToast('Dokumen kisi-kisi berhasil dihapus.', 'info');
   };
 
   // Exams
@@ -1399,6 +1554,7 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       sessionConfigs,
       questionBanks,
       questions,
+      kisiKisiList,
       exams,
       examSessions,
       examResults,
@@ -1447,6 +1603,7 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (data.sessionConfigs) setSessionConfigs(data.sessionConfigs);
       if (data.questionBanks) setQuestionBanks(data.questionBanks);
       if (data.questions) setQuestions(data.questions);
+      if (data.kisiKisiList) setKisiKisiList(data.kisiKisiList);
       if (data.exams) setExams(data.exams);
       if (data.examSessions) setExamSessions(data.examSessions);
       if (data.examResults) setExamResults(data.examResults);
@@ -1474,6 +1631,17 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setSessionConfigs(initialSessionConfigs);
     setQuestionBanks(initialQuestionBanks);
     setQuestions(initialQuestions);
+    setKisiKisiList(
+      initialQuestionBanks.map(bank =>
+        generateKisiKisiFromBank({
+          bank,
+          questions: initialQuestions,
+          tahunPelajaran: '2025/2026',
+          semester: 'Genap',
+          relatedExam: initialExams.find(e => e.bankId === bank.id)
+        })
+      )
+    );
     setExams(initialExams);
     setExamSessions(initialExamSessions);
     setExamResults(initialExamResults);
@@ -1554,6 +1722,11 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         deleteQuestion,
         duplicateQuestion,
         importQuestionsList,
+        kisiKisiList,
+        generateKisiKisiForBank,
+        updateKisiKisi,
+        updateKisiKisiItem,
+        deleteKisiKisi,
         exams,
         addExam,
         updateExam,

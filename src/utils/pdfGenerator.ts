@@ -1,6 +1,6 @@
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { MadrasahProfile, Student, Exam, ExamResult, ExamRoom } from '../types';
+import { MadrasahProfile, Student, Exam, ExamResult, ExamRoom, KisiKisi } from '../types';
 
 export function generateKartuPesertaPDF(
   students: Student[],
@@ -380,4 +380,149 @@ export function generateRekapNilaiPDF(
   doc.text(`Jumlah Peserta: ${results.length} Siswa | Tuntas/Lulus: ${passedCount} Siswa (${results.length > 0 ? Math.round((passedCount / results.length) * 100) : 0}%) | Rata-rata Nilai: ${avg}`, 15, finalY);
 
   doc.save(`Rekap_Nilai_${exam.kodeUjian}.pdf`);
+}
+
+export function generateKisiKisiPDF(
+  kisiKisi: KisiKisi,
+  madrasah: MadrasahProfile
+) {
+  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+  const pageWidth = doc.internal.pageSize.getWidth();
+
+  // Kop Surat Madrasah
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text('KEMENTERIAN AGAMA REPUBLIK INDONESIA', pageWidth / 2, 13, { align: 'center' });
+  doc.setFontSize(12.5);
+  doc.text(madrasah.namaMadrasah.toUpperCase(), pageWidth / 2, 18.5, { align: 'center' });
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  doc.setTextColor(71, 85, 105);
+  doc.text(`${madrasah.alamat}, Kec. ${madrasah.kecamatan}, Kab. ${madrasah.kabupaten} | NSM: ${madrasah.nsm} | NPSN: ${madrasah.npsn}`, pageWidth / 2, 23, { align: 'center' });
+
+  doc.setDrawColor(15, 23, 42);
+  doc.setLineWidth(0.7);
+  doc.line(14, 26, pageWidth - 14, 26);
+  doc.setLineWidth(0.2);
+  doc.line(14, 27, pageWidth - 14, 27);
+
+  // Document Title
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11);
+  doc.setTextColor(15, 23, 42);
+  doc.text(`KISI-KISI PENULISAN SOAL ${kisiKisi.jenisAsesmen.toUpperCase()}`, pageWidth / 2, 33.5, { align: 'center' });
+
+  // Identity Grid
+  doc.setFontSize(8.5);
+  const leftMeta = [
+    ['Mata Pelajaran', `: ${kisiKisi.subjectName}`],
+    ['Kelas / Jenjang', `: Kelas ${kisiKisi.tingkat} / ${kisiKisi.jenjang}`],
+    ['Kurikulum', `: ${kisiKisi.kurikulum}`]
+  ];
+  const rightMeta = [
+    ['Tahun Pelajaran / Smt', `: ${kisiKisi.tahunPelajaran} / ${kisiKisi.semester}`],
+    ['Jumlah Soal / Waktu', `: ${kisiKisi.items.length} Butir Soal (${kisiKisi.alokasiWaktuMenit} Menit)`],
+    ['Guru Penyusun', `: ${kisiKisi.penyusun}`]
+  ];
+
+  let metaY = 40;
+  leftMeta.forEach(([label, val], i) => {
+    doc.setFont('helvetica', 'bold');
+    doc.text(label, 14, metaY);
+    doc.setFont('helvetica', 'normal');
+    doc.text(val, 46, metaY);
+
+    const [rLabel, rVal] = rightMeta[i];
+    doc.setFont('helvetica', 'bold');
+    doc.text(rLabel, pageWidth / 2 + 10, metaY);
+    doc.setFont('helvetica', 'normal');
+    doc.text(rVal, pageWidth / 2 + 48, metaY);
+    metaY += 5;
+  });
+
+  // Table Data
+  const tableBody = kisiKisi.items.map((item, idx) => [
+    (idx + 1).toString(),
+    item.kompetensiDasar,
+    item.materiPokok,
+    item.indikatorSoal,
+    item.levelKognitif,
+    item.bentukSoal,
+    item.tingkatKesulitan,
+    item.nomorSoal.toString(),
+    item.bobot.toString()
+  ]);
+
+  autoTable(doc, {
+    startY: 57,
+    head: [[
+      'No',
+      'Kompetensi Dasar / CP',
+      'Materi Pokok',
+      'Indikator Soal',
+      'Level Kognitif',
+      'Bentuk Soal',
+      'Kesulitan',
+      'No. Soal',
+      'Bobot'
+    ]],
+    body: tableBody,
+    theme: 'grid',
+    headStyles: {
+      fillColor: [6, 95, 70],
+      textColor: [255, 255, 255],
+      fontStyle: 'bold',
+      halign: 'center',
+      valign: 'middle',
+      fontSize: 8
+    },
+    styles: {
+      fontSize: 7.5,
+      cellPadding: 2.2,
+      valign: 'top',
+      textColor: [30, 41, 59]
+    },
+    columnStyles: {
+      0: { halign: 'center', cellWidth: 9 },
+      1: { halign: 'left', cellWidth: 48 },
+      2: { halign: 'left', cellWidth: 32 },
+      3: { halign: 'left', cellWidth: 85 },
+      4: { halign: 'center', cellWidth: 22 },
+      5: { halign: 'center', cellWidth: 26 },
+      6: { halign: 'center', cellWidth: 18 },
+      7: { halign: 'center', cellWidth: 14 },
+      8: { halign: 'center', cellWidth: 14 }
+    }
+  });
+
+  const finalY = ((doc as any).lastAutoTable?.finalY || 140) + 10;
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const signY = finalY > pageHeight - 36 ? (() => { doc.addPage(); return 20; })() : finalY;
+
+  doc.setFontSize(8.5);
+  doc.setTextColor(30, 41, 59);
+  doc.setFont('helvetica', 'normal');
+
+  doc.text('Mengetahui,', 24, signY);
+  doc.text(`Kepala ${madrasah.namaMadrasah}`, 24, signY + 4.5);
+
+  doc.text(`${madrasah.kabupaten}, ${new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}`, pageWidth - 78, signY);
+  doc.text('Guru Penyusun Soal,', pageWidth - 78, signY + 4.5);
+
+  doc.setFont('helvetica', 'bold');
+  doc.text(madrasah.kepalaMadrasah, 24, signY + 22);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.5);
+  doc.text(`NIP. ${madrasah.nipKepalaMadrasah}`, 24, signY + 26);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.5);
+  doc.text(kisiKisi.penyusun, pageWidth - 78, signY + 22);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.5);
+  doc.text(`Kode Kisi-Kisi: ${kisiKisi.kodeKisi}`, pageWidth - 78, signY + 26);
+
+  const safeName = kisiKisi.subjectName.replace(/[^a-zA-Z0-9]+/g, '_');
+  doc.save(`Kisi_Kisi_${safeName}_Kelas_${kisiKisi.tingkat}.pdf`);
 }

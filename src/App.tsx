@@ -5,6 +5,7 @@ import { Sidebar, NavView } from './components/Sidebar';
 import { Dashboard } from './components/Dashboard';
 import { LiveMonitoring } from './components/LiveMonitoring';
 import { QuestionBankManager } from './components/QuestionBankManager';
+import { KisiKisiManager } from './components/KisiKisiManager';
 import { ExamManager } from './components/ExamManager';
 import { MasterDataManager } from './components/MasterDataManager';
 import { GradingAndAnalysis } from './components/GradingAndAnalysis';
@@ -24,6 +25,7 @@ const CBTAppContent: React.FC = () => {
       'dashboard',
       'monitoring',
       'question_bank',
+      'kisi_kisi',
       'exams',
       'master_data',
       'grading',
@@ -93,11 +95,13 @@ const CBTAppContent: React.FC = () => {
   const isStudentRole = currentUser?.role === 'siswa';
 
   return (
-    <div className="min-h-screen bg-[#0A0A0B] text-[#D1D1D1] flex flex-col antialiased">
+    <div className="h-screen overflow-hidden bg-[#0A0A0B] text-[#D1D1D1] flex flex-col antialiased">
       {/* Top Navbar */}
-      <Navbar onToggleSidebar={() => setSidebarOpen(!sidebarOpen)} />
+      <div className="shrink-0">
+        <Navbar onToggleSidebar={() => setSidebarOpen(!sidebarOpen)} isSidebarOpen={sidebarOpen} />
+      </div>
 
-      <div className="flex-1 flex overflow-hidden">
+      <div className="flex-1 flex min-h-0 overflow-hidden">
         {/* Sidebar for Admin, Super Admin, and Guru */}
         {!isStudentRole && (
           <Sidebar
@@ -111,27 +115,44 @@ const CBTAppContent: React.FC = () => {
           />
         )}
 
-        {/* Main Content Area */}
-        <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full">
-          {isStudentRole ? (
-            <StudentDashboard onStartExam={handleStartExam} />
-          ) : (
-            <>
-              {currentView === 'dashboard' && (
-                <Dashboard
-                  onNavigate={setCurrentView}
-                  onStartExamAsStudent={handleStartExam}
-                />
-              )}
-              {currentView === 'monitoring' && <LiveMonitoring />}
-              {currentView === 'question_bank' && <QuestionBankManager />}
-              {currentView === 'exams' && <ExamManager />}
-              {currentView === 'master_data' && <MasterDataManager />}
-              {currentView === 'grading' && <GradingAndAnalysis />}
-              {currentView === 'print_center' && <PrintCenter />}
-              {currentView === 'server_settings' && <ServerLanSettings />}
-            </>
-          )}
+        {/* Main Content Area (Independent Page Scroll) */}
+        <main className="flex-1 min-w-0 h-full overflow-y-auto overscroll-contain">
+          <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full">
+            {isStudentRole ? (
+              <StudentDashboard onStartExam={handleStartExam} />
+            ) : (
+              <>
+                {currentView === 'dashboard' && (
+                  <Dashboard
+                    onNavigate={setCurrentView}
+                    onStartExamAsStudent={handleStartExam}
+                  />
+                )}
+                {currentView === 'monitoring' && <LiveMonitoring />}
+                {currentView === 'question_bank' && (
+                  <QuestionBankManager
+                    onNavigateToKisiKisi={(bankId) => {
+                      localStorage.setItem('CBT_MADRASAH_SELECTED_QBANK_ID', bankId);
+                      setCurrentView('kisi_kisi');
+                    }}
+                  />
+                )}
+                {currentView === 'kisi_kisi' && (
+                  <KisiKisiManager
+                    onNavigateToBank={(bankId) => {
+                      localStorage.setItem('CBT_MADRASAH_SELECTED_QBANK_ID', bankId);
+                      setCurrentView('question_bank');
+                    }}
+                  />
+                )}
+                {currentView === 'exams' && <ExamManager />}
+                {currentView === 'master_data' && <MasterDataManager />}
+                {currentView === 'grading' && <GradingAndAnalysis />}
+                {currentView === 'print_center' && <PrintCenter />}
+                {currentView === 'server_settings' && <ServerLanSettings />}
+              </>
+            )}
+          </div>
         </main>
       </div>
     </div>

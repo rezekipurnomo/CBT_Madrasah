@@ -30,13 +30,19 @@ import {
   Search,
   Filter,
   PlusCircle,
-  X
+  X,
+  ListChecks
 } from 'lucide-react';
 
-export const QuestionBankManager: React.FC = () => {
+interface QuestionBankManagerProps {
+  onNavigateToKisiKisi?: (bankId: string) => void;
+}
+
+export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavigateToKisiKisi }) => {
   const {
     questionBanks,
     questions,
+    kisiKisiList,
     subjects,
     classes,
     academicYears,
@@ -50,6 +56,7 @@ export const QuestionBankManager: React.FC = () => {
     deleteQuestion,
     duplicateQuestion,
     importQuestionsList,
+    generateKisiKisiForBank,
     showToast
   } = useCBT();
 
@@ -169,7 +176,7 @@ export const QuestionBankManager: React.FC = () => {
       academicYearId: academicYears[0]?.id || 'ta-2025',
       semesterId: semesters[0]?.id || 'sem-genap',
       guruId: currentUser?.id || 'usr-teacher-1',
-      guruName: currentUser?.nama || 'Guru Mapel',
+      guruName: currentUser?.name || 'Guru Mapel',
       totalSoal: editingBank ? editingBank.totalSoal : 0,
       totalBobot: editingBank ? editingBank.totalBobot : 100,
       materi: bankMateri,
@@ -480,8 +487,26 @@ export const QuestionBankManager: React.FC = () => {
                     </p>
                   </div>
 
-                  {/* Excel Tools for this Bank */}
-                  <div className="flex items-center space-x-2 shrink-0">
+                  {/* Excel & Kisi-Kisi Tools for this Bank */}
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      onClick={() => {
+                        if (bankQuestions.length === 0) {
+                          showToast('Tambahkan minimal 1 butir soal sebelum melihat kisi-kisi.', 'warning');
+                          return;
+                        }
+                        generateKisiKisiForBank(activeBank.id, { forceRegenerate: false });
+                        if (onNavigateToKisiKisi) {
+                          onNavigateToKisiKisi(activeBank.id);
+                        }
+                      }}
+                      className="flex items-center space-x-1.5 px-3 py-1.5 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-400 border border-emerald-500/40 text-xs font-bold rounded-lg transition-colors whitespace-nowrap shrink-0"
+                      title="Selesai membuat soal & buka Kisi-Kisi Soal otomatis"
+                    >
+                      <ListChecks className="w-3.5 h-3.5" />
+                      <span>Selesai & Lihat Kisi-Kisi</span>
+                    </button>
+
                     <button
                       onClick={() => exportQuestionsToExcel(bankQuestions, activeBank.namaBank)}
                       className="flex items-center space-x-1 px-3 py-1.5 bg-[#1C1C1F] hover:bg-[#252529] text-[#D1D1D1] border border-[#2D2D31] text-xs font-semibold rounded-lg transition-colors"
@@ -511,6 +536,29 @@ export const QuestionBankManager: React.FC = () => {
                     </button>
                   </div>
                 </div>
+
+                {/* Auto Kisi-Kisi Sync Info Strip */}
+                {bankQuestions.length > 0 && (
+                  <div className="mt-3 pt-2.5 border-t border-[#222224]/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px]">
+                    <div className="flex items-center space-x-2 text-[#A1A1AA]">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                      <span>
+                        Kisi-kisi soal otomatis tersinkron ({kisiKisiList.find(k => k.bankId === activeBank.id)?.items.length || bankQuestions.length} indikator dari {bankQuestions.length} soal)
+                      </span>
+                    </div>
+                    {onNavigateToKisiKisi && (
+                      <button
+                        onClick={() => {
+                          generateKisiKisiForBank(activeBank.id, { silent: true });
+                          onNavigateToKisiKisi(activeBank.id);
+                        }}
+                        className="text-emerald-400 hover:underline font-semibold text-left sm:text-right whitespace-nowrap shrink-0"
+                      >
+                        Buka Menu Kisi-Kisi Soal →
+                      </button>
+                    )}
+                  </div>
+                )}
 
                 {/* Filters */}
                 <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 mt-3">
@@ -855,6 +903,34 @@ export const QuestionBankManager: React.FC = () => {
                     value={qMediaUrl}
                     onChange={e => setQMediaUrl(e.target.value)}
                     placeholder="https://..."
+                    className="w-full px-3 py-2 text-xs bg-[#121214] border border-[#2D2D31] text-white rounded-xl focus:border-emerald-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {/* Materi & Kompetensi untuk Kisi-Kisi Otomatis */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-[#A1A1AA] mb-1">
+                    Materi Pokok (Untuk Kisi-Kisi)
+                  </label>
+                  <input
+                    type="text"
+                    value={qMateri}
+                    onChange={e => setQMateri(e.target.value)}
+                    placeholder="Contoh: Teorema Pythagoras (Otomatis jika kosong)"
+                    className="w-full px-3 py-2 text-xs bg-[#121214] border border-[#2D2D31] text-white rounded-xl focus:border-emerald-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#A1A1AA] mb-1">
+                    Kompetensi / CP (Opsional, auto-generate jika kosong)
+                  </label>
+                  <input
+                    type="text"
+                    value={qKompetensi}
+                    onChange={e => setQKompetensi(e.target.value)}
+                    placeholder="Contoh: Penerapan Teorema Pythagoras pada bangun datar"
                     className="w-full px-3 py-2 text-xs bg-[#121214] border border-[#2D2D31] text-white rounded-xl focus:border-emerald-500 focus:outline-none"
                   />
                 </div>

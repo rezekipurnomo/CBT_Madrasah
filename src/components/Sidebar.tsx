@@ -11,13 +11,15 @@ import {
   FileSpreadsheet,
   Server,
   DownloadCloud,
-  ShieldCheck
+  ShieldCheck,
+  ListChecks
 } from 'lucide-react';
 
 export type NavView =
   | 'dashboard'
   | 'monitoring'
   | 'question_bank'
+  | 'kisi_kisi'
   | 'exams'
   | 'master_data'
   | 'grading'
@@ -37,7 +39,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   isOpen,
   onClose
 }) => {
-  const { currentUser, exams, examSessions, questionBanks } = useCBT();
+  const { currentUser, exams, examSessions, questionBanks, kisiKisiList } = useCBT();
 
   if (!currentUser) return null;
 
@@ -77,6 +79,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
       icon: BookOpen,
       roles: ['super_admin', 'admin', 'guru'],
       badge: `${questionBanks.length}`
+    },
+    // 4. Kisi-Kisi Soal Otomatis (Guru / Admin / Super Admin)
+    {
+      id: 'kisi_kisi' as NavView,
+      label: 'Kisi-Kisi Soal',
+      icon: ListChecks,
+      roles: ['super_admin', 'admin', 'guru'],
+      badge: kisiKisiList.length > 0 ? `${kisiKisiList.length}` : undefined
     },
     // 4. Jadwal & Konfigurasi Ujian (Guru / Admin / Super Admin)
     {
@@ -130,19 +140,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
       )}
 
       <aside
-        className={`fixed top-16 bottom-0 left-0 z-40 w-64 bg-[#0F0F11] text-[#D1D1D1] border-r border-[#222224] transition-transform duration-200 ease-in-out lg:static lg:translate-x-0 overflow-y-auto ${
+        className={`fixed top-16 bottom-0 left-0 z-40 w-64 bg-[#0F0F11] text-[#D1D1D1] border-r border-[#222224] transition-transform duration-200 ease-in-out lg:static lg:h-full lg:translate-x-0 overflow-hidden shrink-0 ${
           isOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
-        <div className="p-4 flex flex-col h-full">
-          <div className="px-3 py-2 text-[10px] font-bold uppercase tracking-[0.2em] text-[#52525B] border-b border-[#222224] flex items-center justify-between">
+        <div className="p-3.5 flex flex-col h-full">
+          <div className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.2em] text-[#52525B] border-b border-[#222224] flex items-center justify-between shrink-0">
             <span>Navigasi Sistem</span>
             <span className="text-[10px] bg-[#161618] text-emerald-400 border border-emerald-500/30 px-2 py-0.5 rounded font-mono">
               LAN CBT
             </span>
           </div>
 
-          <nav className="mt-3 space-y-1 flex-1">
+          <nav className="mt-2.5 space-y-1 flex-1">
             {filteredMenu.map(item => {
               const Icon = item.icon;
               const isActive = currentView === item.id;
@@ -154,7 +164,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     onSelectView(item.id);
                     onClose();
                   }}
-                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs transition-all ${
+                  className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs transition-all ${
                     isActive
                       ? 'bg-[#1C1C1F] border border-emerald-500/40 text-white font-semibold shadow-[0_0_12px_rgba(16,185,129,0.15)]'
                       : 'text-[#A1A1AA] hover:bg-[#161618] hover:text-[#E5E5E7] border border-transparent'
@@ -184,8 +194,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </nav>
 
           {/* Offline / LAN Status Box */}
-          <div className="mt-auto p-3.5 rounded-xl bg-[#161618] border border-[#222224] text-xs">
-            <div className="flex items-center justify-between text-[#D1D1D1] mb-1.5">
+          <div className="mt-3 p-3 rounded-xl bg-[#161618] border border-[#222224] text-xs shrink-0">
+            <div className="flex items-center justify-between text-[#D1D1D1] mb-1">
               <span className="font-semibold text-[11px] text-emerald-400 flex items-center gap-1.5">
                 <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(16,185,129,0.6)] animate-pulse"></span>
                 Server LAN Aktif

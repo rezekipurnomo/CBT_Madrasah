@@ -16,7 +16,8 @@ import {
   ShieldCheck,
   CheckCircle2,
   FileSpreadsheet,
-  AlertCircle
+  AlertCircle,
+  ListChecks
 } from 'lucide-react';
 
 interface DashboardProps {
@@ -216,7 +217,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate, onStartExamAsS
           </div>
 
           {/* Quick Actions Grid */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <button
               onClick={() => onNavigate('question_bank')}
               className="p-4 bg-[#161618] rounded-xl border border-[#222224] text-left hover:border-emerald-500/40 transition-all shadow-xs group"
@@ -226,6 +227,17 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate, onStartExamAsS
               </div>
               <div className="font-bold text-xs text-white mt-2">Buat Butir Soal</div>
               <div className="text-[11px] text-[#71717A]">6 Tipe soal + Rumus</div>
+            </button>
+
+            <button
+              onClick={() => onNavigate('kisi_kisi')}
+              className="p-4 bg-[#161618] rounded-xl border border-[#222224] text-left hover:border-emerald-500/40 transition-all shadow-xs group"
+            >
+              <div className="p-2.5 bg-[#1C1C1F] rounded-lg text-amber-400 border border-[#2D2D31] w-fit group-hover:border-amber-500/40 transition-colors">
+                <ListChecks className="w-4 h-4" />
+              </div>
+              <div className="font-bold text-xs text-white mt-2">Kisi-Kisi Soal</div>
+              <div className="text-[11px] text-[#71717A]">Auto-generate & PDF</div>
             </button>
 
             <button
@@ -241,7 +253,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate, onStartExamAsS
 
             <button
               onClick={() => onNavigate('server_settings')}
-              className="p-4 bg-[#161618] rounded-xl border border-[#222224] text-left hover:border-emerald-500/40 transition-all shadow-xs group col-span-2 sm:col-span-1"
+              className="p-4 bg-[#161618] rounded-xl border border-[#222224] text-left hover:border-emerald-500/40 transition-all shadow-xs group"
             >
               <div className="p-2.5 bg-[#1C1C1F] rounded-lg text-teal-400 border border-[#2D2D31] w-fit group-hover:border-teal-500/40 transition-colors">
                 <Server className="w-4 h-4" />
