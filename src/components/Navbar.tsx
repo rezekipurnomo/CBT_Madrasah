@@ -9,17 +9,11 @@ import {
   Wifi,
   WifiOff,
   Server,
-  User,
   LogOut,
-  ShieldCheck,
   ChevronDown,
-  BookOpen,
-  GraduationCap,
-  Sparkles,
   Menu,
   X,
   Database,
-  CheckCircle2,
   RefreshCw
 } from 'lucide-react';
 
@@ -33,14 +27,12 @@ export const Navbar: React.FC<NavbarProps> = ({ onToggleSidebar, isSidebarOpen }
     currentUser,
     madrasah,
     serverTime,
-    switchDemoRole,
     logout,
     systemHealth,
     syncAllOfflineQueues,
     showToast
   } = useCBT();
 
-  const [roleDropdownOpen, setRoleDropdownOpen] = useState(false);
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
   const [isOnline, setIsOnline] = useState<boolean>(typeof navigator !== 'undefined' ? navigator.onLine : true);
   const [showNetworkInfo, setShowNetworkInfo] = useState<boolean>(false);
@@ -302,90 +294,6 @@ export const Navbar: React.FC<NavbarProps> = ({ onToggleSidebar, isSidebarOpen }
               >
                 {isOnline ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5 animate-pulse" />}
               </button>
-            </div>
-
-            {/* Quick Role Switcher */}
-            <div className="relative">
-              <button
-                onClick={() => setRoleDropdownOpen(!roleDropdownOpen)}
-                className="flex items-center space-x-1.5 bg-[var(--cbt-bg-card)] hover:bg-[var(--cbt-bg-elevated)] text-xs px-2.5 py-1.5 rounded-lg border border-[var(--cbt-border-strong)] text-[var(--cbt-text-body)] transition-colors shadow-xs whitespace-nowrap shrink-0"
-                title="Ganti Peran Pengguna (Simulasi)"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-[var(--cbt-amber-text)]" />
-                <span className="hidden xl:inline text-[var(--cbt-text-muted)] font-medium">Peran:</span>
-                <span className="font-bold text-[var(--cbt-accent-text)] uppercase tracking-wider">{currentUser?.role || 'LOGIN'}</span>
-                <ChevronDown className="w-3 h-3 text-[var(--cbt-text-muted)]" />
-              </button>
-
-              {roleDropdownOpen && (
-                <div className="absolute right-0 mt-2 w-56 bg-[var(--cbt-bg-card)] rounded-xl shadow-xl border border-[var(--cbt-border-strong)] py-2 z-50 text-[var(--cbt-text-body)]">
-                  <div className="px-3 py-1.5 border-b border-[var(--cbt-border)] text-[10px] font-bold text-[var(--cbt-text-muted)] uppercase tracking-[0.15em]">
-                    Simulasi Akses Peran CBT
-                  </div>
-                  <button
-                    onClick={() => { switchDemoRole('super_admin'); setRoleDropdownOpen(false); }}
-                    className="w-full px-3 py-2 text-left text-xs hover:bg-[var(--cbt-bg-elevated)] flex items-center justify-between transition-colors"
-                  >
-                    <div className="flex items-center space-x-2">
-                      <ShieldCheck className="w-4 h-4 text-[var(--cbt-rose-text)]" />
-                      <div>
-                        <div className="font-semibold text-[var(--cbt-text-primary)]">Super Administrator</div>
-                        <div className="text-[10px] text-[var(--cbt-text-muted)]">Akses penuh sistem & server</div>
-                      </div>
-                    </div>
-                    {currentUser?.role === 'super_admin' && <span className="text-xs text-[var(--cbt-accent-text)] font-bold">✓</span>}
-                  </button>
-                  <button
-                    onClick={() => { switchDemoRole('admin'); setRoleDropdownOpen(false); }}
-                    className="w-full px-3 py-2 text-left text-xs hover:bg-[var(--cbt-bg-elevated)] flex items-center justify-between transition-colors"
-                  >
-                    <div className="flex items-center space-x-2">
-                      <Server className="w-4 h-4 text-[var(--cbt-blue-text)]" />
-                      <div>
-                        <div className="font-semibold text-[var(--cbt-text-primary)]">Operator Madrasah</div>
-                        <div className="text-[10px] text-[var(--cbt-text-muted)]">Data master, jadwal, laporan</div>
-                      </div>
-                    </div>
-                    {currentUser?.role === 'admin' && <span className="text-xs text-[var(--cbt-accent-text)] font-bold">✓</span>}
-                  </button>
-                  <button
-                    onClick={() => { switchDemoRole('guru'); setRoleDropdownOpen(false); }}
-                    className="w-full px-3 py-2 text-left text-xs hover:bg-[var(--cbt-bg-elevated)] flex items-center justify-between transition-colors"
-                  >
-                    <div className="flex items-center space-x-2">
-                      <BookOpen className="w-4 h-4 text-[var(--cbt-amber-text)]" />
-                      <div>
-                        <div className="font-semibold text-[var(--cbt-text-primary)]">Guru Mapel</div>
-                        <div className="text-[10px] text-[var(--cbt-text-muted)]">Bank soal, nilai & analisis</div>
-                      </div>
-                    </div>
-                    {currentUser?.role === 'guru' && <span className="text-xs text-[var(--cbt-accent-text)] font-bold">✓</span>}
-                  </button>
-                  <button
-                    onClick={() => { switchDemoRole('siswa'); setRoleDropdownOpen(false); }}
-                    className="w-full px-3 py-2 text-left text-xs hover:bg-[var(--cbt-bg-elevated)] flex items-center justify-between transition-colors"
-                  >
-                    <div className="flex items-center space-x-2">
-                      <GraduationCap className="w-4 h-4 text-[var(--cbt-accent-text)]" />
-                      <div>
-                        <div className="font-semibold text-[var(--cbt-text-primary)]">Peserta</div>
-                        <div className="text-[10px] text-[var(--cbt-text-muted)]">Mengerjakan ujian CBT</div>
-                      </div>
-                    </div>
-                    {currentUser?.role === 'siswa' && <span className="text-xs text-[var(--cbt-accent-text)] font-bold">✓</span>}
-                  </button>
-
-                  <div className="pt-1 mt-1 border-t border-[var(--cbt-border)]">
-                    <button
-                      onClick={() => { logout(); setRoleDropdownOpen(false); }}
-                      className="w-full px-3 py-2 text-left text-xs text-[var(--cbt-accent-text)] hover:bg-[var(--cbt-bg-elevated)] flex items-center space-x-2 transition-colors font-semibold"
-                    >
-                      <LogOut className="w-3.5 h-3.5" />
-                      <span>Buka Halaman Login Lengkap</span>
-                    </button>
-                  </div>
-                </div>
-              )}
             </div>
 
             {/* Profile Menu */}

@@ -112,7 +112,10 @@ export const KisiKisiManager: React.FC<KisiKisiManagerProps> = ({ onNavigateToBa
 
   const stats = useMemo(() => {
     const total = items.length;
-    const totalBobot = items.reduce((acc, it) => acc + it.bobot, 0);
+    const totalBobot = items.reduce((acc, it) => {
+      const b = Number(it.bobot);
+      return acc + (Number.isFinite(b) ? b : 0);
+    }, 0);
     const l1 = items.filter(it => it.levelKognitif.startsWith('L1')).length;
     const l2 = items.filter(it => it.levelKognitif.startsWith('L2')).length;
     const l3 = items.filter(it => it.levelKognitif.startsWith('L3')).length;

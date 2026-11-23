@@ -38,8 +38,26 @@ export const LiveMonitoring: React.FC = () => {
   const [selectedStatus, setSelectedStatus] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedSessionForView, setSelectedSessionForView] = useState<ExamSession | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    type: 'reset' | 'finish';
+    session: ExamSession;
+  } | null>(null);
+  const [actionFeedback, setActionFeedback] = useState<{
+    message: string;
+    tone: 'success' | 'info' | 'warning';
+  } | null>(null);
   const [isAutoRefresh, setIsAutoRefresh] = useState<boolean>(true);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const notifyAction = (message: string, tone: 'success' | 'info' | 'warning' = 'success') => {
+    setActionFeedback({ message, tone });
+  };
+
+  useEffect(() => {
+    if (!actionFeedback) return;
+    const timer = setTimeout(() => setActionFeedback(null), 4000);
+    return () => clearTimeout(timer);
+  }, [actionFeedback]);
 
   const handleImportEmergencyFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -96,9 +114,10 @@ export const LiveMonitoring: React.FC = () => {
   const totalCount = allSessions.length;
 
   const formatSeconds = (sec: number) => {
-    if (sec <= 0) return '00:00';
-    const m = Math.floor(sec / 60);
-    const s = sec % 60;
+    const safeSec = Number.isFinite(sec) && sec > 0 ? Math.floor(sec) : 0;
+    if (safeSec <= 0) return '00:00';
+    const m = Math.floor(safeSec / 60);
+    const s = safeSec % 60;
     return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
   };
 
@@ -272,6 +291,32 @@ export const LiveMonitoring: React.FC = () => {
         </div>
       </div>
 
+      {/* Action Feedback Banner */}
+      {actionFeedback && (
+        <div
+          className={`p-3.5 rounded-2xl border flex items-center justify-between gap-3 text-xs font-semibold animate-in fade-in duration-150 ${
+            actionFeedback.tone === 'success'
+              ? 'bg-[var(--cbt-accent-soft)] text-[var(--cbt-accent-text)] border-[var(--cbt-accent-border)]'
+              : actionFeedback.tone === 'warning'
+              ? 'bg-[var(--cbt-amber-bg)] text-[var(--cbt-amber-text)] border-[var(--cbt-amber-border)]'
+              : 'bg-[var(--cbt-blue-bg)] text-[var(--cbt-blue-text)] border-[var(--cbt-blue-border)]'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{actionFeedback.message}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActionFeedback(null)}
+            className="opacity-75 hover:opacity-100 px-1.5 py-0.5 rounded-lg"
+            aria-label="Tutup notifikasi"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
       {/* Participants Live Table */}
       <div className="bg-[var(--cbt-bg-card)] rounded-2xl shadow-xs border border-[var(--cbt-border)] overflow-hidden">
         <div className="overflow-x-auto">
@@ -292,7 +337,9 @@ export const LiveMonitoring: React.FC = () => {
             <tbody className="divide-y divide-[var(--cbt-border)]">
               {filteredSessions.length > 0 ? (
                 filteredSessions.map((s, idx) => {
-                  const percent = s.totalQuestions > 0 ? Math.round((s.totalAnswered / s.totalQuestions) * 100) : 0;
+                  const totalQ = Number(s.totalQuestions) || 0;
+                  const totalA = Number(s.totalAnswered) || 0;
+                  const percent = totalQ > 0 ? Math.round((totalA / totalQ) * 100) : 0;
                   return (
                     <tr key={s.id} className="hover:bg-[var(--cbt-bg-subtle)] transition-colors">
                       <td className="p-3.5 font-bold text-[var(--cbt-text-muted)]">{idx + 1}</td>
@@ -332,8 +379,9 @@ export const LiveMonitoring: React.FC = () => {
                         <div className="flex items-center justify-center space-x-1.5">
                           {/* View Answers */}
                           <button
+                            type="button"
                             onClick={() => setSelectedSessionForView(s)}
-                            className="p-1.5 rounded-lg text-[var(--cbt-text-secondary)] hover:bg-[var(--cbt-bg-elevated)] hover:text-[var(--cbt-accent-text)] transition-colors border border-transparent hover:border-[var(--cbt-border-strong)]"
+                            className="p-1.5 rounded-lg text-[var(--cbt-text-secondary)] hover:bg-[var(--cbt-bg-elevated)] hover:text-[var(--cbt-accent-text)] transition-colors border border-transparent hover:border-[var(--cbt-border-strong)] cursor-pointer"
                             title="Lihat Log Lembar Jawaban Siswa"
                           >
                             <Eye className="w-4 h-4" />
@@ -341,12 +389,9 @@ export const LiveMonitoring: React.FC = () => {
 
                           {/* Reset Session */}
                           <button
-                            onClick={() => {
-                              if (confirm(`Apakah Anda yakin ingin me-reset sesi ujian untuk siswa ${s.studentName}? Siswa akan dapat login kembali.`)) {
-                                resetStudentSession(s.id);
-                              }
-                            }}
-                            className="p-1.5 rounded-lg text-[var(--cbt-amber-text)] hover:bg-[var(--cbt-amber-bg)] transition-colors border border-transparent hover:border-[var(--cbt-amber-border)]"
+                            type="button"
+                            onClick={() => setPendingConfirm({ type: 'reset', session: s })}
+                            className="p-1.5 rounded-lg text-[var(--cbt-amber-text)] hover:bg-[var(--cbt-amber-bg)] transition-colors border border-transparent hover:border-[var(--cbt-amber-border)] cursor-pointer"
                             title="Reset Sesi Login Siswa"
                           >
                             <RotateCcw className="w-4 h-4" />
@@ -355,8 +400,12 @@ export const LiveMonitoring: React.FC = () => {
                           {/* Add 15 Mins Time */}
                           {s.status === 'sedang_mengerjakan' && (
                             <button
-                              onClick={() => addTimeSession(s.id, 15)}
-                              className="p-1.5 rounded-lg text-[var(--cbt-accent-text)] hover:bg-[var(--cbt-accent-soft)] transition-colors border border-transparent hover:border-[var(--cbt-accent-border)]"
+                              type="button"
+                              onClick={() => {
+                                addTimeSession(s.id, 15);
+                                notifyAction(`Waktu ujian ${s.studentName} berhasil ditambah +15 menit.`, 'success');
+                              }}
+                              className="p-1.5 rounded-lg text-[var(--cbt-accent-text)] hover:bg-[var(--cbt-accent-soft)] transition-colors border border-transparent hover:border-[var(--cbt-accent-border)] cursor-pointer"
                               title="Tambah Waktu +15 Menit"
                             >
                               <PlusCircle className="w-4 h-4" />
@@ -366,12 +415,9 @@ export const LiveMonitoring: React.FC = () => {
                           {/* Force Finish */}
                           {s.status === 'sedang_mengerjakan' && (
                             <button
-                              onClick={() => {
-                                if (confirm(`Paksa kumpulkan ujian untuk ${s.studentName}? Nilai akan langsung dihitung.`)) {
-                                  finishExamSession(s.id, false);
-                                }
-                              }}
-                              className="p-1.5 rounded-lg text-[var(--cbt-rose-text)] hover:bg-[var(--cbt-rose-bg)] transition-colors border border-transparent hover:border-[var(--cbt-rose-border)]"
+                              type="button"
+                              onClick={() => setPendingConfirm({ type: 'finish', session: s })}
+                              className="p-1.5 rounded-lg text-[var(--cbt-rose-text)] hover:bg-[var(--cbt-rose-bg)] transition-colors border border-transparent hover:border-[var(--cbt-rose-border)] cursor-pointer"
                               title="Paksa Kumpulkan Ujian"
                             >
                               <Send className="w-4 h-4" />
@@ -416,32 +462,132 @@ export const LiveMonitoring: React.FC = () => {
             </div>
 
             <div className="flex-1 overflow-y-auto py-4 space-y-3">
-              {(Object.values(selectedSessionForView.answers) as StudentAnswer[]).map((ans, idx) => (
-                <div key={idx} className="p-3.5 bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)] rounded-xl text-xs">
-                  <div className="flex items-center justify-between font-semibold text-[var(--cbt-text-secondary)] mb-1">
-                    <span>Soal #{idx + 1} ({ans.tipe.replace(/_/g, ' ')})</span>
-                    <span className={ans.isAnswered ? 'text-[var(--cbt-accent-text)] font-bold' : 'text-[var(--cbt-text-muted)]'}>
-                      {ans.isAnswered ? '✓ Terjawab' : '○ Belum Dijawab'}
-                    </span>
+              {(Object.values(selectedSessionForView.answers || {}) as StudentAnswer[]).length > 0 ? (
+                (Object.values(selectedSessionForView.answers || {}) as StudentAnswer[]).map((ans, idx) => (
+                  <div key={idx} className="p-3.5 bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)] rounded-xl text-xs">
+                    <div className="flex items-center justify-between font-semibold text-[var(--cbt-text-secondary)] mb-1">
+                      <span>Soal #{idx + 1} ({(ans.tipe || 'soal').replace(/_/g, ' ')})</span>
+                      <span className={ans.isAnswered ? 'text-[var(--cbt-accent-text)] font-bold' : 'text-[var(--cbt-text-muted)]'}>
+                        {ans.isAnswered ? '✓ Terjawab' : '○ Belum Dijawab'}
+                      </span>
+                    </div>
+                    <div className="text-[var(--cbt-text-primary)] font-mono bg-[var(--cbt-bg-card)] p-2.5 rounded-lg border border-[var(--cbt-border-strong)] mt-1">
+                      {typeof ans.jawaban === 'object'
+                        ? JSON.stringify(ans.jawaban, null, 2)
+                        : String(ans.jawaban || '(Kosong)')}
+                    </div>
+                    <div className="text-[10px] text-[var(--cbt-text-muted)] mt-1 font-mono">
+                      Terakhir disimpan: {ans.savedAt || '-'}
+                    </div>
                   </div>
-                  <div className="text-[var(--cbt-text-primary)] font-mono bg-[var(--cbt-bg-card)] p-2.5 rounded-lg border border-[var(--cbt-border-strong)] mt-1">
-                    {typeof ans.jawaban === 'object'
-                      ? JSON.stringify(ans.jawaban, null, 2)
-                      : String(ans.jawaban || '(Kosong)')}
-                  </div>
-                  <div className="text-[10px] text-[var(--cbt-text-muted)] mt-1 font-mono">
-                    Terakhir disimpan: {ans.savedAt || '-'}
-                  </div>
+                ))
+              ) : (
+                <div className="p-8 text-center text-xs text-[var(--cbt-text-muted)]">
+                  Belum ada jawaban yang tersimpan untuk sesi peserta ini.
                 </div>
-              ))}
+              )}
             </div>
 
             <div className="pt-3 border-t border-[var(--cbt-border)] flex justify-end">
               <button
+                type="button"
                 onClick={() => setSelectedSessionForView(null)}
                 className="px-4 py-2 bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] text-xs font-semibold rounded-xl hover:bg-[var(--cbt-bg-elevated)]"
               >
                 Tutup
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Proctor Action Confirmation Modal (Replaces blocked window.confirm in iframe) */}
+      {pendingConfirm && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center z-50 p-4">
+          <div className="bg-[var(--cbt-bg-card)] rounded-2xl shadow-2xl max-w-md w-full p-5 sm:p-6 border border-[var(--cbt-border-strong)] animate-in fade-in zoom-in-95 duration-150 text-[var(--cbt-text-body)] space-y-4">
+            <div className="flex items-start gap-3">
+              <div
+                className={`p-2.5 rounded-xl border shrink-0 ${
+                  pendingConfirm.type === 'reset'
+                    ? 'bg-[var(--cbt-amber-bg)] text-[var(--cbt-amber-text)] border-[var(--cbt-amber-border)]'
+                    : 'bg-[var(--cbt-rose-bg)] text-[var(--cbt-rose-text)] border-[var(--cbt-rose-border)]'
+                }`}
+              >
+                {pendingConfirm.type === 'reset' ? (
+                  <RotateCcw className="w-5 h-5" />
+                ) : (
+                  <Send className="w-5 h-5" />
+                )}
+              </div>
+              <div>
+                <h3 className="font-bold text-base text-[var(--cbt-text-primary)]">
+                  {pendingConfirm.type === 'reset' ? 'Konfirmasi Reset Sesi Siswa' : 'Konfirmasi Paksa Kumpulkan Ujian'}
+                </h3>
+                <p className="text-xs text-[var(--cbt-text-secondary)] mt-1 leading-relaxed">
+                  {pendingConfirm.type === 'reset' ? (
+                    <>
+                      Apakah Anda yakin ingin me-reset sesi ujian untuk{' '}
+                      <strong className="text-[var(--cbt-text-primary)]">{pendingConfirm.session.studentName}</strong>?
+                      Siswa akan dapat login kembali dari awal.
+                    </>
+                  ) : (
+                    <>
+                      Paksa kumpulkan ujian untuk{' '}
+                      <strong className="text-[var(--cbt-text-primary)]">{pendingConfirm.session.studentName}</strong>?
+                      Status ujian akan langsung diselesaikan dan nilai objektif akan segera dihitung.
+                    </>
+                  )}
+                </p>
+              </div>
+            </div>
+
+            <div className="p-3 bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)] rounded-xl text-xs space-y-1">
+              <div className="flex justify-between">
+                <span className="text-[var(--cbt-text-muted)]">NISN:</span>
+                <span className="font-mono font-semibold text-[var(--cbt-text-primary)]">{pendingConfirm.session.nisn}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-[var(--cbt-text-muted)]">Kelas / Ruang:</span>
+                <span className="font-semibold text-[var(--cbt-text-primary)]">
+                  {pendingConfirm.session.namaKelas} ({pendingConfirm.session.roomName})
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-[var(--cbt-text-muted)]">Progres Jawaban:</span>
+                <span className="font-mono font-bold text-[var(--cbt-accent-text)]">
+                  {pendingConfirm.session.totalAnswered} / {pendingConfirm.session.totalQuestions} Soal
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-[var(--cbt-border)]">
+              <button
+                type="button"
+                onClick={() => setPendingConfirm(null)}
+                className="px-4 py-2 text-xs font-semibold text-[var(--cbt-text-secondary)] hover:bg-[var(--cbt-bg-elevated)] rounded-xl border border-[var(--cbt-border)] transition-colors"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = pendingConfirm.session;
+                  if (pendingConfirm.type === 'reset') {
+                    resetStudentSession(target.id);
+                    notifyAction(`Sesi ujian ${target.studentName} berhasil di-reset.`, 'warning');
+                  } else {
+                    finishExamSession(target.id, false);
+                    notifyAction(`Ujian ${target.studentName} berhasil dipaksa selesai & dinilai.`, 'success');
+                  }
+                  setPendingConfirm(null);
+                }}
+                className={`px-4 py-2 text-xs font-bold text-white rounded-xl shadow-xs transition-all cursor-pointer ${
+                  pendingConfirm.type === 'reset'
+                    ? 'bg-amber-600 hover:bg-amber-500'
+                    : 'bg-rose-600 hover:bg-rose-500'
+                }`}
+              >
+                {pendingConfirm.type === 'reset' ? 'Ya, Reset Sesi' : 'Ya, Paksa Kumpulkan'}
               </button>
             </div>
           </div>

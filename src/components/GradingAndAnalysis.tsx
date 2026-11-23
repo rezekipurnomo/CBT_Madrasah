@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useCBT } from '../context/CBTContext';
-import { ExamResult, Question } from '../types';
+import { ExamResult, ExamSession, Question } from '../types';
 import { calculateItemAnalysis } from '../utils/analysisHelper';
 import { exportResultsToExcel } from '../utils/excelHelper';
 import { generateRekapNilaiPDF } from '../utils/pdfGenerator';
@@ -25,10 +25,10 @@ export const GradingAndAnalysis: React.FC = () => {
   const {
     exams,
     examResults,
+    examSessions,
     questions,
-    students,
     madrasah,
-    updateEssayScore,
+    gradeEssayAnswer,
     showToast
   } = useCBT();
 
@@ -37,25 +37,35 @@ export const GradingAndAnalysis: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState<string>('');
 
   // Selected Result for Essay Correction
-  const [selectedResultForGrading, setSelectedResultForGrading] = useState<ExamResult | null>(null);
+  const [selectedResultId, setSelectedResultId] = useState<string | null>(null);
+  const [essayDraftScores, setEssayDraftScores] = useState<Record<string, number>>({});
 
   const activeExam = exams.find(e => e.id === selectedExamId) || exams[0];
   const examResultList = examResults.filter(r => r.examId === activeExam?.id);
+  const examSessionList = (Object.values(examSessions) as ExamSession[]).filter(
+    s => s.examId === activeExam?.id
+  );
   const examQuestions = questions.filter(q => q.bankId === activeExam?.bankId);
+  const selectedResultForGrading = examResultList.find(r => r.id === selectedResultId) || null;
 
   // Psychometric Analysis calculation
-  const itemAnalyses = calculateItemAnalysis(examQuestions, examResultList);
+  const itemAnalyses = calculateItemAnalysis(examQuestions, examSessionList);
 
-  // Stats calculation
+  // Stats calculation (safe numeric guards to prevent NaN)
+  const getNumericScore = (val: unknown): number => {
+    const n = Number(val);
+    return Number.isFinite(n) ? n : 0;
+  };
+
   const totalSubmissions = examResultList.length;
   const avgScore = totalSubmissions > 0
-    ? Math.round(examResultList.reduce((acc, r) => acc + r.totalScore, 0) / totalSubmissions)
+    ? Math.round(examResultList.reduce((acc, r) => acc + getNumericScore(r.nilaiAkhir), 0) / totalSubmissions)
     : 0;
   const highestScore = totalSubmissions > 0
-    ? Math.max(...examResultList.map(r => r.totalScore))
+    ? Math.max(...examResultList.map(r => getNumericScore(r.nilaiAkhir)))
     : 0;
   const lowestScore = totalSubmissions > 0
-    ? Math.min(...examResultList.map(r => r.totalScore))
+    ? Math.min(...examResultList.map(r => getNumericScore(r.nilaiAkhir)))
     : 0;
   const passedCount = examResultList.filter(r => r.statusLulus === 'LULUS').length;
   const passRate = totalSubmissions > 0 ? Math.round((passedCount / totalSubmissions) * 100) : 0;
@@ -235,8 +245,8 @@ export const GradingAndAnalysis: React.FC = () => {
               </thead>
               <tbody className="divide-y divide-[var(--cbt-border)]">
                 {filteredResults.length > 0 ? (
-                  filteredResults
-                    .sort((a, b) => b.totalScore - a.totalScore)
+                  [...filteredResults]
+                    .sort((a, b) => getNumericScore(b.nilaiAkhir) - getNumericScore(a.nilaiAkhir))
                     .map((r, idx) => (
                       <tr key={r.id} className="hover:bg-[var(--cbt-bg-subtle)] transition-colors">
                         <td className="p-3 font-bold text-[var(--cbt-text-muted)]">
@@ -248,13 +258,13 @@ export const GradingAndAnalysis: React.FC = () => {
                         </td>
                         <td className="p-3 font-semibold text-[var(--cbt-text-body)]">{r.namaKelas}</td>
                         <td className="p-3 text-center font-mono tabular-nums">
-                          <span className="text-[var(--cbt-accent-text)] font-bold">{r.correctAnswers}B</span> /{' '}
-                          <span className="text-[var(--cbt-rose-text)] font-bold">{r.wrongAnswers}S</span>
+                          <span className="text-[var(--cbt-accent-text)] font-bold">{getNumericScore(r.benarCount)}B</span> /{' '}
+                          <span className="text-[var(--cbt-rose-text)] font-bold">{getNumericScore(r.salahCount)}S</span>
                         </td>
-                        <td className="p-3 text-center font-mono font-semibold text-[var(--cbt-text-secondary)] tabular-nums">{r.pgScore}</td>
-                        <td className="p-3 text-center font-mono font-semibold text-[var(--cbt-text-secondary)] tabular-nums">{r.essayScore}</td>
+                        <td className="p-3 text-center font-mono font-semibold text-[var(--cbt-text-secondary)] tabular-nums">{getNumericScore(r.nilaiObjektif)}</td>
+                        <td className="p-3 text-center font-mono font-semibold text-[var(--cbt-text-secondary)] tabular-nums">{getNumericScore(r.nilaiEssay)}</td>
                         <td className="p-3 text-center font-mono font-extrabold text-sm text-[var(--cbt-accent-text)] tabular-nums">
-                          {r.totalScore}
+                          {getNumericScore(r.nilaiAkhir)}
                         </td>
                         <td className="p-3 text-center">
                           <span
@@ -269,7 +279,10 @@ export const GradingAndAnalysis: React.FC = () => {
                         </td>
                         <td className="p-3 text-center">
                           <button
-                            onClick={() => setSelectedResultForGrading(r)}
+                            onClick={() => {
+                              setSelectedResultId(r.id);
+                              setActiveTab('essay');
+                            }}
                             className="p-1.5 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-accent-text)] hover:bg-[var(--cbt-bg-elevated)] rounded-lg transition-colors"
                             title="Koreksi Essay / Periksa Jawaban"
                           >
@@ -309,7 +322,7 @@ export const GradingAndAnalysis: React.FC = () => {
                 {examResultList.map(r => (
                   <div
                     key={r.id}
-                    onClick={() => setSelectedResultForGrading(r)}
+                    onClick={() => setSelectedResultId(r.id)}
                     className={`p-3 rounded-xl border cursor-pointer transition-all text-xs ${
                       selectedResultForGrading?.id === r.id
                         ? 'bg-[var(--cbt-accent-soft)] border-[var(--cbt-accent-border)] font-bold text-[var(--cbt-accent-text)]'
@@ -318,7 +331,7 @@ export const GradingAndAnalysis: React.FC = () => {
                   >
                     <div className="flex justify-between items-center">
                       <span className="text-[var(--cbt-text-primary)] font-semibold">{r.studentName}</span>
-                      <span className="font-mono text-[var(--cbt-accent-text)] font-bold">Skor: {r.totalScore}</span>
+                      <span className="font-mono text-[var(--cbt-accent-text)] font-bold">Skor: {getNumericScore(r.nilaiAkhir)}</span>
                     </div>
                     <div className="text-[10px] text-[var(--cbt-text-muted)] mt-0.5">{r.namaKelas} | NISN: {r.nisn}</div>
                   </div>
@@ -336,7 +349,8 @@ export const GradingAndAnalysis: React.FC = () => {
                         Koreksi Essay: {selectedResultForGrading.studentName}
                       </h3>
                       <p className="text-xs text-[var(--cbt-text-muted)]">
-                        Kelas: {selectedResultForGrading.namaKelas} | Skor Saat Ini: <strong className="text-[var(--cbt-accent-text)]">{selectedResultForGrading.totalScore}</strong>
+                        Kelas: {selectedResultForGrading.namaKelas} | Skor Saat Ini:{' '}
+                        <strong className="text-[var(--cbt-accent-text)]">{getNumericScore(selectedResultForGrading.nilaiAkhir)}</strong>
                       </p>
                     </div>
                   </div>
@@ -344,8 +358,15 @@ export const GradingAndAnalysis: React.FC = () => {
                   <div className="space-y-4 max-h-[500px] overflow-y-auto pr-1">
                     {essayQuestions.length > 0 ? (
                       essayQuestions.map((eq, qIdx) => {
-                        const existingScore =
-                          selectedResultForGrading.essayScores?.[eq.id] ?? 0;
+                        const matchingSession = examSessionList.find(
+                          s => s.studentId === selectedResultForGrading.studentId
+                        );
+                        const studentAns = matchingSession?.answers?.[eq.id];
+                        const scoreKey = `${selectedResultForGrading.id}_${eq.id}`;
+                        const initialScore = getNumericScore(
+                          studentAns?.scoreEarned ?? (essayQuestions.length === 1 ? selectedResultForGrading.nilaiEssay : 0)
+                        );
+                        const currentVal = essayDraftScores[scoreKey] ?? initialScore;
 
                         return (
                           <div key={eq.id} className="p-4 bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)] rounded-2xl space-y-2.5">
@@ -354,7 +375,7 @@ export const GradingAndAnalysis: React.FC = () => {
                                 Soal Essay #{qIdx + 1}
                               </span>
                               <span className="text-xs font-semibold text-[var(--cbt-text-muted)]">
-                                Bobot Maks: {eq.bobot} Poin
+                                Bobot Maks: {getNumericScore(eq.bobot)} Poin
                               </span>
                             </div>
 
@@ -373,7 +394,9 @@ export const GradingAndAnalysis: React.FC = () => {
                                 Jawaban Siswa:
                               </div>
                               <div className="text-xs text-[var(--cbt-text-body)] whitespace-pre-line">
-                                "Suhu mempengaruhi energi kinetik partikel zat terlarut sehingga kelarutan meningkat seiring naiknya temperatur."
+                                {studentAns?.jawaban
+                                  ? String(studentAns.jawaban)
+                                  : '(Belum ada jawaban essay yang tersimpan pada sesi siswa ini)'}
                               </div>
                             </div>
 
@@ -384,14 +407,25 @@ export const GradingAndAnalysis: React.FC = () => {
                                 type="number"
                                 min={0}
                                 max={eq.bobot}
-                                defaultValue={existingScore}
-                                onBlur={e => {
-                                  const val = Number(e.target.value);
-                                  updateEssayScore(selectedResultForGrading.id, eq.id, val);
+                                value={currentVal}
+                                onChange={e => {
+                                  const raw = Number(e.target.value);
+                                  const safeVal = Number.isFinite(raw) ? Math.max(0, Math.min(eq.bobot, raw)) : 0;
+                                  setEssayDraftScores(prev => ({ ...prev, [scoreKey]: safeVal }));
+                                }}
+                                onBlur={() => {
+                                  gradeEssayAnswer(selectedResultForGrading.id, eq.id, currentVal, '');
                                 }}
                                 className="w-20 px-3 py-1.5 border border-[var(--cbt-accent)] rounded-xl text-xs font-bold text-center bg-[var(--cbt-bg-card)] text-[var(--cbt-text-primary)]"
                               />
-                              <span className="text-[11px] text-[var(--cbt-text-muted)]">/ {eq.bobot} Poin</span>
+                              <span className="text-[11px] text-[var(--cbt-text-muted)]">/ {getNumericScore(eq.bobot)} Poin</span>
+                              <button
+                                type="button"
+                                onClick={() => gradeEssayAnswer(selectedResultForGrading.id, eq.id, currentVal, '')}
+                                className="px-3 py-1.5 bg-[var(--cbt-accent)] hover:bg-[var(--cbt-accent-hover)] text-white text-xs font-bold rounded-xl transition-colors"
+                              >
+                                Simpan Nilai
+                              </button>
                             </div>
                           </div>
                         );

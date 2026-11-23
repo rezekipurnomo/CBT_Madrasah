@@ -17,7 +17,7 @@ import { ExamRunner } from './components/ExamRunner';
 import { LoginPage } from './components/LoginPage';
 
 const CBTAppContent: React.FC = () => {
-  const { currentUser } = useCBT();
+  const { currentUser, logout } = useCBT();
 
   // Persistent Current View
   const [currentView, setCurrentView] = useState<NavView>(() => {
@@ -77,6 +77,12 @@ const CBTAppContent: React.FC = () => {
     setCurrentView('dashboard');
   };
 
+  const handleExamCompleted = () => {
+    setActiveRunningExamId(null);
+    setActiveRunningToken('');
+    logout();
+  };
+
   // If no user is logged in, display the dedicated Login Page with role options & registered accounts
   if (!currentUser) {
     return <LoginPage onLoginSuccess={() => setCurrentView('dashboard')} />;
@@ -89,6 +95,7 @@ const CBTAppContent: React.FC = () => {
         examId={activeRunningExamId}
         token={activeRunningToken}
         onExit={handleFinishOrExitExam}
+        onComplete={handleExamCompleted}
       />
     );
   }

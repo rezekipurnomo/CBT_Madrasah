@@ -50,10 +50,10 @@ export function calculateItemAnalysis(
     const optionCounts: { [key: string]: number } = { A: 0, B: 0, C: 0, D: 0, E: 0 };
 
     completedSessions.forEach(sess => {
-      const ans = sess.answers[q.id];
+      const ans = sess.answers?.[q.id];
       if (ans && ans.isAnswered) {
         if (q.tipe === 'pilihan_ganda') {
-          const optId = String(ans.jawaban).toUpperCase();
+          const optId = String(ans.jawaban ?? '').toUpperCase();
           if (optionCounts[optId] !== undefined) {
             optionCounts[optId]++;
           }
@@ -62,7 +62,8 @@ export function calculateItemAnalysis(
             correctTotal++;
           }
         } else {
-          if ((ans.scoreEarned || 0) >= q.bobot * 0.7) {
+          const bobot = Number(q.bobot) || 0;
+          if ((Number(ans.scoreEarned) || 0) >= bobot * 0.7) {
             correctTotal++;
           }
         }
@@ -70,7 +71,8 @@ export function calculateItemAnalysis(
     });
 
     // P-value (Difficulty)
-    const pValue = N > 0 ? Number((correctTotal / N).toFixed(2)) : 0;
+    const rawP = N > 0 ? Number((correctTotal / N).toFixed(2)) : 0;
+    const pValue = Number.isFinite(rawP) ? rawP : 0;
     let diffLabel: 'Sangat Sukar' | 'Sukar' | 'Sedang' | 'Mudah' | 'Sangat Mudah' = 'Sedang';
     if (pValue < 0.2) diffLabel = 'Sangat Sukar';
     else if (pValue < 0.3) diffLabel = 'Sukar';
@@ -81,22 +83,24 @@ export function calculateItemAnalysis(
     // D-value (Discrimination)
     let upperCorrect = 0;
     let lowerCorrect = 0;
+    const bobot = Number(q.bobot) || 0;
 
     upperGroup.forEach(sess => {
-      const ans = sess.answers[q.id];
-      if (ans && ((ans.scoreEarned || 0) >= q.bobot * 0.7 || ans.jawaban === q.options?.find(o => o.isCorrect)?.id)) {
+      const ans = sess.answers?.[q.id];
+      if (ans && ((Number(ans.scoreEarned) || 0) >= bobot * 0.7 || ans.jawaban === q.options?.find(o => o.isCorrect)?.id)) {
         upperCorrect++;
       }
     });
 
     lowerGroup.forEach(sess => {
-      const ans = sess.answers[q.id];
-      if (ans && ((ans.scoreEarned || 0) >= q.bobot * 0.7 || ans.jawaban === q.options?.find(o => o.isCorrect)?.id)) {
+      const ans = sess.answers?.[q.id];
+      if (ans && ((Number(ans.scoreEarned) || 0) >= bobot * 0.7 || ans.jawaban === q.options?.find(o => o.isCorrect)?.id)) {
         lowerCorrect++;
       }
     });
 
-    const dValue = groupSize > 0 ? Number(((upperCorrect - lowerCorrect) / groupSize).toFixed(2)) : 0.3;
+    const rawD = groupSize > 0 ? Number(((upperCorrect - lowerCorrect) / groupSize).toFixed(2)) : 0.3;
+    const dValue = Number.isFinite(rawD) ? rawD : 0;
     let discLabel: 'Sangat Baik' | 'Baik' | 'Cukup' | 'Jelek / Revisi' = 'Cukup';
     if (dValue >= 0.4) discLabel = 'Sangat Baik';
     else if (dValue >= 0.3) discLabel = 'Baik';

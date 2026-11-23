@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useCBT } from '../context/CBTContext';
-import { Exam } from '../types';
+import { Exam, ExamSession } from '../types';
 import { ExamRunner } from './ExamRunner';
 import { MobileWifiGuideModal } from './MobileWifiGuideModal';
 import {
@@ -35,11 +35,25 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onStartExam 
     examResults,
     examSessions,
     madrasah,
+    startExam,
+    logout,
     showToast
   } = useCBT();
 
   // Find the student profile matching currentUser
-  const currentStudent = (students || []).find(s => s.userId === currentUser?.id) || students[0];
+  const currentStudent = useMemo(() => {
+    if (!students || students.length === 0) return undefined;
+    if (!currentUser) return students[0];
+    return (
+      students.find(
+        s =>
+          (s.userId && s.userId === currentUser.id) ||
+          (currentUser.studentId && s.id === currentUser.studentId) ||
+          (currentUser.username && s.username?.toLowerCase() === currentUser.username.toLowerCase()) ||
+          (currentUser.name && s.nama?.toLowerCase() === currentUser.name.toLowerCase())
+      ) || students[0]
+    );
+  }, [students, currentUser]);
 
   // Active exam session being taken right now (if not handled by App.tsx)
   const [activeExamId, setActiveExamId] = useState<string | null>(null);
@@ -50,25 +64,106 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onStartExam 
   const [inputToken, setInputToken] = useState<string>('');
   const [showMobileGuide, setShowMobileGuide] = useState<boolean>(false);
 
-  // Filter exams available for student's class
-  const availableExams = (exams || []).filter(e => {
-    if (!currentStudent) return true;
-    if (!e.targetClassIds || e.targetClassIds.length === 0) return true;
-    return e.targetClassIds.includes(currentStudent.kelasId);
-  });
+  // Filter exams available for student's class (and optional session)
+  const availableExams = useMemo(() => {
+    return (exams || []).filter(e => {
+      if (e.status === 'arsip') return false;
+      if (!currentStudent) return true;
+
+      if (Array.isArray(e.targetSesi) && e.targetSesi.length > 0 && currentStudent.sesi) {
+        if (!e.targetSesi.includes(currentStudent.sesi)) return false;
+      }
+
+      const hasClassIds = Array.isArray(e.targetClassIds) && e.targetClassIds.length > 0;
+      const hasClassNames = Array.isArray(e.targetClassNames) && e.targetClassNames.length > 0;
+      if (!hasClassIds && !hasClassNames) return true;
+
+      const matchById = hasClassIds && e.targetClassIds.includes(currentStudent.classId);
+      const matchByName =
+        hasClassNames &&
+        Boolean(currentStudent.namaKelas) &&
+        e.targetClassNames.some(
+          name => name.trim().toLowerCase() === currentStudent.namaKelas.trim().toLowerCase()
+        );
+
+      return matchById || matchByName;
+    });
+  }, [exams, currentStudent]);
+
+  const studentResults = useMemo(() => {
+    return (examResults || []).filter(r => r.studentId === currentStudent?.id);
+  }, [examResults, currentStudent?.id]);
+
+  // Compute performance metrics
+  const completedCount = studentResults.length;
+  const averageGrade = useMemo(() => {
+    if (completedCount === 0) return 0;
+    const sum = studentResults.reduce((acc, r) => {
+      const val = Number(r.nilaiAkhir);
+      return acc + (Number.isFinite(val) ? val : 0);
+    }, 0);
+    return Math.round((sum / completedCount) * 10) / 10;
+  }, [studentResults, completedCount]);
+
+  const passedCount = useMemo(() => {
+    return studentResults.filter(r => {
+      const score = Number(r.nilaiAkhir);
+      const kkm = Number(r.kkm);
+      return r.statusLulus === 'LULUS' || (Number.isFinite(score) ? score : 0) >= (Number.isFinite(kkm) ? kkm : 75);
+    }).length;
+  }, [studentResults]);
+
+  const passRate = completedCount > 0 ? Math.round((passedCount / completedCount) * 100) : 0;
+  const totalExamsCount = availableExams.length;
+  const completionProgress = totalExamsCount > 0 ? Math.round((completedCount / totalExamsCount) * 100) : 0;
+
+  const upcomingExams = useMemo(() => {
+    return availableExams.filter(exam => !studentResults.some(r => r.examId === exam.id));
+  }, [availableExams, studentResults]);
+
+  const getExistingSession = (examId: string) => {
+    if (!currentStudent) return undefined;
+    const directKey = `sess-${currentStudent.id}-${examId}`;
+    return (
+      examSessions[directKey] ||
+      (Object.values(examSessions) as ExamSession[]).find(
+        s => s.studentId === currentStudent.id && s.examId === examId
+      )
+    );
+  };
+
+  const launchExamRunner = (examId: string, token: string) => {
+    if (onStartExam) {
+      onStartExam(examId, token);
+    } else {
+      setActiveExamId(examId);
+      setActiveToken(token);
+    }
+  };
 
   const handleStartExamClick = (exam: Exam) => {
-    // If student already has an active in-progress session, resume directly
-    const sessionId = `sess-${currentStudent?.id}-${exam.id}`;
-    const existingSession = examSessions[sessionId];
+    const existingSession = getExistingSession(exam.id);
 
     if (existingSession && existingSession.status === 'sedang_mengerjakan') {
-      if (onStartExam) {
-        onStartExam(exam.id, exam.token);
-      } else {
-        setActiveExamId(exam.id);
-        setActiveToken(exam.token);
+      if (currentStudent) {
+        startExam(exam.id, existingSession.tokenUsed || exam.token, currentStudent.id);
       }
+      launchExamRunner(exam.id, existingSession.tokenUsed || exam.token);
+      return;
+    }
+
+    if (!exam.useToken) {
+      if (!currentStudent) {
+        showToast('Profil siswa tidak ditemukan.', 'error');
+        return;
+      }
+      const res = startExam(exam.id, '', currentStudent.id);
+      if (!res.success) {
+        showToast(res.message, 'error');
+        return;
+      }
+      launchExamRunner(exam.id, '');
+      showToast(`Selamat mengerjakan ujian ${exam.namaUjian}.`, 'success');
       return;
     }
 
@@ -79,22 +174,23 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onStartExam 
   const handleConfirmToken = (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedExamForToken) return;
+    if (!currentStudent) {
+      showToast('Profil siswa tidak ditemukan.', 'error');
+      return;
+    }
 
-    if (inputToken.trim().toUpperCase() !== selectedExamForToken.token.toUpperCase()) {
-      showToast('Token Ujian yang Anda masukkan TIDAK VALID! Hubungi pengawas ruang.', 'error');
+    const res = startExam(selectedExamForToken.id, inputToken, currentStudent.id);
+    if (!res.success) {
+      showToast(res.message, 'error');
       return;
     }
 
     const examId = selectedExamForToken.id;
+    const examTitle = selectedExamForToken.namaUjian;
     const token = selectedExamForToken.token;
     setSelectedExamForToken(null);
-    if (onStartExam) {
-      onStartExam(examId, token);
-    } else {
-      setActiveExamId(examId);
-      setActiveToken(token);
-    }
-    showToast(`Token valid! Selamat mengerjakan ujian ${selectedExamForToken.namaUjian}.`, 'success');
+    launchExamRunner(examId, token);
+    showToast(`Token valid! Selamat mengerjakan ujian ${examTitle}.`, 'success');
   };
 
   if (activeExamId) {
@@ -103,33 +199,13 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onStartExam 
         examId={activeExamId}
         token={activeToken}
         onExit={() => setActiveExamId(null)}
+        onComplete={() => {
+          setActiveExamId(null);
+          logout();
+        }}
       />
     );
   }
-
-  const studentResults = useMemo(() => {
-    return (examResults || []).filter(r => r.studentId === currentStudent?.id);
-  }, [examResults, currentStudent?.id]);
-
-  // Compute performance metrics
-  const completedCount = studentResults.length;
-  const averageGrade = useMemo(() => {
-    if (completedCount === 0) return 0;
-    const sum = studentResults.reduce((acc, r) => acc + (r.nilaiAkhir || 0), 0);
-    return Math.round((sum / completedCount) * 10) / 10;
-  }, [studentResults, completedCount]);
-
-  const passedCount = useMemo(() => {
-    return studentResults.filter(r => r.statusLulus === 'LULUS' || (r.nilaiAkhir || 0) >= (r.kkm || 75)).length;
-  }, [studentResults]);
-
-  const passRate = completedCount > 0 ? Math.round((passedCount / completedCount) * 100) : 0;
-  const totalExamsCount = availableExams.length;
-  const completionProgress = totalExamsCount > 0 ? Math.round((completedCount / totalExamsCount) * 100) : 0;
-
-  const upcomingExams = useMemo(() => {
-    return availableExams.filter(exam => !studentResults.some(r => r.examId === exam.id));
-  }, [availableExams, studentResults]);
 
   // Predikat Nilai helper
   const getGradePredikat = (score: number) => {
@@ -396,7 +472,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onStartExam 
                           </span>
                         </div>
                         <div className="text-[10px] text-[var(--cbt-text-muted)] font-mono mt-0.5">
-                          Diselesaikan: {r.submittedAt} • Benar: {r.benarCount}/{r.totalSoal} Soal
+                          Diselesaikan: {r.finishedAt || '-'} • Benar: {r.benarCount}/{r.totalSoal} Soal
                         </div>
                       </div>
 
@@ -481,85 +557,106 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onStartExam 
           </span>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {availableExams.map(exam => {
-            const isCompleted = studentResults.some(
-              r => r.examId === exam.id
-            );
-            const isAktif = exam.status === 'aktif';
+        {availableExams.length > 0 ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {availableExams.map(exam => {
+              const isCompleted = studentResults.some(
+                r => r.examId === exam.id
+              );
+              const existingSession = getExistingSession(exam.id);
+              const isInProgress = !isCompleted && existingSession?.status === 'sedang_mengerjakan';
+              const isAktif = exam.status === 'aktif';
 
-            return (
-              <div
-                key={exam.id}
-                className="bg-[var(--cbt-bg-card)] rounded-2xl p-5 border border-[var(--cbt-border)] shadow-sm flex flex-col justify-between space-y-4 hover:border-[var(--cbt-accent-border)] transition-all"
-              >
-                <div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-mono font-bold bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-secondary)] border border-[var(--cbt-border-strong)] px-2 py-0.5 rounded">
-                      {exam.kodeUjian}
-                    </span>
-                    {isCompleted ? (
-                      <span className="px-2.5 py-0.5 rounded text-[10px] font-bold bg-[var(--cbt-blue-bg)] text-[var(--cbt-blue-text)] border border-[var(--cbt-blue-border)] flex items-center gap-1">
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        Sudah Selesai
+              return (
+                <div
+                  key={exam.id}
+                  className="bg-[var(--cbt-bg-card)] rounded-2xl p-5 border border-[var(--cbt-border)] shadow-sm flex flex-col justify-between space-y-4 hover:border-[var(--cbt-accent-border)] transition-all"
+                >
+                  <div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-mono font-bold bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-secondary)] border border-[var(--cbt-border-strong)] px-2 py-0.5 rounded">
+                        {exam.kodeUjian}
                       </span>
-                    ) : isAktif ? (
-                      <span className="px-2.5 py-0.5 rounded text-[10px] font-bold bg-[var(--cbt-accent-soft)] text-[var(--cbt-accent-text)] border border-[var(--cbt-accent-border)] flex items-center gap-1">
-                        <span className="w-1.5 h-1.5 rounded-full bg-[var(--cbt-accent)] animate-pulse" />
-                        Sedang Berlangsung
-                      </span>
-                    ) : (
-                      <span className="px-2.5 py-0.5 rounded text-[10px] font-semibold bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-muted)] border border-[var(--cbt-border)] capitalize">
-                        {exam.status === 'draft' ? 'Akan Datang (Terjadwal)' : exam.status}
-                      </span>
-                    )}
-                  </div>
-
-                  <h3 className="text-base font-bold text-[var(--cbt-text-primary)] mt-2">
-                    {exam.namaUjian}
-                  </h3>
-                  <div className="text-xs font-semibold text-[var(--cbt-accent-text)] mt-0.5">
-                    {exam.subjectName} • {exam.jenisUjian}
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2 mt-3 p-3 bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)] rounded-xl text-xs text-[var(--cbt-text-secondary)]">
-                    <div>
-                      <span className="text-[10px] text-[var(--cbt-text-muted)] block">Jadwal Pelaksanaan</span>
-                      <span className="font-semibold text-[var(--cbt-text-primary)]">
-                        {exam.tanggalMulai} ({exam.jamMulai} - {exam.jamSelesai})
-                      </span>
+                      {isCompleted ? (
+                        <span className="px-2.5 py-0.5 rounded text-[10px] font-bold bg-[var(--cbt-blue-bg)] text-[var(--cbt-blue-text)] border border-[var(--cbt-blue-border)] flex items-center gap-1">
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          Sudah Selesai
+                        </span>
+                      ) : isAktif ? (
+                        <span className="px-2.5 py-0.5 rounded text-[10px] font-bold bg-[var(--cbt-accent-soft)] text-[var(--cbt-accent-text)] border border-[var(--cbt-accent-border)] flex items-center gap-1">
+                          <span className="w-1.5 h-1.5 rounded-full bg-[var(--cbt-accent)] animate-pulse" />
+                          Sedang Berlangsung
+                        </span>
+                      ) : (
+                        <span className="px-2.5 py-0.5 rounded text-[10px] font-semibold bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-muted)] border border-[var(--cbt-border)] capitalize">
+                          {exam.status === 'draft'
+                            ? 'Akan Datang (Terjadwal)'
+                            : exam.status === 'selesai'
+                            ? 'Selesai / Ditutup'
+                            : exam.status}
+                        </span>
+                      )}
                     </div>
-                    <div>
-                      <span className="text-[10px] text-[var(--cbt-text-muted)] block">Alokasi Waktu & Soal</span>
-                      <span className="font-semibold text-[var(--cbt-text-primary)]">{exam.durasiMenit} Menit ({exam.jumlahSoal || 0} Soal)</span>
+
+                    <h3 className="text-base font-bold text-[var(--cbt-text-primary)] mt-2">
+                      {exam.namaUjian}
+                    </h3>
+                    <div className="text-xs font-semibold text-[var(--cbt-accent-text)] mt-0.5">
+                      {exam.subjectName} • {exam.jenisUjian}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 mt-3 p-3 bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)] rounded-xl text-xs text-[var(--cbt-text-secondary)]">
+                      <div>
+                        <span className="text-[10px] text-[var(--cbt-text-muted)] block">Jadwal Pelaksanaan</span>
+                        <span className="font-semibold text-[var(--cbt-text-primary)]">
+                          {exam.tanggalMulai} ({exam.jamMulai} - {exam.jamSelesai})
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-[var(--cbt-text-muted)] block">Alokasi Waktu & Soal</span>
+                        <span className="font-semibold text-[var(--cbt-text-primary)]">{exam.durasiMenit} Menit ({exam.jumlahSoal || 0} Soal)</span>
+                      </div>
                     </div>
                   </div>
+
+                  {isCompleted ? (
+                    <div className="p-3 bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)] rounded-xl text-center text-xs text-[var(--cbt-text-muted)]">
+                      Hasil lembar jawaban Anda telah tersimpan di server.
+                    </div>
+                  ) : isAktif ? (
+                    <button
+                      onClick={() => handleStartExamClick(exam)}
+                      className="w-full py-3 bg-[var(--cbt-accent)] hover:bg-[var(--cbt-accent-hover)] text-white text-xs font-bold rounded-xl shadow-sm flex items-center justify-center space-x-2 transition-all active:scale-98 min-h-[44px]"
+                    >
+                      <Play className="w-3.5 h-3.5 fill-white" />
+                      <span>{isInProgress ? 'Lanjutkan Kerjakan Ujian' : 'Mulai Kerjakan Ujian'}</span>
+                    </button>
+                  ) : (
+                    <button
+                      disabled
+                      className="w-full py-3 bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-muted)] border border-[var(--cbt-border)] text-xs font-bold rounded-xl cursor-not-allowed min-h-[44px]"
+                    >
+                      {exam.status === 'selesai' ? 'Ujian Telah Ditutup' : 'Ujian Belum Dibuka'}
+                    </button>
+                  )}
                 </div>
-
-                {isCompleted ? (
-                  <div className="p-3 bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)] rounded-xl text-center text-xs text-[var(--cbt-text-muted)]">
-                    Hasil lembar jawaban Anda telah tersimpan di server.
-                  </div>
-                ) : isAktif ? (
-                  <button
-                    onClick={() => handleStartExamClick(exam)}
-                    className="w-full py-3 bg-[var(--cbt-accent)] hover:bg-[var(--cbt-accent-hover)] text-white text-xs font-bold rounded-xl shadow-sm flex items-center justify-center space-x-2 transition-all active:scale-98 min-h-[44px]"
-                  >
-                    <Play className="w-3.5 h-3.5 fill-white" />
-                    <span>Mulai Kerjakan Ujian</span>
-                  </button>
-                ) : (
-                  <button
-                    disabled
-                    className="w-full py-3 bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-muted)] border border-[var(--cbt-border)] text-xs font-bold rounded-xl cursor-not-allowed min-h-[44px]"
-                  >
-                    Ujian Belum Dibuka
-                  </button>
-                )}
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="bg-[var(--cbt-bg-card)] rounded-2xl p-8 border border-[var(--cbt-border)] text-center space-y-2">
+            <div className="w-12 h-12 rounded-2xl bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] flex items-center justify-center mx-auto text-[var(--cbt-text-muted)]">
+              <CalendarCheck className="w-6 h-6" />
+            </div>
+            <h3 className="text-sm font-bold text-[var(--cbt-text-primary)]">
+              Belum Ada Jadwal Ujian untuk Kelas Anda
+            </h3>
+            <p className="text-xs text-[var(--cbt-text-muted)] max-w-md mx-auto">
+              Belum ditemukan jadwal ujian yang ditargetkan untuk rombel{' '}
+              <span className="font-semibold text-[var(--cbt-text-primary)]">{currentStudent?.namaKelas || '-'}</span>. Silakan hubungi proktor atau guru mata pelajaran apabila jadwal belum muncul.
+            </p>
+          </div>
+        )}
       </div>
 
       {/* Detailed Exam Results Table */}
@@ -585,7 +682,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onStartExam 
                 {studentResults.map(r => (
                   <tr key={r.id} className="hover:bg-[var(--cbt-bg-subtle)] transition-colors">
                     <td className="p-3 font-bold text-[var(--cbt-text-primary)]">{r.examName}</td>
-                    <td className="p-3 text-[var(--cbt-text-muted)] font-mono">{r.submittedAt}</td>
+                    <td className="p-3 text-[var(--cbt-text-muted)] font-mono">{r.finishedAt || '-'}</td>
                     <td className="p-3 text-center">
                       <span className="font-bold text-[var(--cbt-accent-text)] font-mono">{r.benarCount}</span> / {r.totalSoal}
                     </td>

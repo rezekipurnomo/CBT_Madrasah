@@ -63,14 +63,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
       roles: ['super_admin', 'admin', 'guru', 'siswa'],
       badge: isSiswa ? `${activeExamsCount} Ujian` : undefined
     },
-    // 2. Monitoring Realtime (Proktor / Guru / Admin)
+    // 2. Data Master (Admin / Super Admin)
     {
-      id: 'monitoring' as NavView,
-      label: 'Monitoring Live',
-      icon: Activity,
-      roles: ['super_admin', 'admin', 'guru'],
-      badge: liveParticipantsCount > 0 ? `${liveParticipantsCount} Aktif` : undefined,
-      badgeColor: 'bg-[var(--cbt-accent-soft)] text-[var(--cbt-accent-text)] border border-[var(--cbt-accent-border)]'
+      id: 'master_data' as NavView,
+      label: 'Data Master Madrasah',
+      icon: Database,
+      roles: ['super_admin', 'admin']
     },
     // 3. Bank Soal (Guru / Admin / Super Admin)
     {
@@ -97,12 +95,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
       badge: activeExamsCount > 0 ? `${activeExamsCount} Aktif` : undefined,
       badgeColor: 'bg-[var(--cbt-accent-soft)] text-[var(--cbt-accent-text)] border border-[var(--cbt-accent-border)]'
     },
-    // 5. Data Master (Admin / Super Admin)
+    // 6. Monitoring Realtime (Proktor / Guru / Admin)
     {
-      id: 'master_data' as NavView,
-      label: 'Data Master Madrasah',
-      icon: Database,
-      roles: ['super_admin', 'admin']
+      id: 'monitoring' as NavView,
+      label: 'Monitoring Live',
+      icon: Activity,
+      roles: ['super_admin', 'admin', 'guru'],
+      badge: liveParticipantsCount > 0 ? `${liveParticipantsCount} Aktif` : undefined,
+      badgeColor: 'bg-[var(--cbt-accent-soft)] text-[var(--cbt-accent-text)] border border-[var(--cbt-accent-border)]'
     },
     // 6. Penilaian & Analisis Butir Soal (Guru / Admin)
     {

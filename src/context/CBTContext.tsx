@@ -436,6 +436,7 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         foundUser = users.find(u => u.id === matchedStudent.userId || u.studentId === matchedStudent.id) || {
           id: matchedStudent.userId || 'usr-' + matchedStudent.id,
           username: matchedStudent.username,
+          password: matchedStudent.password || '123456',
           name: matchedStudent.nama,
           role: 'siswa',
           studentId: matchedStudent.id,
@@ -456,6 +457,7 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         foundUser = users.find(u => u.id === matchedTeacher.userId || u.teacherId === matchedTeacher.id) || {
           id: matchedTeacher.userId || 'usr-' + matchedTeacher.id,
           username: matchedTeacher.username,
+          password: matchedTeacher.password || '123456',
           name: matchedTeacher.nama,
           email: matchedTeacher.email,
           role: 'guru',
@@ -472,6 +474,11 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     if (foundUser.status !== 'aktif') {
       return { success: false, message: 'Akun ini berstatus non-aktif. Silakan hubungi proktor/administrator.' };
+    }
+
+    const expectedPassword = foundUser.password || '123456';
+    if (pass !== expectedPassword) {
+      return { success: false, message: 'Password yang Anda masukkan salah!' };
     }
 
     // Role check if specified
@@ -596,6 +603,7 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const newUser: User = {
       id: t.userId || 'usr-' + t.id,
       username: t.username,
+      password: t.password || '123456',
       name: t.nama,
       email: t.email,
       role: 'guru',
@@ -609,7 +617,7 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
   const updateTeacher = (t: Teacher) => {
     setTeachers(prev => prev.map(item => item.id === t.id ? t : item));
-    setUsers(prev => prev.map(u => u.teacherId === t.id ? { ...u, name: t.nama, email: t.email, username: t.username, status: t.status } : u));
+    setUsers(prev => prev.map(u => u.teacherId === t.id ? { ...u, name: t.nama, email: t.email, username: t.username, password: t.password || u.password || '123456', status: t.status } : u));
     showToast(`Data guru ${t.nama} berhasil diperbarui!`, 'success');
   };
   const deleteTeacher = (id: string) => {
@@ -622,6 +630,7 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const newUsers: User[] = tList.map(t => ({
       id: t.userId || 'usr-' + t.id,
       username: t.username,
+      password: t.password || '123456',
       name: t.nama,
       email: t.email,
       role: 'guru',
@@ -639,6 +648,7 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const newUser: User = {
       id: s.userId || 'usr-' + s.id,
       username: s.username,
+      password: s.password || '123456',
       name: s.nama,
       role: 'siswa',
       studentId: s.id,
@@ -650,7 +660,7 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
   const updateStudent = (s: Student) => {
     setStudents(prev => prev.map(item => item.id === s.id ? s : item));
-    setUsers(prev => prev.map(u => u.studentId === s.id ? { ...u, name: s.nama, username: s.username, status: s.status } : u));
+    setUsers(prev => prev.map(u => u.studentId === s.id ? { ...u, name: s.nama, username: s.username, password: s.password || u.password || '123456', status: s.status } : u));
     showToast(`Data siswa ${s.nama} berhasil diperbarui!`, 'success');
   };
   const deleteStudent = (id: string) => {
@@ -663,6 +673,7 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const newUsers: User[] = sList.map(s => ({
       id: s.userId || 'usr-' + s.id,
       username: s.username,
+      password: s.password || '123456',
       name: s.nama,
       role: 'siswa',
       studentId: s.id,

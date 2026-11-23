@@ -13,6 +13,7 @@ export function exportStudentsToExcel(students: Student[], filename = 'Data_Sisw
     Kelas: s.namaKelas,
     'Nomor Peserta': s.nomorPeserta,
     Username: s.username,
+    Password: s.password || '123456',
     Status: s.status
   }));
 
@@ -33,6 +34,7 @@ export function exportTeachersToExcel(teachers: Teacher[], filename = 'Data_Guru
     Email: t.email,
     'No HP': t.nomorHp,
     Username: t.username,
+    Password: t.password || '123456',
     Status: t.status
   }));
 

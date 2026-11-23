@@ -40,7 +40,9 @@ import {
   CheckSquare,
   Square,
   AlertCircle,
-  X
+  X,
+  Eye,
+  EyeOff
 } from 'lucide-react';
 
 type MasterTab = 'madrasah' | 'siswa' | 'guru' | 'kelas' | 'mapel' | 'ruang' | 'sesi' | 'periode';
@@ -118,8 +120,10 @@ export const MasterDataManager: React.FC = () => {
   const [stdClassId, setStdClassId] = useState<string>(classes[0]?.id || 'cls-9a');
   const [stdNomorPeserta, setStdNomorPeserta] = useState<string>('');
   const [stdUsername, setStdUsername] = useState<string>('');
+  const [stdPassword, setStdPassword] = useState<string>('123456');
   const [stdRuangId, setStdRuangId] = useState<string>(rooms[0]?.nomorRuang || 'LAB-01');
   const [stdSesi, setStdSesi] = useState<number>(1);
+  const [visiblePasswords, setVisiblePasswords] = useState<Record<string, boolean>>({});
 
   // Session Config Form Modal State (Maksimal 4 Sesi)
   const [showSessionModal, setShowSessionModal] = useState<boolean>(false);
@@ -145,6 +149,7 @@ export const MasterDataManager: React.FC = () => {
   const [tchHp, setTchHp] = useState<string>('');
   const [tchMapel, setTchMapel] = useState<string>(subjects[0]?.namaMataPelajaran || 'Matematika');
   const [tchUsername, setTchUsername] = useState<string>('');
+  const [tchPassword, setTchPassword] = useState<string>('123456');
 
   // Class Form Modal State
   const [showClassModal, setShowClassModal] = useState<boolean>(false);
@@ -185,6 +190,7 @@ export const MasterDataManager: React.FC = () => {
       setStdClassId(st.classId);
       setStdNomorPeserta(st.nomorPeserta);
       setStdUsername(st.username);
+      setStdPassword(st.password || '123456');
       setStdRuangId(st.ruangId || 'LAB-01');
       setStdSesi(st.sesi || 1);
     } else {
@@ -198,6 +204,7 @@ export const MasterDataManager: React.FC = () => {
       setStdClassId(classes[0]?.id || 'cls-9a');
       setStdNomorPeserta(`U-02-04-${(students.length + 1).toString().padStart(4, '0')}`);
       setStdUsername(`siswa${students.length + 1}`);
+      setStdPassword('123456');
       setStdRuangId(rooms[0]?.nomorRuang || 'LAB-01');
       setStdSesi(1);
     }
@@ -226,6 +233,7 @@ export const MasterDataManager: React.FC = () => {
       ruangId: stdRuangId,
       sesi: Number(stdSesi) || 1,
       username: stdUsername,
+      password: stdPassword.trim() || '123456',
       status: 'aktif'
     };
 
@@ -259,7 +267,8 @@ export const MasterDataManager: React.FC = () => {
             nomorPeserta: String(row.nomorPeserta || `U-02-04-00${idx}`),
             ruangId: String(row.ruangId || 'LAB-01'),
             sesi: Number(row.sesi) || ((idx % 4) + 1),
-            username: String(row.username || `siswa${Date.now().toString().slice(-4)}${idx}`),
+            username: String(row.username || row.Username || `siswa${Date.now().toString().slice(-4)}${idx}`),
+            password: String(row.password || row.Password || '123456'),
             status: 'aktif'
           };
         });
@@ -283,6 +292,7 @@ export const MasterDataManager: React.FC = () => {
       setTchHp(tc.nomorHp);
       setTchMapel(tc.mapelUtama);
       setTchUsername(tc.username);
+      setTchPassword(tc.password || '123456');
     } else {
       setEditingTeacher(null);
       setTchNIP(`19850101${Date.now().toString().slice(-10)}`);
@@ -293,6 +303,7 @@ export const MasterDataManager: React.FC = () => {
       setTchHp('');
       setTchMapel(subjects[0]?.namaMataPelajaran || 'Matematika');
       setTchUsername(`guru${teachers.length + 1}`);
+      setTchPassword('123456');
     }
     setShowTeacherModal(true);
   };
@@ -316,6 +327,7 @@ export const MasterDataManager: React.FC = () => {
       nomorHp: tchHp,
       mapelUtama: tchMapel,
       username: tchUsername,
+      password: tchPassword.trim() || '123456',
       status: 'aktif'
     };
 
@@ -939,6 +951,7 @@ export const MasterDataManager: React.FC = () => {
                     <th className="p-3">No. Peserta</th>
                     <th className="p-3">Sesi Ujian</th>
                     <th className="p-3">Username</th>
+                    <th className="p-3">Password</th>
                     <th className="p-3">Ruang</th>
                     <th className="p-3 text-center">Status</th>
                     <th className="p-3 text-center">Aksi</th>
@@ -977,6 +990,21 @@ export const MasterDataManager: React.FC = () => {
                           </span>
                         </td>
                         <td className="p-3 font-mono text-[var(--cbt-text-secondary)]">@{st.username}</td>
+                        <td className="p-3 font-mono text-[var(--cbt-text-secondary)]">
+                          <div className="inline-flex items-center space-x-1.5">
+                            <span>{visiblePasswords[st.id] ? (st.password || '123456') : '••••••'}</span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setVisiblePasswords(prev => ({ ...prev, [st.id]: !prev[st.id] }))
+                              }
+                              className="p-1 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-accent-text)] rounded"
+                              title={visiblePasswords[st.id] ? 'Sembunyikan Password' : 'Lihat Password'}
+                            >
+                              {visiblePasswords[st.id] ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                            </button>
+                          </div>
+                        </td>
                         <td className="p-3 text-[var(--cbt-text-muted)]">{st.ruangId || 'LAB-01'}</td>
                         <td className="p-3 text-center">
                           <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--cbt-accent-soft)] text-[var(--cbt-accent-text)] border border-[var(--cbt-accent-border)]">
@@ -1008,7 +1036,7 @@ export const MasterDataManager: React.FC = () => {
                   })}
                   {filteredStudents.length === 0 && (
                     <tr>
-                      <td colSpan={11} className="p-8 text-center text-[var(--cbt-text-muted)]">
+                      <td colSpan={12} className="p-8 text-center text-[var(--cbt-text-muted)]">
                         Tidak ada data siswa yang cocok dengan filter.
                       </td>
                     </tr>
@@ -1064,6 +1092,7 @@ export const MasterDataManager: React.FC = () => {
                   <th className="p-3">Mata Pelajaran Diampu</th>
                   <th className="p-3">Kontak / Email</th>
                   <th className="p-3">Username</th>
+                  <th className="p-3">Password</th>
                   <th className="p-3 text-center">Aksi</th>
                 </tr>
               </thead>
@@ -1081,6 +1110,21 @@ export const MasterDataManager: React.FC = () => {
                       <div className="text-[10px] text-[var(--cbt-text-muted)]">{tc.nomorHp}</div>
                     </td>
                     <td className="p-3 font-mono text-[var(--cbt-text-muted)]">@{tc.username}</td>
+                    <td className="p-3 font-mono text-[var(--cbt-text-secondary)]">
+                      <div className="inline-flex items-center space-x-1.5">
+                        <span>{visiblePasswords[tc.id] ? (tc.password || '123456') : '••••••'}</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setVisiblePasswords(prev => ({ ...prev, [tc.id]: !prev[tc.id] }))
+                          }
+                          className="p-1 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-accent-text)] rounded"
+                          title={visiblePasswords[tc.id] ? 'Sembunyikan Password' : 'Lihat Password'}
+                        >
+                          {visiblePasswords[tc.id] ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                        </button>
+                      </div>
+                    </td>
                     <td className="p-3 text-center">
                       <div className="flex items-center justify-center space-x-1">
                         <button
@@ -1632,6 +1676,18 @@ export const MasterDataManager: React.FC = () => {
               </div>
 
               <div>
+                <label className="block font-semibold text-[var(--cbt-text-secondary)] mb-1">Password Login</label>
+                <input
+                  type="text"
+                  required
+                  value={stdPassword}
+                  onChange={e => setStdPassword(e.target.value)}
+                  placeholder="Default: 123456"
+                  className="w-full px-3 py-2 bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] rounded-xl font-mono focus:border-[var(--cbt-accent)] focus:outline-none"
+                />
+              </div>
+
+              <div>
                 <label className="block font-semibold text-[var(--cbt-text-secondary)] mb-1">Ruang Ujian</label>
                 <select
                   value={stdRuangId}
@@ -1739,6 +1795,18 @@ export const MasterDataManager: React.FC = () => {
                   required
                   value={tchUsername}
                   onChange={e => setTchUsername(e.target.value)}
+                  className="w-full px-3 py-2 bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] rounded-xl font-mono focus:border-[var(--cbt-accent)] focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-[var(--cbt-text-secondary)] mb-1">Password Login</label>
+                <input
+                  type="text"
+                  required
+                  value={tchPassword}
+                  onChange={e => setTchPassword(e.target.value)}
+                  placeholder="Default: 123456"
                   className="w-full px-3 py-2 bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] rounded-xl font-mono focus:border-[var(--cbt-accent)] focus:outline-none"
                 />
               </div>

@@ -1,6 +1,6 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useCBT } from '../context/CBTContext';
-import { Question, StudentAnswer } from '../types';
+import { ExamSession, Question, StudentAnswer } from '../types';
 import { offlineSyncManager } from '../utils/offlineSyncManager';
 import { QRCodeDisplay } from './QRCodeDisplay';
 import { ThemeSwitcher } from './ThemeSwitcher';
@@ -30,16 +30,20 @@ import {
   ShieldCheck,
   HardDrive,
   Database,
-  QrCode
+  QrCode,
+  Volume2,
+  VolumeX,
+  BellRing
 } from 'lucide-react';
 
 interface ExamRunnerProps {
   examId: string;
   token: string;
   onExit: () => void;
+  onComplete?: () => void;
 }
 
-export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit }) => {
+export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit, onComplete }) => {
   const {
     currentUser,
     students,
@@ -51,15 +55,34 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit })
     finishExamSession,
     syncOfflineQueue,
     exportEmergencySessionBackup,
+    logout,
     showToast
   } = useCBT();
 
-  const currentStudent = students.find(s => s.userId === currentUser?.id) || students[0];
+  const currentStudent = useMemo(() => {
+    if (!students || students.length === 0) return undefined;
+    if (!currentUser) return students[0];
+    return (
+      students.find(
+        s =>
+          (s.userId && s.userId === currentUser.id) ||
+          (currentUser.studentId && s.id === currentUser.studentId) ||
+          (currentUser.username && s.username?.toLowerCase() === currentUser.username.toLowerCase()) ||
+          (currentUser.name && s.nama?.toLowerCase() === currentUser.name.toLowerCase())
+      ) || students[0]
+    );
+  }, [students, currentUser]);
   const exam = exams.find(e => e.id === examId);
 
   // Find or determine student's active session
-  const sessionId = `sess-${currentStudent?.id}-${examId}`;
-  const session = examSessions[sessionId] || {
+  const directSessionId = `sess-${currentStudent?.id}-${examId}`;
+  const matchedExistingSession =
+    examSessions[directSessionId] ||
+    (Object.values(examSessions) as ExamSession[]).find(
+      s => s.studentId === currentStudent?.id && s.examId === examId
+    );
+  const sessionId = matchedExistingSession?.id || directSessionId;
+  const session = matchedExistingSession || {
     id: sessionId,
     examId: examId,
     studentId: currentStudent?.id || 'std-1',
@@ -67,15 +90,17 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit })
     nisn: currentStudent?.nisn || '0089123456',
     namaKelas: currentStudent?.namaKelas || 'Kelas 9A',
     roomName: currentStudent?.ruangId || 'LAB-01',
-    status: 'sedang_mengerjakan',
+    status: 'sedang_mengerjakan' as const,
     startedAt: '07:30:00',
-    remainingSeconds: (exam?.durasiMenit || 60) * 60,
-    totalQuestions: exam?.totalSoal || 10,
+    remainingSeconds: (Number(exam?.durasiMenit) || 60) * 60,
+    totalQuestions: Number(exam?.jumlahSoal) || 10,
     totalAnswered: 0,
     answers: {},
-    questionOrder: (exam?.questionIds && exam.questionIds.length > 0) ? exam.questionIds : (questions || []).map(q => q.id),
+    questionOrder: (questions || [])
+      .filter(q => !exam?.bankId || q.bankId === exam.bankId)
+      .map(q => q.id),
     ipAddress: '192.168.0.105',
-    userAgent: 'CBT Mobile Secure'
+    deviceInfo: 'CBT Mobile Secure'
   };
 
   const [currentIndex, setCurrentIndex] = useState<number>(() => {
@@ -97,13 +122,58 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit })
   const [isOnline, setIsOnline] = useState<boolean>(navigator.onLine);
 
   // Local countdown
-  const [timeLeft, setTimeLeft] = useState<number>(session?.remainingSeconds || 3600);
+  const [timeLeft, setTimeLeft] = useState<number>(() => {
+    const secs = Number(session?.remainingSeconds);
+    return Number.isFinite(secs) && secs >= 0 ? secs : 3600;
+  });
 
   // Offline sync states
   const [pendingQueueCount, setPendingQueueCount] = useState<number>(0);
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
   const [showEmergencyModal, setShowEmergencyModal] = useState<boolean>(false);
   const [emergencyBackupData, setEmergencyBackupData] = useState<{ fileName: string; jsonData: string } | null>(null);
+  const [isExamFinished, setIsExamFinished] = useState<boolean>(false);
+  const [redirectCountdown, setRedirectCountdown] = useState<number>(2);
+  const [isAlertMuted, setIsAlertMuted] = useState<boolean>(false);
+  const [hasDismissedLowTimeBanner, setHasDismissedLowTimeBanner] = useState<boolean>(false);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const triggeredAlertMilestonesRef = useRef<Set<number>>(new Set());
+
+  const isCompletedState =
+    isExamFinished ||
+    session?.status === 'selesai' ||
+    session?.status === 'waktu_habis';
+
+  const completeAndReturnToLogin = useCallback(() => {
+    localStorage.removeItem(`CBT_MADRASAH_CURR_Q_INDEX_${sessionId}`);
+    if (document.fullscreenElement && document.exitFullscreen) {
+      document.exitFullscreen().catch(() => {});
+    }
+    if (onComplete) {
+      onComplete();
+    } else {
+      onExit();
+      logout();
+    }
+  }, [sessionId, onComplete, onExit, logout]);
+
+  useEffect(() => {
+    if (!isCompletedState) return;
+    setRedirectCountdown(2);
+
+    const countdownInterval = setInterval(() => {
+      setRedirectCountdown(prev => (prev > 1 ? prev - 1 : 0));
+    }, 1000);
+
+    const redirectTimer = setTimeout(() => {
+      completeAndReturnToLogin();
+    }, 2000);
+
+    return () => {
+      clearInterval(countdownInterval);
+      clearTimeout(redirectTimer);
+    };
+  }, [isCompletedState, completeAndReturnToLogin]);
 
   // Check pending offline items count
   const checkPendingQueue = useCallback(async () => {
@@ -188,6 +258,72 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit })
     showToast('Berkas cadangan darurat (.cbt) berhasil diunduh!', 'success');
   };
 
+  const playTimeWarningAudio = useCallback((forcePlay = false) => {
+    if (isAlertMuted && !forcePlay) return;
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return;
+
+      if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') {
+        audioCtxRef.current = new AudioCtx();
+      }
+      const ctx = audioCtxRef.current;
+      if (ctx.state === 'suspended') {
+        ctx.resume().catch(() => {});
+      }
+
+      const now = ctx.currentTime;
+      const playTone = (freq: number, startOffset: number, duration: number) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now + startOffset);
+        gain.gain.setValueAtTime(0.001, now + startOffset);
+        gain.gain.exponentialRampToValueAtTime(0.18, now + startOffset + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + startOffset + duration);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + startOffset);
+        osc.stop(now + startOffset + duration + 0.02);
+      };
+
+      // Two-pulse attention chime
+      playTone(880, 0, 0.18);
+      playTone(660, 0.22, 0.24);
+    } catch {
+      // Ignore Web Audio errors if blocked by browser policy
+    }
+  }, [isAlertMuted]);
+
+  useEffect(() => {
+    return () => {
+      if (audioCtxRef.current && audioCtxRef.current.state !== 'closed') {
+        audioCtxRef.current.close().catch(() => {});
+      }
+    };
+  }, []);
+
+  const isLowTimeWarning = !isCompletedState && timeLeft > 0 && timeLeft < 300;
+
+  // Trigger audio + toast alert when remaining time drops below 5 minutes and at final milestones
+  useEffect(() => {
+    if (!isLowTimeWarning) return;
+
+    const milestones = [299, 120, 60, 30];
+    for (const milestone of milestones) {
+      if (timeLeft <= milestone && !triggeredAlertMilestonesRef.current.has(milestone)) {
+        triggeredAlertMilestonesRef.current.add(milestone);
+        if (milestone === 299) {
+          showToast('Peringatan: Sisa waktu ujian kurang dari 5 menit!', 'warning');
+        }
+        playTimeWarningAudio();
+        break;
+      }
+    }
+  }, [isLowTimeWarning, timeLeft, playTimeWarningAudio, showToast]);
+
   useEffect(() => {
     if (!session || session.status === 'selesai' || session.status === 'waktu_habis') {
       return;
@@ -198,6 +334,7 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit })
         if (prev <= 1) {
           clearInterval(timer);
           finishExamSession(sessionId, true);
+          setIsExamFinished(true);
           showToast('Waktu ujian telah habis! Jawaban Anda otomatis dikumpulkan ke server.', 'warning');
           return 0;
         }
@@ -292,6 +429,7 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit })
   const handleFinishSubmit = () => {
     finishExamSession(sessionId, false);
     setShowConfirmModal(false);
+    setIsExamFinished(true);
     confetti({
       particleCount: 120,
       spread: 70,
@@ -301,9 +439,10 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit })
   };
 
   const formatTime = (secs: number) => {
-    const hours = Math.floor(secs / 3600);
-    const minutes = Math.floor((secs % 3600) / 60);
-    const seconds = secs % 60;
+    const safeSecs = Number.isFinite(secs) && secs >= 0 ? Math.floor(secs) : 0;
+    const hours = Math.floor(safeSecs / 3600);
+    const minutes = Math.floor((safeSecs % 3600) / 60);
+    const seconds = safeSecs % 60;
     return `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
   };
 
@@ -319,6 +458,36 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit })
             className="mt-5 px-5 py-2 bg-[var(--cbt-accent)] text-white text-sm font-semibold rounded-xl hover:bg-[var(--cbt-accent-hover)]"
           >
             Kembali ke Beranda
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (isCompletedState) {
+    return (
+      <div className="min-h-screen bg-[var(--cbt-bg-canvas)] flex items-center justify-center p-4">
+        <div className="bg-[var(--cbt-bg-card)] p-6 sm:p-8 rounded-2xl border border-[var(--cbt-accent-border)] max-w-md w-full text-center text-[var(--cbt-text-body)] shadow-lg space-y-4">
+          <div className="w-14 h-14 rounded-2xl bg-[var(--cbt-accent-soft)] border border-[var(--cbt-accent-border)] flex items-center justify-center mx-auto text-[var(--cbt-accent-text)]">
+            <CheckCircle2 className="w-8 h-8" />
+          </div>
+          <div className="space-y-1.5">
+            <h2 className="text-lg font-bold text-[var(--cbt-text-primary)]">Ujian Telah Selesai</h2>
+            <p className="text-xs sm:text-sm text-[var(--cbt-text-secondary)] leading-relaxed">
+              Alhamdulillah, seluruh jawaban Anda untuk ujian{' '}
+              <strong className="text-[var(--cbt-text-primary)]">{exam.namaUjian}</strong> telah berhasil dikumpulkan ke server.
+            </p>
+          </div>
+          <div className="p-3 bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)] rounded-xl text-xs text-[var(--cbt-text-muted)]">
+            Mengalihkan kembali ke halaman login dalam{' '}
+            <span className="font-mono font-bold text-[var(--cbt-accent-text)]">{redirectCountdown}</span> detik...
+          </div>
+          <button
+            type="button"
+            onClick={completeAndReturnToLogin}
+            className="w-full py-2.5 px-5 bg-[var(--cbt-accent)] hover:bg-[var(--cbt-accent-hover)] text-white text-xs sm:text-sm font-bold rounded-xl shadow-xs transition-all"
+          >
+            Kembali ke Halaman Login Sekarang
           </button>
         </div>
       </div>
@@ -350,6 +519,48 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit })
         </div>
       )}
 
+      {/* Visual & Audio Low Time Alert Banner (< 5 minutes remaining) */}
+      {isLowTimeWarning && !hasDismissedLowTimeBanner && (
+        <div
+          role="alert"
+          aria-live="assertive"
+          className="bg-[var(--cbt-rose-bg)] text-[var(--cbt-rose-text)] border-b border-[var(--cbt-rose-border)] px-4 py-2 text-xs font-bold flex flex-wrap items-center justify-between gap-2 z-45"
+        >
+          <div className="flex items-center space-x-2">
+            <BellRing className="w-4 h-4 shrink-0 animate-bounce" />
+            <span>
+              PERINGATAN WAKTU: Sisa waktu ujian kurang dari 5 menit ({formatTime(timeLeft)})! Segera periksa dan kumpulkan jawaban Anda.
+            </span>
+          </div>
+          <div className="flex items-center space-x-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                const nextMuted = !isAlertMuted;
+                setIsAlertMuted(nextMuted);
+                if (!nextMuted) {
+                  playTimeWarningAudio(true);
+                }
+              }}
+              className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg bg-[var(--cbt-bg-card)] border border-[var(--cbt-rose-border)] text-[var(--cbt-rose-text)] hover:opacity-90 transition-opacity text-[11px] font-semibold"
+              title={isAlertMuted ? 'Aktifkan Suara Peringatan' : 'Bisukan Suara Peringatan'}
+            >
+              {isAlertMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+              <span>{isAlertMuted ? 'Suara Dibisukan' : 'Bisukan Suara'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setHasDismissedLowTimeBanner(true)}
+              className="p-1 rounded-lg hover:bg-[var(--cbt-bg-card)]/60 text-[var(--cbt-rose-text)]"
+              title="Tutup Banner"
+              aria-label="Tutup peringatan waktu"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Top Header Bar */}
       <header className="sticky top-0 z-40 bg-[var(--cbt-bg-shell)] text-[var(--cbt-text-primary)] shadow-sm border-b border-[var(--cbt-border)]">
         <div className="max-w-7xl mx-auto px-3 sm:px-4 py-2.5 flex items-center justify-between gap-2">
@@ -378,13 +589,23 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit })
             {/* Server-Synched Countdown Timer */}
             <div
               className={`flex items-center space-x-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-xl font-mono font-bold border transition-all text-xs sm:text-sm ${
-                timeLeft < 300
-                  ? 'bg-[var(--cbt-rose-bg)] text-[var(--cbt-rose-text)] border-[var(--cbt-rose-border)] animate-pulse'
+                isLowTimeWarning
+                  ? 'bg-[var(--cbt-rose-bg)] text-[var(--cbt-rose-text)] border-[var(--cbt-rose-border)] ring-2 ring-[var(--cbt-rose-border)] animate-pulse'
                   : 'bg-[var(--cbt-bg-card)] text-[var(--cbt-amber-text)] border-[var(--cbt-border-strong)]'
               }`}
+              title={isLowTimeWarning ? 'Sisa waktu kurang dari 5 menit' : 'Sisa waktu pengerjaan'}
             >
-              <Clock className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[var(--cbt-amber-text)]" />
+              <Clock
+                className={`w-3.5 h-3.5 sm:w-4 sm:h-4 ${
+                  isLowTimeWarning ? 'text-[var(--cbt-rose-text)]' : 'text-[var(--cbt-amber-text)]'
+                }`}
+              />
               <span className="tracking-wider">{formatTime(timeLeft)}</span>
+              {isLowTimeWarning && (
+                <span className="hidden sm:inline-block text-[10px] font-sans font-extrabold uppercase px-1.5 py-0.5 rounded bg-[var(--cbt-bg-card)] border border-[var(--cbt-rose-border)]">
+                  &lt; 5 Mnt
+                </span>
+              )}
             </div>
 
             {/* Mobile Question Grid Toggle Button */}

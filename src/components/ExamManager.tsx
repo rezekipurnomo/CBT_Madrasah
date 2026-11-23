@@ -38,6 +38,7 @@ export const ExamManager: React.FC = () => {
 
   const [showModal, setShowModal] = useState<boolean>(false);
   const [editingExam, setEditingExam] = useState<Exam | null>(null);
+  const [pendingDeleteExam, setPendingDeleteExam] = useState<Exam | null>(null);
 
   // Form states
   const [namaUjian, setNamaUjian] = useState<string>('');
@@ -57,6 +58,7 @@ export const ExamManager: React.FC = () => {
   const [izinkanKembali, setIzinkanKembali] = useState<boolean>(true);
   const [tampilkanHasil, setTampilkanHasil] = useState<boolean>(true);
   const [useToken, setUseToken] = useState<boolean>(true);
+  const [statusUjian, setStatusUjian] = useState<Exam['status']>('aktif');
 
   const openModal = (exam?: Exam) => {
     if (exam) {
@@ -78,13 +80,14 @@ export const ExamManager: React.FC = () => {
       setIzinkanKembali(exam.izinkanKembali);
       setTampilkanHasil(exam.tampilkanHasil);
       setUseToken(exam.useToken);
+      setStatusUjian(exam.status);
     } else {
       setEditingExam(null);
       setNamaUjian('');
       setKodeUjian(`EXAM-${Date.now().toString().slice(-4)}`);
       setBankId(questionBanks[0]?.id || '');
       setJenisUjian('Asesmen Madrasah');
-      setTargetClassIds([classes[0]?.id || 'cls-9a']);
+      setTargetClassIds(classes.map(c => c.id));
       setTanggalMulai(new Date().toISOString().split('T')[0]);
       setJamMulai('07:30');
       setTanggalSelesai(new Date().toISOString().split('T')[0]);
@@ -97,6 +100,7 @@ export const ExamManager: React.FC = () => {
       setIzinkanKembali(true);
       setTampilkanHasil(true);
       setUseToken(true);
+      setStatusUjian('aktif');
     }
     setShowModal(true);
   };
@@ -136,7 +140,7 @@ export const ExamManager: React.FC = () => {
       tampilkanPembahasan: false,
       useToken,
       token: editingExam?.token || 'CBT-2026-01',
-      status: editingExam ? editingExam.status : 'aktif',
+      status: statusUjian,
       createdBy: currentUser?.name || 'Proktor Ujian'
     };
 
@@ -221,11 +225,7 @@ export const ExamManager: React.FC = () => {
                       <Edit className="w-4 h-4" />
                     </button>
                     <button
-                      onClick={() => {
-                        if (confirm(`Hapus jadwal ujian ${exam.namaUjian}?`)) {
-                          deleteExam(exam.id);
-                        }
-                      }}
+                      onClick={() => setPendingDeleteExam(exam)}
                       className="p-1 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-rose-text)]"
                       title="Hapus Ujian"
                     >
@@ -258,7 +258,9 @@ export const ExamManager: React.FC = () => {
                   <div className="col-span-2">
                     <span className="text-[10px] text-[var(--cbt-text-muted)] block">Rombel Kelas Peserta</span>
                     <span className="font-semibold text-[var(--cbt-accent-text)]">
-                      {exam.targetClassNames.join(', ')}
+                      {exam.targetClassNames && exam.targetClassNames.length > 0
+                        ? exam.targetClassNames.join(', ')
+                        : 'Semua Kelas'}
                     </span>
                   </div>
                 </div>
@@ -391,9 +393,28 @@ export const ExamManager: React.FC = () => {
 
               {/* Rombel Peserta Checklist */}
               <div>
-                <label className="block text-xs font-semibold text-[var(--cbt-text-secondary)] mb-1">
-                  Target Kelas Peserta Ujian:
-                </label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-semibold text-[var(--cbt-text-secondary)]">
+                    Target Kelas Peserta Ujian:
+                  </label>
+                  <div className="flex items-center space-x-2">
+                    <button
+                      type="button"
+                      onClick={() => setTargetClassIds(classes.map(c => c.id))}
+                      className="text-[11px] font-semibold text-[var(--cbt-accent-text)] hover:underline"
+                    >
+                      Pilih Semua
+                    </button>
+                    <span className="text-[var(--cbt-border-strong)]">|</span>
+                    <button
+                      type="button"
+                      onClick={() => setTargetClassIds([])}
+                      className="text-[11px] font-semibold text-[var(--cbt-text-muted)] hover:text-[var(--cbt-text-primary)]"
+                    >
+                      Semua Kelas (Tanpa Filter)
+                    </button>
+                  </div>
+                </div>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 p-3 bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)] rounded-xl max-h-32 overflow-y-auto">
                   {classes.map(cls => {
                     const isChecked = targetClassIds.includes(cls.id);
@@ -417,6 +438,27 @@ export const ExamManager: React.FC = () => {
                     );
                   })}
                 </div>
+                {targetClassIds.length === 0 && (
+                  <p className="text-[11px] text-[var(--cbt-accent-text)] mt-1">
+                    Tidak ada rombel spesifik dipilih — jadwal ini akan tampil untuk seluruh siswa dari semua kelas.
+                  </p>
+                )}
+              </div>
+
+              {/* Status Publikasi Ujian */}
+              <div>
+                <label className="block text-xs font-semibold text-[var(--cbt-text-secondary)] mb-1">
+                  Status Publikasi Jadwal
+                </label>
+                <select
+                  value={statusUjian}
+                  onChange={e => setStatusUjian(e.target.value as Exam['status'])}
+                  className="w-full px-3 py-2 text-xs bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] text-[var(--cbt-text-primary)] rounded-xl focus:border-[var(--cbt-accent)] focus:outline-none"
+                >
+                  <option value="aktif">Aktif (Tampil & Bisa Dikerjakan Siswa)</option>
+                  <option value="draft">Terjadwal / Akan Datang (Tampil di Daftar Siswa, Belum Dibuka)</option>
+                  <option value="selesai">Selesai / Ditutup</option>
+                </select>
               </div>
 
               {/* Date & Times */}
@@ -523,6 +565,46 @@ export const ExamManager: React.FC = () => {
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Modal: Konfirmasi Hapus Ujian */}
+      {pendingDeleteExam && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center z-50 p-4">
+          <div className="bg-[var(--cbt-bg-card)] rounded-2xl shadow-2xl max-w-sm w-full p-6 border border-[var(--cbt-border-strong)] space-y-4 text-[var(--cbt-text-body)]">
+            <div className="flex items-start space-x-3">
+              <div className="p-2.5 rounded-xl bg-[var(--cbt-rose-bg)] text-[var(--cbt-rose-text)] border border-[var(--cbt-rose-border)] shrink-0">
+                <AlertCircle className="w-5 h-5" />
+              </div>
+              <div className="space-y-1">
+                <h3 className="text-sm font-bold text-[var(--cbt-text-primary)]">
+                  Hapus Jadwal Ujian?
+                </h3>
+                <p className="text-xs text-[var(--cbt-text-secondary)] leading-relaxed">
+                  Jadwal <span className="font-semibold text-[var(--cbt-text-primary)]">{pendingDeleteExam.namaUjian}</span> akan dihapus dari daftar ujian.
+                </p>
+              </div>
+            </div>
+            <div className="flex justify-end space-x-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setPendingDeleteExam(null)}
+                className="px-4 py-2 text-xs font-semibold text-[var(--cbt-text-secondary)] hover:bg-[var(--cbt-bg-elevated)] border border-[var(--cbt-border)] rounded-xl"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  deleteExam(pendingDeleteExam.id);
+                  setPendingDeleteExam(null);
+                }}
+                className="px-4 py-2 text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white rounded-xl shadow-xs"
+              >
+                Hapus Jadwal
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>
