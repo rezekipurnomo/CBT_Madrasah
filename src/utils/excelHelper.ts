@@ -49,7 +49,17 @@ export function exportTeachersToExcel(teachers: Teacher[], filename = 'Data_Guru
 export function exportQuestionsToExcel(questions: Question[], subjectName: string, filename = 'Bank_Soal_CBT.xlsx') {
   const data = questions.map((q, idx) => {
     let optA = '', optB = '', optC = '', optD = '', optE = '', kunci = '';
-    if (q.options) {
+    if (q.tipe === 'benar_salah' && q.trueFalseStatements && q.trueFalseStatements.length > 0) {
+      optA = q.trueFalseStatements[0]?.statement || '';
+      optB = q.trueFalseStatements[1]?.statement || '';
+      optC = q.trueFalseStatements[2]?.statement || '';
+      optD = q.trueFalseStatements[3]?.statement || '';
+      optE = q.trueFalseStatements[4]?.statement || '';
+      kunci = q.trueFalseStatements
+        .slice(0, 5)
+        .map(s => (s.correctValue ? 'BENAR' : 'SALAH'))
+        .join(', ');
+    } else if (q.options) {
       optA = q.options.find(o => o.id === 'A')?.text || '';
       optB = q.options.find(o => o.id === 'B')?.text || '';
       optC = q.options.find(o => o.id === 'C')?.text || '';
@@ -209,6 +219,21 @@ export function downloadQuestionTemplate() {
       'Tingkat Kesulitan': 'Sedang',
       Materi: 'Teori Bilangan',
       Kompetensi: 'Klasifikasi bilangan'
+    },
+    {
+      'Tipe Soal': 'benar_salah',
+      Pertanyaan: 'Tentukan kebenaran (Benar/Salah) dari setiap pernyataan berikut:',
+      'Rumus / LaTeX': '',
+      'Opsi A': 'Jumlah sudut segitiga adalah 180 derajat.',
+      'Opsi B': 'Bilangan 9 merupakan bilangan prima.',
+      'Opsi C': 'Segi empat memiliki 4 sisi.',
+      'Opsi D': '',
+      'Opsi E': '',
+      'Kunci Jawaban': 'BENAR,SALAH,BENAR',
+      Bobot: 15,
+      'Tingkat Kesulitan': 'Mudah',
+      Materi: 'Geometri Dasar',
+      Kompetensi: 'Mengidentifikasi kebenaran pernyataan'
     }
   ];
 

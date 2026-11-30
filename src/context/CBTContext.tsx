@@ -1562,44 +1562,87 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const saveStudentAnswer = (sessionId: string, questionId: string, value: any, isFlagged?: boolean) => {
-    let capturedUpdatedAnswer: StudentAnswer | null = null;
+    const existingSession = examSessionsRef.current[sessionId];
+    const targetQ = questionsRef.current.find((q) => q.id === questionId);
+    const currentAnswer = existingSession?.answers?.[questionId] || {
+      questionId,
+      tipe: targetQ?.tipe || 'pilihan_ganda',
+      jawaban: value,
+      isFlagged: false,
+      isAnswered: false,
+      savedAt: ''
+    };
+
+    let hasAnswer =
+      value !== null &&
+      value !== undefined &&
+      value !== '' &&
+      !(Array.isArray(value) && value.length === 0) &&
+      !(typeof value === 'object' && Object.keys(value).length === 0);
+
+    if (
+      targetQ?.tipe === 'benar_salah' &&
+      targetQ.trueFalseStatements &&
+      targetQ.trueFalseStatements.length > 0
+    ) {
+      hasAnswer =
+        Boolean(value) &&
+        typeof value === 'object' &&
+        !Array.isArray(value) &&
+        targetQ.trueFalseStatements.every((stmt) => typeof value[stmt.id] === 'boolean');
+    }
+
+    const nowStr = new Date().toISOString().replace('T', ' ').substring(0, 19);
+    const updatedAnswer: StudentAnswer = {
+      ...currentAnswer,
+      tipe: targetQ?.tipe || currentAnswer.tipe,
+      jawaban: value,
+      isAnswered: hasAnswer,
+      isFlagged: isFlagged !== undefined ? isFlagged : currentAnswer.isFlagged,
+      savedAt: nowStr
+    };
+
+    if (existingSession) {
+      const updatedAnswers = {
+        ...existingSession.answers,
+        [questionId]: updatedAnswer
+      };
+      const totalAnswered = (Object.values(updatedAnswers) as StudentAnswer[]).filter(
+        (a) => a.isAnswered
+      ).length;
+      examSessionsRef.current = {
+        ...examSessionsRef.current,
+        [sessionId]: {
+          ...existingSession,
+          answers: updatedAnswers,
+          totalAnswered,
+          lastHeartbeat: nowStr
+        }
+      };
+    }
 
     setExamSessions((prev) => {
       const session = prev[sessionId];
       if (!session) return prev;
 
-      const currentAnswer = session.answers[questionId] || {
-        questionId,
-        tipe: 'pilihan_ganda',
-        jawaban: value,
-        isFlagged: false,
-        isAnswered: false,
-        savedAt: ''
-      };
-
-      const hasAnswer =
-        value !== null &&
-        value !== undefined &&
-        value !== '' &&
-        !(Array.isArray(value) && value.length === 0) &&
-        !(typeof value === 'object' && Object.keys(value).length === 0);
-
-      const updatedAnswer: StudentAnswer = {
-        ...currentAnswer,
+      const prevAns = session.answers[questionId] || currentAnswer;
+      const mergedAnswer: StudentAnswer = {
+        ...prevAns,
+        tipe: targetQ?.tipe || prevAns.tipe,
         jawaban: value,
         isAnswered: hasAnswer,
-        isFlagged: isFlagged !== undefined ? isFlagged : currentAnswer.isFlagged,
-        savedAt: new Date().toISOString().replace('T', ' ').substring(0, 19)
+        isFlagged: isFlagged !== undefined ? isFlagged : prevAns.isFlagged,
+        savedAt: nowStr
       };
-
-      capturedUpdatedAnswer = updatedAnswer;
 
       const updatedAnswers = {
         ...session.answers,
-        [questionId]: updatedAnswer
+        [questionId]: mergedAnswer
       };
 
-      const totalAnswered = (Object.values(updatedAnswers) as StudentAnswer[]).filter((a) => a.isAnswered).length;
+      const totalAnswered = (Object.values(updatedAnswers) as StudentAnswer[]).filter(
+        (a) => a.isAnswered
+      ).length;
 
       return {
         ...prev,
@@ -1607,14 +1650,12 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ...session,
           answers: updatedAnswers,
           totalAnswered,
-          lastHeartbeat: new Date().toISOString().replace('T', ' ').substring(0, 19)
+          lastHeartbeat: nowStr
         }
       };
     });
 
-    if (capturedUpdatedAnswer) {
-      void offlineSyncManager.saveAnswerLocally(sessionId, questionId, capturedUpdatedAnswer);
-    }
+    void offlineSyncManager.saveAnswerLocally(sessionId, questionId, updatedAnswer);
 
     // Push answer directly to SQLite server when online
     if (authTokenRef.current && typeof navigator !== 'undefined' && navigator.onLine) {

@@ -845,7 +845,11 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit, o
 
   const handleTrueFalseChange = (statementId: string, value: boolean) => {
     if (!currentQuestion) return;
-    const prevObj = (typeof currentAnswer?.jawaban === 'object' && currentAnswer?.jawaban !== null) ? currentAnswer.jawaban : {};
+    const rawPrev = currentAnswer?.jawaban;
+    const prevObj: Record<string, boolean> =
+      rawPrev && typeof rawPrev === 'object' && !Array.isArray(rawPrev)
+        ? { ...(rawPrev as Record<string, boolean>) }
+        : {};
     const updatedObj = {
       ...prevObj,
       [statementId]: value
@@ -1336,54 +1340,123 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit, o
                 )}
 
                 {/* 3. Benar / Salah Statement Table */}
-                {currentQuestion.tipe === 'benar_salah' && (
-                  <div className="space-y-3">
-                    <div className="text-xs text-[var(--cbt-text-muted)] italic mb-2">
-                      * Tentukan kebenaran (Benar atau Salah) untuk setiap butir pernyataan di bawah ini:
-                    </div>
-                    <div className="border border-[var(--cbt-border)] rounded-xl overflow-hidden shadow-xs">
-                      <table className="w-full text-left text-xs sm:text-sm">
-                        <thead className="bg-[var(--cbt-bg-shell)] text-[var(--cbt-text-secondary)] font-semibold border-b border-[var(--cbt-border)]">
-                          <tr>
-                            <th className="p-2.5 sm:p-3 w-8 text-center">No</th>
-                            <th className="p-2.5 sm:p-3">Pernyataan</th>
-                            <th className="p-2.5 sm:p-3 w-20 sm:w-24 text-center text-[var(--cbt-accent-text)]">BENAR</th>
-                            <th className="p-2.5 sm:p-3 w-20 sm:w-24 text-center text-[var(--cbt-rose-text)]">SALAH</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-[var(--cbt-border)]">
-                          {currentQuestion.trueFalseStatements?.map((stmt, idx) => {
-                            const val = currentAnswer?.jawaban?.[stmt.id];
-                            return (
-                              <tr key={stmt.id} className="hover:bg-[var(--cbt-bg-subtle)] transition-colors">
-                                <td className="p-2.5 sm:p-3 text-center font-bold text-[var(--cbt-text-muted)]">{idx + 1}</td>
-                                <td className="p-2.5 sm:p-3 text-[var(--cbt-text-primary)]">{stmt.statement}</td>
-                                <td className="p-2.5 sm:p-3 text-center">
-                                  <input
-                                    type="radio"
-                                    name={`tf-${stmt.id}`}
-                                    checked={val === true}
-                                    onChange={() => handleTrueFalseChange(stmt.id, true)}
-                                    className="w-5 h-5 text-emerald-600 focus:ring-emerald-500 cursor-pointer accent-emerald-600"
-                                  />
-                                </td>
-                                <td className="p-2.5 sm:p-3 text-center">
-                                  <input
-                                    type="radio"
-                                    name={`tf-${stmt.id}`}
-                                    checked={val === false}
-                                    onChange={() => handleTrueFalseChange(stmt.id, false)}
-                                    className="w-5 h-5 text-rose-600 focus:ring-rose-500 cursor-pointer accent-rose-600"
-                                  />
-                                </td>
+                {currentQuestion.tipe === 'benar_salah' && (() => {
+                  const statements = currentQuestion.trueFalseStatements || [];
+                  const tfMap: Record<string, unknown> =
+                    currentAnswer?.jawaban &&
+                    typeof currentAnswer.jawaban === 'object' &&
+                    !Array.isArray(currentAnswer.jawaban)
+                      ? (currentAnswer.jawaban as Record<string, unknown>)
+                      : {};
+                  const answeredStmtCount = statements.filter(
+                    s => typeof tfMap[s.id] === 'boolean'
+                  ).length;
+                  const totalStmtCount = statements.length;
+                  const isPartialTF = answeredStmtCount > 0 && answeredStmtCount < totalStmtCount;
+
+                  return (
+                    <div className="space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-xs text-[var(--cbt-text-muted)] italic">
+                          * Tentukan kebenaran (Benar atau Salah) untuk setiap butir pernyataan di bawah ini:
+                        </div>
+                        {totalStmtCount > 0 && (
+                          <span
+                            className={`px-2.5 py-0.5 rounded-lg text-[11px] font-bold border font-mono ${
+                              answeredStmtCount === totalStmtCount
+                                ? 'bg-[var(--cbt-accent-soft)] text-[var(--cbt-accent-text)] border-[var(--cbt-accent-border)]'
+                                : answeredStmtCount > 0
+                                ? 'bg-[var(--cbt-amber-bg)] text-[var(--cbt-amber-text)] border-[var(--cbt-amber-border)]'
+                                : 'bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-muted)] border-[var(--cbt-border)]'
+                            }`}
+                          >
+                            Terpilih: {answeredStmtCount}/{totalStmtCount} pernyataan
+                          </span>
+                        )}
+                      </div>
+
+                      {totalStmtCount > 0 ? (
+                        <div className="border border-[var(--cbt-border)] rounded-xl overflow-hidden shadow-xs">
+                          <table className="w-full text-left text-xs sm:text-sm">
+                            <thead className="bg-[var(--cbt-bg-shell)] text-[var(--cbt-text-secondary)] font-semibold border-b border-[var(--cbt-border)]">
+                              <tr>
+                                <th className="p-2.5 sm:p-3 w-10 text-center">No</th>
+                                <th className="p-2.5 sm:p-3">Pernyataan</th>
+                                <th className="p-2.5 sm:p-3 w-24 sm:w-28 text-center text-[var(--cbt-accent-text)]">BENAR</th>
+                                <th className="p-2.5 sm:p-3 w-24 sm:w-28 text-center text-[var(--cbt-rose-text)]">SALAH</th>
                               </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
+                            </thead>
+                            <tbody className="divide-y divide-[var(--cbt-border)]">
+                              {statements.map((stmt, idx) => {
+                                const val = tfMap[stmt.id];
+                                const radioGroupName = `tf-${currentQuestion.id}-${stmt.id}`;
+                                return (
+                                  <tr
+                                    key={`${currentQuestion.id}-${stmt.id}-${idx}`}
+                                    className="hover:bg-[var(--cbt-bg-subtle)] transition-colors"
+                                  >
+                                    <td className="p-2.5 sm:p-3 text-center font-bold text-[var(--cbt-text-muted)]">
+                                      {idx + 1}
+                                    </td>
+                                    <td className={`p-2.5 sm:p-3 text-[var(--cbt-text-primary)] ${getFontSizeClass()}`}>
+                                      {stmt.statement}
+                                    </td>
+                                    <td className="p-1.5 sm:p-2 text-center">
+                                      <label
+                                        className={`flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg border cursor-pointer transition-all ${
+                                          val === true
+                                            ? 'bg-[var(--cbt-accent-soft)] border-[var(--cbt-accent)] text-[var(--cbt-accent-text)] font-bold shadow-xs'
+                                            : 'border-transparent hover:bg-[var(--cbt-bg-elevated)] text-[var(--cbt-text-secondary)]'
+                                        }`}
+                                      >
+                                        <input
+                                          type="radio"
+                                          name={radioGroupName}
+                                          checked={val === true}
+                                          onChange={() => handleTrueFalseChange(stmt.id, true)}
+                                          className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-600 focus:ring-emerald-500 cursor-pointer accent-emerald-600"
+                                        />
+                                        <span className="text-[11px] font-bold hidden sm:inline">Benar</span>
+                                      </label>
+                                    </td>
+                                    <td className="p-1.5 sm:p-2 text-center">
+                                      <label
+                                        className={`flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg border cursor-pointer transition-all ${
+                                          val === false
+                                            ? 'bg-[var(--cbt-rose-bg)] border-[var(--cbt-rose-border)] text-[var(--cbt-rose-text)] font-bold shadow-xs'
+                                            : 'border-transparent hover:bg-[var(--cbt-bg-elevated)] text-[var(--cbt-text-secondary)]'
+                                        }`}
+                                      >
+                                        <input
+                                          type="radio"
+                                          name={radioGroupName}
+                                          checked={val === false}
+                                          onChange={() => handleTrueFalseChange(stmt.id, false)}
+                                          className="w-4 h-4 sm:w-5 sm:h-5 text-rose-600 focus:ring-rose-500 cursor-pointer accent-rose-600"
+                                        />
+                                        <span className="text-[11px] font-bold hidden sm:inline">Salah</span>
+                                      </label>
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      ) : (
+                        <div className="p-4 rounded-xl bg-[var(--cbt-amber-bg)] border border-[var(--cbt-amber-border)] text-xs font-medium text-[var(--cbt-amber-text)]">
+                          Daftar pernyataan untuk soal Benar/Salah ini belum tersedia pada bank soal. Hubungi pengawas ujian.
+                        </div>
+                      )}
+
+                      {isPartialTF && (
+                        <div className="text-[11px] font-semibold text-[var(--cbt-amber-text)] bg-[var(--cbt-amber-bg)] border border-[var(--cbt-amber-border)] px-3 py-2 rounded-xl">
+                          Perhatian: Masih ada {totalStmtCount - answeredStmtCount} pernyataan yang belum dipilih. Lengkapi seluruh pernyataan agar butir soal ini tercatat sudah dijawab.
+                        </div>
+                      )}
                     </div>
-                  </div>
-                )}
+                  );
+                })()}
 
                 {/* 4. Menjodohkan (Matching Premise to Target Match) */}
                 {currentQuestion.tipe === 'menjodohkan' && (

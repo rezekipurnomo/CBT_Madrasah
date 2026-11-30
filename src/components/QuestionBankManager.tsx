@@ -111,11 +111,18 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
     { id: 'D', text: '', isCorrect: false }
   ]);
 
+  const createStatementId = () =>
+    `stmt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
+  const createDefaultTFStatements = (): TrueFalseStatement[] => [
+    { id: createStatementId(), statement: '', correctValue: true },
+    { id: createStatementId(), statement: '', correctValue: false }
+  ];
+
   // True/False state
-  const [qTFStatements, setQTFStatements] = useState<TrueFalseStatement[]>([
-    { id: 'stmt-1', statement: '', correctValue: true },
-    { id: 'stmt-2', statement: '', correctValue: false }
-  ]);
+  const [qTFStatements, setQTFStatements] = useState<TrueFalseStatement[]>(() =>
+    createDefaultTFStatements()
+  );
 
   // Matching Pairs
   const [qMatchingPairs, setQMatchingPairs] = useState<MatchingPair[]>([
@@ -200,6 +207,17 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
 
   // Open Question Modal
   const openQuestionModal = (q?: Question) => {
+    const defaultOpts: QuestionOption[] = [
+      { id: 'A', text: '', isCorrect: true },
+      { id: 'B', text: '', isCorrect: false },
+      { id: 'C', text: '', isCorrect: false },
+      { id: 'D', text: '', isCorrect: false }
+    ];
+    const defaultMatching: MatchingPair[] = [
+      { id: 'm-1', premise: '', match: '' },
+      { id: 'm-2', premise: '', match: '' }
+    ];
+
     if (q) {
       setEditingQuestion(q);
       setQTipe(q.tipe);
@@ -211,11 +229,32 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
       setQKompetensi(q.kompetensi || '');
       setQMediaUrl(q.mediaUrl || '');
 
-      if (q.options) setQOptions(q.options);
-      if (q.trueFalseStatements) setQTFStatements(q.trueFalseStatements);
-      if (q.matchingPairs) setQMatchingPairs(q.matchingPairs);
-      if (q.kunciJawabanSingkat) setQShortAnswers(q.kunciJawabanSingkat.join(', '));
-      if (q.rubrikEssay) setQRubrikEssay(q.rubrikEssay);
+      setQOptions(
+        q.options && q.options.length > 0 ? q.options.map(o => ({ ...o })) : defaultOpts
+      );
+      if (q.trueFalseStatements && q.trueFalseStatements.length > 0) {
+        const seenIds = new Set<string>();
+        setQTFStatements(
+          q.trueFalseStatements.map(s => {
+            const nextId = s.id && !seenIds.has(s.id) ? s.id : createStatementId();
+            seenIds.add(nextId);
+            return {
+              id: nextId,
+              statement: s.statement || '',
+              correctValue: s.correctValue === true || String(s.correctValue).toLowerCase() === 'true'
+            };
+          })
+        );
+      } else {
+        setQTFStatements(createDefaultTFStatements());
+      }
+      setQMatchingPairs(
+        q.matchingPairs && q.matchingPairs.length > 0
+          ? q.matchingPairs.map(p => ({ ...p }))
+          : defaultMatching
+      );
+      setQShortAnswers(q.kunciJawabanSingkat ? q.kunciJawabanSingkat.join(', ') : '');
+      setQRubrikEssay(q.rubrikEssay || '');
     } else {
       setEditingQuestion(null);
       setQTipe('pilihan_ganda');
@@ -227,20 +266,9 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
       setQKompetensi('');
       setQMediaUrl('');
 
-      setQOptions([
-        { id: 'A', text: '', isCorrect: true },
-        { id: 'B', text: '', isCorrect: false },
-        { id: 'C', text: '', isCorrect: false },
-        { id: 'D', text: '', isCorrect: false }
-      ]);
-      setQTFStatements([
-        { id: 'stmt-1', statement: '', correctValue: true },
-        { id: 'stmt-2', statement: '', correctValue: false }
-      ]);
-      setQMatchingPairs([
-        { id: 'm-1', premise: '', match: '' },
-        { id: 'm-2', premise: '', match: '' }
-      ]);
+      setQOptions(defaultOpts);
+      setQTFStatements(createDefaultTFStatements());
+      setQMatchingPairs(defaultMatching);
       setQShortAnswers('');
       setQRubrikEssay('');
     }
@@ -273,7 +301,22 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
         return;
       }
     } else if (qTipe === 'benar_salah') {
-      finalTF = qTFStatements.filter(s => s.statement.trim().length > 0);
+      const seenIds = new Set<string>();
+      finalTF = qTFStatements
+        .filter(s => s.statement.trim().length > 0)
+        .map(s => {
+          const cleanId = s.id && !seenIds.has(s.id) ? s.id : createStatementId();
+          seenIds.add(cleanId);
+          return {
+            id: cleanId,
+            statement: s.statement.trim(),
+            correctValue: Boolean(s.correctValue)
+          };
+        });
+      if (finalTF.length < 1) {
+        showToast('Minimal masukkan 1 pernyataan untuk soal Benar / Salah!', 'error');
+        return;
+      }
     } else if (qTipe === 'menjodohkan') {
       finalMatching = qMatchingPairs.filter(p => p.premise.trim().length > 0 && p.match.trim().length > 0);
     } else if (qTipe === 'isian_singkat') {
@@ -317,30 +360,87 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
     if (!file || !activeBank) return;
     try {
       const rows = await parseExcelFile(file);
+      const batchTs = Date.now();
       const imported: Question[] = rows.map((r: any, idx: number) => {
-        const rawTipe = (r['Tipe Soal'] || 'pilihan_ganda').toLowerCase();
+        const rawTipe = String(r['Tipe Soal'] || 'pilihan_ganda').toLowerCase();
         let tipe: QuestionType = 'pilihan_ganda';
         if (rawTipe.includes('kompleks')) tipe = 'pilihan_ganda_kompleks';
-        else if (rawTipe.includes('benar')) tipe = 'benar_salah';
+        else if (rawTipe.includes('benar') || rawTipe.includes('salah') || rawTipe.includes('true')) tipe = 'benar_salah';
         else if (rawTipe.includes('jodoh')) tipe = 'menjodohkan';
         else if (rawTipe.includes('singkat') || rawTipe.includes('isian')) tipe = 'isian_singkat';
         else if (rawTipe.includes('essay') || rawTipe.includes('uraian')) tipe = 'essay';
 
-        const options: QuestionOption[] = [];
-        const rawKunci = String(r['Kunci Jawaban'] || 'A').toUpperCase().split(',');
-        ['A', 'B', 'C', 'D', 'E'].forEach(letter => {
-          const optText = r[`Opsi ${letter}`];
-          if (optText) {
-            options.push({
-              id: letter,
-              text: String(optText),
-              isCorrect: rawKunci.includes(letter)
-            });
-          }
-        });
+        const letters = ['A', 'B', 'C', 'D', 'E'];
+        let options: QuestionOption[] | undefined = undefined;
+        let trueFalseStatements: TrueFalseStatement[] | undefined = undefined;
+        let kunciJawabanSingkat: string[] | undefined = undefined;
+
+        if (tipe === 'benar_salah') {
+          const stmtTexts = letters
+            .map((letter, sIdx) => ({
+              letter,
+              text: String(
+                r[`Opsi ${letter}`] ?? r[`Pernyataan ${sIdx + 1}`] ?? r[`Pernyataan ${letter}`] ?? ''
+              ).trim()
+            }))
+            .filter(item => item.text.length > 0);
+
+          const rawKunciTokens = String(r['Kunci Jawaban'] || '')
+            .split(/[,;|]/)
+            .map(t => t.trim().toUpperCase())
+            .filter(Boolean);
+
+          const usesLetterKeys =
+            rawKunciTokens.length > 0 &&
+            rawKunciTokens.every(tok => letters.includes(tok));
+
+          trueFalseStatements = stmtTexts.map((item, sIdx) => {
+            let correctValue = false;
+            if (usesLetterKeys) {
+              correctValue = rawKunciTokens.includes(item.letter);
+            } else {
+              const tok = rawKunciTokens[sIdx] || '';
+              correctValue =
+                tok === 'B' ||
+                tok === 'BENAR' ||
+                tok === 'TRUE' ||
+                tok === 'T' ||
+                tok === 'YA' ||
+                tok === '1';
+            }
+            return {
+              id: `stmt-${batchTs}-${idx}-${sIdx + 1}`,
+              statement: item.text,
+              correctValue
+            };
+          });
+        } else if (tipe === 'isian_singkat') {
+          const rawShort = String(r['Kunci Jawaban'] || '')
+            .split(/[|,]/)
+            .map(s => s.trim())
+            .filter(Boolean);
+          if (rawShort.length > 0) kunciJawabanSingkat = rawShort;
+        } else if (tipe !== 'essay' && tipe !== 'menjodohkan') {
+          const parsedOpts: QuestionOption[] = [];
+          const rawKunci = String(r['Kunci Jawaban'] || 'A')
+            .toUpperCase()
+            .split(',')
+            .map(s => s.trim());
+          letters.forEach(letter => {
+            const optText = r[`Opsi ${letter}`];
+            if (optText !== undefined && optText !== null && String(optText).trim() !== '') {
+              parsedOpts.push({
+                id: letter,
+                text: String(optText),
+                isCorrect: rawKunci.includes(letter)
+              });
+            }
+          });
+          if (parsedOpts.length > 0) options = parsedOpts;
+        }
 
         return {
-          id: 'q-imp-' + Date.now() + '-' + idx,
+          id: 'q-imp-' + batchTs + '-' + idx,
           bankId: activeBank.id,
           nomorUrut: bankQuestions.length + idx + 1,
           tipe,
@@ -350,13 +450,17 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
           tingkatKesulitan: r['Tingkat Kesulitan'] || 'Sedang',
           materi: r['Materi'] || activeBank.materi,
           kompetensi: r['Kompetensi'] || '',
-          options: options.length > 0 ? options : undefined
+          options,
+          trueFalseStatements,
+          kunciJawabanSingkat
         };
       });
 
       importQuestionsList(imported);
     } catch (err) {
       showToast('Gagal mengurai file Excel soal. Periksa format kolom!', 'error');
+    } finally {
+      e.target.value = '';
     }
   };
 
@@ -701,6 +805,44 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
                           ))}
                         </div>
                       )}
+
+                      {/* Statements Summary for Benar / Salah */}
+                      {q.tipe === 'benar_salah' && (
+                        q.trueFalseStatements && q.trueFalseStatements.length > 0 ? (
+                          <div className="border border-[var(--cbt-border)] rounded-xl overflow-hidden text-xs">
+                            <div className="divide-y divide-[var(--cbt-border)]">
+                              {q.trueFalseStatements.map((stmt, sIdx) => (
+                                <div
+                                  key={`${q.id}-${stmt.id}-${sIdx}`}
+                                  className="px-3 py-2 bg-[var(--cbt-bg-subtle)] flex items-center justify-between gap-3"
+                                >
+                                  <div className="flex items-start gap-2 min-w-0">
+                                    <span className="font-mono font-bold text-[var(--cbt-text-muted)] shrink-0">
+                                      {sIdx + 1}.
+                                    </span>
+                                    <span className="text-[var(--cbt-text-body)] break-words">
+                                      {stmt.statement}
+                                    </span>
+                                  </div>
+                                  <span
+                                    className={`px-2 py-0.5 rounded-md font-bold text-[10px] shrink-0 border ${
+                                      stmt.correctValue
+                                        ? 'bg-[var(--cbt-accent-soft)] text-[var(--cbt-accent-text)] border-[var(--cbt-accent-border)]'
+                                        : 'bg-[var(--cbt-rose-bg)] text-[var(--cbt-rose-text)] border-[var(--cbt-rose-border)]'
+                                    }`}
+                                  >
+                                    Kunci: {stmt.correctValue ? 'BENAR' : 'SALAH'}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="p-2.5 rounded-xl bg-[var(--cbt-amber-bg)] border border-[var(--cbt-amber-border)] text-[11px] font-semibold text-[var(--cbt-amber-text)]">
+                            Belum ada daftar pernyataan. Klik Edit untuk menambahkan pernyataan Benar/Salah.
+                          </div>
+                        )
+                      )}
                     </div>
                   ))
                 ) : (
@@ -850,7 +992,13 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
                   <label className="block text-xs font-semibold text-[var(--cbt-text-secondary)] mb-1">Tipe Soal</label>
                   <select
                     value={qTipe}
-                    onChange={e => setQTipe(e.target.value as QuestionType)}
+                    onChange={e => {
+                      const nextTipe = e.target.value as QuestionType;
+                      setQTipe(nextTipe);
+                      if (nextTipe === 'benar_salah' && qTFStatements.length === 0) {
+                        setQTFStatements(createDefaultTFStatements());
+                      }
+                    }}
                     className="w-full px-3 py-2 text-xs bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] text-[var(--cbt-text-primary)] rounded-xl focus:border-[var(--cbt-accent)] focus:outline-none"
                   >
                     <option value="pilihan_ganda">1. Pilihan Ganda (Tunggal)</option>
@@ -1001,9 +1149,19 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
               {/* 3: Benar / Salah */}
               {qTipe === 'benar_salah' && (
                 <div className="p-4 bg-[var(--cbt-bg-subtle)] rounded-2xl border border-[var(--cbt-border)] space-y-3">
-                  <div className="text-xs font-bold text-[var(--cbt-text-primary)]">Daftar Pernyataan (Benar / Salah)</div>
+                  <div className="flex items-center justify-between">
+                    <div className="text-xs font-bold text-[var(--cbt-text-primary)]">
+                      Daftar Pernyataan (Benar / Salah)
+                    </div>
+                    <span className="text-[11px] text-[var(--cbt-text-muted)]">
+                      Tentukan kunci Benar/Salah pada setiap pernyataan
+                    </span>
+                  </div>
                   {qTFStatements.map((stmt, idx) => (
                     <div key={stmt.id} className="flex items-center space-x-2">
+                      <span className="w-6 text-center text-xs font-mono font-bold text-[var(--cbt-text-muted)] shrink-0">
+                        {idx + 1}.
+                      </span>
                       <input
                         type="text"
                         value={stmt.statement}
@@ -1020,17 +1178,34 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
                           const val = e.target.value === 'true';
                           setQTFStatements(prev => prev.map(s => (s.id === stmt.id ? { ...s, correctValue: val } : s)));
                         }}
-                        className="px-3 py-2 text-xs bg-[var(--cbt-bg-card)] border border-[var(--cbt-border-strong)] rounded-xl font-bold text-[var(--cbt-accent-text)]"
+                        className={`px-3 py-2 text-xs bg-[var(--cbt-bg-card)] border border-[var(--cbt-border-strong)] rounded-xl font-bold ${
+                          stmt.correctValue ? 'text-[var(--cbt-accent-text)]' : 'text-[var(--cbt-rose-text)]'
+                        }`}
                       >
                         <option value="true">Kunci: BENAR</option>
                         <option value="false">Kunci: SALAH</option>
                       </select>
+                      {qTFStatements.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setQTFStatements(prev => prev.filter(s => s.id !== stmt.id))
+                          }
+                          className="p-2 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-rose-text)] hover:bg-[var(--cbt-rose-bg)] rounded-lg transition-colors shrink-0"
+                          title="Hapus pernyataan ini"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                   ))}
                   <button
                     type="button"
                     onClick={() =>
-                      setQTFStatements(prev => [...prev, { id: 'stmt-' + Date.now(), statement: '', correctValue: true }])
+                      setQTFStatements(prev => [
+                        ...prev,
+                        { id: createStatementId(), statement: '', correctValue: true }
+                      ])
                     }
                     className="text-xs text-[var(--cbt-accent-text)] font-semibold hover:underline"
                   >
@@ -1182,6 +1357,61 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
                       {opt.isCorrect && <span className="ml-auto text-[10px] text-[var(--cbt-accent-text)] font-bold">KUNCI</span>}
                     </div>
                   ))}
+                </div>
+              )}
+
+              {previewQuestion.tipe === 'benar_salah' && (
+                <div className="pt-2">
+                  {previewQuestion.trueFalseStatements && previewQuestion.trueFalseStatements.length > 0 ? (
+                    <div className="border border-[var(--cbt-border)] rounded-xl overflow-hidden">
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-[var(--cbt-bg-shell)] text-[var(--cbt-text-secondary)] font-semibold border-b border-[var(--cbt-border)]">
+                          <tr>
+                            <th className="p-2.5 w-8 text-center">No</th>
+                            <th className="p-2.5">Pernyataan</th>
+                            <th className="p-2.5 w-20 text-center text-[var(--cbt-accent-text)]">BENAR</th>
+                            <th className="p-2.5 w-20 text-center text-[var(--cbt-rose-text)]">SALAH</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[var(--cbt-border)]">
+                          {previewQuestion.trueFalseStatements.map((stmt, idx) => (
+                            <tr key={`${previewQuestion.id}-${stmt.id}-${idx}`}>
+                              <td className="p-2.5 text-center font-bold text-[var(--cbt-text-muted)]">
+                                {idx + 1}
+                              </td>
+                              <td className="p-2.5 text-[var(--cbt-text-primary)]">{stmt.statement}</td>
+                              <td className="p-2.5 text-center">
+                                <span
+                                  className={`inline-flex items-center justify-center w-5 h-5 rounded-full border text-[10px] font-bold ${
+                                    stmt.correctValue
+                                      ? 'bg-[var(--cbt-accent)] text-white border-[var(--cbt-accent)]'
+                                      : 'border-[var(--cbt-border-strong)] text-transparent'
+                                  }`}
+                                >
+                                  ✓
+                                </span>
+                              </td>
+                              <td className="p-2.5 text-center">
+                                <span
+                                  className={`inline-flex items-center justify-center w-5 h-5 rounded-full border text-[10px] font-bold ${
+                                    !stmt.correctValue
+                                      ? 'bg-rose-600 text-white border-rose-600'
+                                      : 'border-[var(--cbt-border-strong)] text-transparent'
+                                  }`}
+                                >
+                                  ✓
+                                </span>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <div className="p-3 rounded-xl bg-[var(--cbt-amber-bg)] border border-[var(--cbt-amber-border)] text-xs text-[var(--cbt-amber-text)]">
+                      Soal ini belum memiliki pernyataan Benar/Salah.
+                    </div>
+                  )}
                 </div>
               )}
             </div>

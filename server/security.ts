@@ -275,7 +275,30 @@ export function gradeSessionOnServer(
       return;
     }
 
-    if (!ans || !ans.isAnswered) {
+    const normalizeTFBool = (val: unknown): boolean | undefined => {
+      if (typeof val === 'boolean') return val;
+      if (typeof val === 'number') {
+        if (val === 1) return true;
+        if (val === 0) return false;
+      }
+      if (typeof val === 'string') {
+        const clean = val.trim().toLowerCase();
+        if (['true', 'benar', 'b', '1', 'ya'].includes(clean)) return true;
+        if (['false', 'salah', 's', '0', 'tidak'].includes(clean)) return false;
+      }
+      return undefined;
+    };
+
+    const hasAnyTFResponse =
+      q.tipe === 'benar_salah' &&
+      Boolean(ans?.jawaban) &&
+      typeof ans?.jawaban === 'object' &&
+      !Array.isArray(ans?.jawaban) &&
+      Object.values(ans!.jawaban as Record<string, unknown>).some(
+        (v) => normalizeTFBool(v) !== undefined
+      );
+
+    if (!ans || (!ans.isAnswered && !hasAnyTFResponse)) {
       kosongCount++;
       return;
     }
@@ -305,13 +328,20 @@ export function gradeSessionOnServer(
         ans.scoreEarned = 0;
       }
     } else if (q.tipe === 'benar_salah') {
-      let allCorrect = true;
-      q.trueFalseStatements?.forEach((stmt) => {
-        if (ans.jawaban?.[stmt.id] !== stmt.correctValue) {
+      const stmts = q.trueFalseStatements || [];
+      const ansObj =
+        ans.jawaban && typeof ans.jawaban === 'object' && !Array.isArray(ans.jawaban)
+          ? (ans.jawaban as Record<string, unknown>)
+          : {};
+      let allCorrect = stmts.length > 0;
+      stmts.forEach((stmt) => {
+        const expected = normalizeTFBool(stmt.correctValue);
+        const given = normalizeTFBool(ansObj[stmt.id]);
+        if (expected === undefined || given === undefined || given !== expected) {
           allCorrect = false;
         }
       });
-      if (allCorrect && q.trueFalseStatements && q.trueFalseStatements.length > 0) {
+      if (allCorrect) {
         benarCount++;
         scoreObjektif += q.bobot;
         ans.scoreEarned = q.bobot;

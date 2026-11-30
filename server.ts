@@ -741,24 +741,38 @@ async function startServer(): Promise<void> {
 
     const nowMs = Date.now();
     const remaining = computeAuthoritativeRemainingSeconds(session, nowMs);
+    const targetQ = getQuestions().find((q) => q.id === questionId);
     const currentAns: StudentAnswer = session.answers[questionId] || {
       questionId,
-      tipe: 'pilihan_ganda',
+      tipe: targetQ?.tipe || 'pilihan_ganda',
       jawaban: value,
       isFlagged: false,
       isAnswered: false,
       savedAt: ''
     };
 
-    const hasAnswer =
+    let hasAnswer =
       value !== null &&
       value !== undefined &&
       value !== '' &&
       !(Array.isArray(value) && value.length === 0) &&
       !(typeof value === 'object' && Object.keys(value).length === 0);
 
+    if (
+      targetQ?.tipe === 'benar_salah' &&
+      targetQ.trueFalseStatements &&
+      targetQ.trueFalseStatements.length > 0
+    ) {
+      hasAnswer =
+        Boolean(value) &&
+        typeof value === 'object' &&
+        !Array.isArray(value) &&
+        targetQ.trueFalseStatements.every((stmt) => typeof (value as Record<string, unknown>)[stmt.id] === 'boolean');
+    }
+
     const updatedAnswer: StudentAnswer = {
       ...currentAns,
+      tipe: targetQ?.tipe || currentAns.tipe,
       jawaban: value,
       isAnswered: hasAnswer,
       isFlagged: isFlagged !== undefined ? Boolean(isFlagged) : currentAns.isFlagged,
