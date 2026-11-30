@@ -28,6 +28,7 @@ interface DashboardProps {
 export const Dashboard: React.FC<DashboardProps> = ({ onNavigate, onStartExamAsStudent }) => {
   const {
     madrasah,
+    serverInfo,
     students,
     teachers,
     questionBanks,
@@ -40,6 +41,8 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate, onStartExamAsS
   const activeSessions = (Object.values(examSessions) as ExamSession[]).filter(s => s.status === 'sedang_mengerjakan');
   const activeExams = exams.filter(e => e.status === 'aktif');
   const totalSubmissions = examResults.length;
+  const activePort = serverInfo?.port || 3000;
+  const activeIp = serverInfo?.lanUrls?.[0]?.replace(/^https?:\/\//, '').split(':')[0] || madrasah.serverIp;
 
   return (
     <div className="space-y-6">
@@ -48,7 +51,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate, onStartExamAsS
         <div className="relative z-10 flex flex-col md:flex-row md:items-center md:justify-between gap-6">
           <div className="space-y-2.5">
             <div className="inline-flex items-center space-x-2 px-3 py-1 bg-[var(--cbt-bg-card)] rounded-full text-xs font-mono text-[var(--cbt-accent-text)] border border-[var(--cbt-accent-border)]">
-              <span>SERVER CBT MADRASAH · LAN {madrasah.serverIp}:8393</span>
+              <span>SERVER CBT MADRASAH · LAN {activeIp}:{activePort} (SQLite Server)</span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--cbt-text-primary)]">
               {madrasah.namaMadrasah}
@@ -280,7 +283,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate, onStartExamAsS
             <div className="space-y-2 text-[var(--cbt-text-secondary)]">
               <div className="flex justify-between">
                 <span className="text-[var(--cbt-text-muted)]">IP Host CBT:</span>
-                <span className="font-mono font-bold text-[var(--cbt-text-primary)] tabular-nums">{madrasah.serverIp}:8393</span>
+                <span className="font-mono font-bold text-[var(--cbt-text-primary)] tabular-nums">{activeIp}:{activePort}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-[var(--cbt-text-muted)]">Jenjang:</span>

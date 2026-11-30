@@ -15,7 +15,10 @@ import {
   exportTeachersToExcel,
   downloadStudentTemplate,
   downloadTeacherTemplate,
-  parseExcelFile
+  parseExcelFile,
+  formatExcelDateValue,
+  parseAndValidateTeacherFile,
+  TeacherImportValidationError
 } from '../utils/excelHelper';
 import {
   Database,
@@ -42,10 +45,12 @@ import {
   AlertCircle,
   X,
   Eye,
-  EyeOff
+  EyeOff,
+  LayoutGrid
 } from 'lucide-react';
+import { ExamSeatingPlanManager } from './ExamSeatingPlanManager';
 
-type MasterTab = 'madrasah' | 'siswa' | 'guru' | 'kelas' | 'mapel' | 'ruang' | 'sesi' | 'periode';
+type MasterTab = 'madrasah' | 'siswa' | 'guru' | 'kelas' | 'mapel' | 'ruang' | 'denah' | 'sesi' | 'periode';
 
 export const MasterDataManager: React.FC = () => {
   const {
@@ -55,7 +60,9 @@ export const MasterDataManager: React.FC = () => {
     addStudent,
     updateStudent,
     deleteStudent,
+    deleteStudentsBulk,
     importStudentsList,
+    users,
     teachers,
     addTeacher,
     updateTeacher,
@@ -90,7 +97,7 @@ export const MasterDataManager: React.FC = () => {
 
   const [activeTab, setActiveTab] = useState<MasterTab>(() => {
     const saved = localStorage.getItem('CBT_MADRASAH_MASTER_TAB');
-    const valid: MasterTab[] = ['madrasah', 'siswa', 'guru', 'kelas', 'mapel', 'ruang', 'sesi', 'periode'];
+    const valid: MasterTab[] = ['madrasah', 'siswa', 'guru', 'kelas', 'mapel', 'ruang', 'denah', 'sesi', 'periode'];
     return (valid.includes(saved as MasterTab) ? (saved as MasterTab) : 'siswa');
   });
 
@@ -104,6 +111,18 @@ export const MasterDataManager: React.FC = () => {
   const [filterSesi, setFilterSesi] = useState<string>('all');
   const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>([]);
   const [massSessionTarget, setMassSessionTarget] = useState<number>(1);
+  const [pendingDeleteConfirm, setPendingDeleteConfirm] = useState<{
+    type: 'student' | 'students_bulk' | 'teacher' | 'class' | 'subject' | 'room' | 'session';
+    id?: string;
+    ids?: string[];
+    title: string;
+    description: string;
+  } | null>(null);
+  const [teacherImportReport, setTeacherImportReport] = useState<{
+    fileName: string;
+    detectedColumns: string[];
+    errors: TeacherImportValidationError[];
+  } | null>(null);
 
   // Madrasah Profile Form State
   const [madrasahForm, setMadrasahForm] = useState(madrasah);
@@ -179,6 +198,10 @@ export const MasterDataManager: React.FC = () => {
 
   // Handlers for Student
   const openStudentModal = (st?: Student) => {
+    const defaultSesi =
+      sessionConfigs.find(c => c.statusAktif)?.nomorSesi ||
+      sessionConfigs[0]?.nomorSesi ||
+      1;
     if (st) {
       setEditingStudent(st);
       setStdNIS(st.nis);
@@ -192,7 +215,7 @@ export const MasterDataManager: React.FC = () => {
       setStdUsername(st.username);
       setStdPassword(st.password || '123456');
       setStdRuangId(st.ruangId || 'LAB-01');
-      setStdSesi(st.sesi || 1);
+      setStdSesi(st.sesi || defaultSesi);
     } else {
       setEditingStudent(null);
       setStdNIS(`232407${(students.length + 1).toString().padStart(3, '0')}`);
@@ -206,7 +229,7 @@ export const MasterDataManager: React.FC = () => {
       setStdUsername(`siswa${students.length + 1}`);
       setStdPassword('123456');
       setStdRuangId(rooms[0]?.nomorRuang || 'LAB-01');
-      setStdSesi(1);
+      setStdSesi(defaultSesi);
     }
     setShowStudentModal(true);
   };
@@ -249,35 +272,193 @@ export const MasterDataManager: React.FC = () => {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      const data = await parseExcelFile<any>(file);
-      if (data.length > 0) {
-        const imported: Student[] = data.map((row, idx) => {
-          const matchedClass = classes.find(c => c.namaKelas.toLowerCase() === (row.namaKelas || '').toLowerCase()) || classes[0];
-          return {
-            id: 'std-imp-' + Date.now() + '-' + idx,
-            userId: 'usr-std-imp-' + idx,
-            nis: String(row.nis || `2324${idx}`),
-            nisn: String(row.nisn || `009${idx}`),
-            nama: String(row.nama || 'Siswa Baru ' + (idx + 1)),
-            jenisKelamin: row.jenisKelamin === 'P' ? 'P' : 'L',
-            tempatLahir: String(row.tempatLahir || 'Bandung'),
-            tanggalLahir: String(row.tanggalLahir || '2011-01-01'),
-            classId: matchedClass?.id || 'cls-9a',
-            namaKelas: matchedClass?.namaKelas || 'IX-A',
-            nomorPeserta: String(row.nomorPeserta || `U-02-04-00${idx}`),
-            ruangId: String(row.ruangId || 'LAB-01'),
-            sesi: Number(row.sesi) || ((idx % 4) + 1),
-            username: String(row.username || row.Username || `siswa${Date.now().toString().slice(-4)}${idx}`),
-            password: String(row.password || row.Password || '123456'),
-            status: 'aktif'
-          };
+      const data = await parseExcelFile<Record<string, unknown>>(file);
+      if (!data || data.length === 0) {
+        showToast('File Excel kosong atau tidak memiliki data siswa.', 'warning');
+        return;
+      }
+
+      const normalizeKey = (key: string) => key.toLowerCase().replace(/[^a-z0-9]/g, '');
+      const getField = (row: Record<string, unknown>, candidates: string[]): unknown => {
+        const normalizedEntries = Object.entries(row).map(([k, v]) => [normalizeKey(k), v] as const);
+        for (const candidate of candidates) {
+          const targetKey = normalizeKey(candidate);
+          const found = normalizedEntries.find(([k]) => k === targetKey);
+          if (found && found[1] !== undefined && found[1] !== null && String(found[1]).trim() !== '') {
+            return found[1];
+          }
+        }
+        return '';
+      };
+
+      const nonEmptyRows = data.filter((row) =>
+        Object.values(row).some((v) => v !== undefined && v !== null && String(v).trim() !== '')
+      );
+
+      if (nonEmptyRows.length === 0) {
+        showToast('Tidak ada baris data siswa yang valid pada file Excel.', 'warning');
+        return;
+      }
+
+      const batchTs = Date.now();
+      const usedUsernames = new Set<string>([
+        ...users.map((u) => (u.username || '').trim().toLowerCase()),
+        ...students.map((s) => (s.username || '').trim().toLowerCase())
+      ]);
+      const validSessionNumbers = new Set(sessionConfigs.map((sc) => sc.sesi));
+      const imported: Student[] = [];
+      let renamedCount = 0;
+
+      nonEmptyRows.forEach((row, idx) => {
+        const rawNama = String(
+          getField(row, ['Nama Lengkap', 'Nama Siswa', 'Nama Peserta', 'Nama', 'nama']) || ''
+        ).trim();
+        const rawNis = String(getField(row, ['NIS', 'No Induk', 'nis']) || '').trim();
+        const rawNisn = String(getField(row, ['NISN', 'nisn']) || '').trim();
+        const rawUsername = String(
+          getField(row, ['Username', 'User Name', 'Akun', 'Login', 'username']) || ''
+        ).trim();
+
+        // Skip rows that have no identifying data at all (e.g. footer/note rows)
+        if (!rawNama && !rawNis && !rawNisn && !rawUsername) {
+          return;
+        }
+
+        const rawJk = String(
+          getField(row, ['Jenis Kelamin', 'JK', 'Gender', 'Kelamin', 'jenisKelamin']) || 'L'
+        )
+          .trim()
+          .toUpperCase();
+        const jenisKelamin: 'L' | 'P' =
+          rawJk === 'P' || rawJk.startsWith('PEREMPUAN') || rawJk.startsWith('WANITA') ? 'P' : 'L';
+
+        const rawKelas = String(
+          getField(row, ['Kelas', 'Nama Kelas', 'Rombel', 'namaKelas', 'kelas']) || ''
+        ).trim();
+        const normalizedKelas = rawKelas.toLowerCase();
+        const compactKelas = normalizedKelas.replace(/[^a-z0-9]/g, '');
+
+        const matchedClass =
+          (normalizedKelas
+            ? classes.find((c) => {
+                const full = c.namaKelas.toLowerCase();
+                const shortName = full.split('(')[0].trim();
+                const compactFull = full.replace(/[^a-z0-9]/g, '');
+                const compactShort = shortName.replace(/[^a-z0-9]/g, '');
+                return (
+                  full === normalizedKelas ||
+                  shortName === normalizedKelas ||
+                  compactShort === compactKelas ||
+                  compactFull === compactKelas ||
+                  full.startsWith(normalizedKelas)
+                );
+              })
+            : undefined) || classes[0];
+
+        const rawRuang = String(
+          getField(row, ['Ruang', 'Ruang Ujian', 'Kode Ruang', 'ruangId', 'ruang']) || ''
+        ).trim();
+        const matchedRoom = rawRuang
+          ? rooms.find(
+              (r) =>
+                r.nomorRuang.toLowerCase() === rawRuang.toLowerCase() ||
+                r.namaRuang.toLowerCase() === rawRuang.toLowerCase() ||
+                r.id.toLowerCase() === rawRuang.toLowerCase()
+            )
+          : undefined;
+        const resolvedRuang = matchedRoom?.nomorRuang || rawRuang || rooms[0]?.nomorRuang || 'LAB-01';
+
+        const rawSesiVal = String(
+          getField(row, ['Sesi', 'Sesi Ujian', 'sesi']) || ''
+        ).trim();
+        const parsedSesiDigits = rawSesiVal.match(/\d+/);
+        let sesiNum = parsedSesiDigits ? Number(parsedSesiDigits[0]) : ((imported.length % 4) + 1);
+        if (!Number.isFinite(sesiNum) || sesiNum < 1) sesiNum = 1;
+        if (validSessionNumbers.size > 0 && !validSessionNumbers.has(sesiNum)) {
+          sesiNum = sessionConfigs[0]?.sesi || 1;
+        }
+
+        const rawTempatLahir = String(
+          getField(row, ['Tempat Lahir', 'Kota Lahir', 'tempatLahir']) || 'Bandung'
+        ).trim();
+        const rawTanggalLahir = getField(row, ['Tanggal Lahir', 'Tgl Lahir', 'tanggalLahir']);
+        const tanggalLahir = formatExcelDateValue(rawTanggalLahir, '2011-01-01');
+
+        const rawNomorPeserta = String(
+          getField(row, ['Nomor Peserta', 'No Peserta', 'No. Peserta', 'nomorPeserta']) || ''
+        ).trim();
+
+        const rawPassword = String(
+          getField(row, ['Password', 'Kata Sandi', 'Pass', 'password']) || '123456'
+        ).trim();
+
+        const rawStatus = String(getField(row, ['Status', 'status']) || 'aktif')
+          .trim()
+          .toLowerCase();
+        const status: 'aktif' | 'nonaktif' =
+          rawStatus === 'nonaktif' || rawStatus === 'tidak aktif' || rawStatus === 'inactive'
+            ? 'nonaktif'
+            : 'aktif';
+
+        const cleanBaseUsername = (
+          rawUsername ||
+          rawNisn ||
+          rawNis ||
+          `siswa${String(batchTs).slice(-4)}${idx + 1}`
+        ).replace(/\s+/g, '');
+
+        let finalUsername = cleanBaseUsername;
+        if (usedUsernames.has(finalUsername.toLowerCase())) {
+          let suffix = 1;
+          while (usedUsernames.has(`${cleanBaseUsername}_${suffix}`.toLowerCase())) {
+            suffix += 1;
+          }
+          finalUsername = `${cleanBaseUsername}_${suffix}`;
+          renamedCount += 1;
+        }
+        usedUsernames.add(finalUsername.toLowerCase());
+
+        const studentId = `std-imp-${batchTs}-${idx}`;
+        const userId = `usr-${studentId}`;
+
+        imported.push({
+          id: studentId,
+          userId,
+          nis: rawNis || `${String(batchTs).slice(-4)}${String(idx + 1).padStart(3, '0')}`,
+          nisn: rawNisn || `009${String(batchTs).slice(-4)}${String(idx + 1).padStart(3, '0')}`,
+          nama: rawNama || `Siswa Baru ${idx + 1}`,
+          jenisKelamin,
+          tempatLahir: rawTempatLahir,
+          tanggalLahir,
+          classId: matchedClass?.id || 'cls-9a',
+          namaKelas: matchedClass?.namaKelas || rawKelas || 'IX-A',
+          nomorPeserta: rawNomorPeserta || `U-${String(batchTs).slice(-2)}-${String(idx + 1).padStart(3, '0')}`,
+          ruangId: resolvedRuang,
+          sesi: sesiNum,
+          username: finalUsername,
+          password: rawPassword || '123456',
+          status
         });
-        importStudentsList(imported);
+      });
+
+      if (imported.length === 0) {
+        showToast('Tidak ada data siswa valid yang dapat diimpor dari file tersebut.', 'warning');
+        return;
+      }
+
+      importStudentsList(imported);
+      if (renamedCount > 0) {
+        showToast(
+          `${renamedCount} username yang sudah terdaftar disesuaikan otomatis (ditambah akhiran _1/_2) agar tidak bentrok.`,
+          'info'
+        );
       }
     } catch (err) {
-      showToast('Gagal memproses file Excel siswa.', 'error');
+      console.error('Import students failed:', err);
+      showToast('Gagal memproses file Excel siswa. Pastikan format file (.xlsx/.xls/.csv) valid.', 'error');
+    } finally {
+      e.target.value = '';
     }
-    e.target.value = '';
   };
 
   // Handlers for Teacher
@@ -337,6 +518,42 @@ export const MasterDataManager: React.FC = () => {
       addTeacher(newTeacher);
     }
     setShowTeacherModal(false);
+  };
+
+  const handleImportTeachers = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const result = await parseAndValidateTeacherFile(file, {
+        existingTeachers: teachers,
+        existingUsers: users,
+        existingStudents: students,
+        subjects
+      });
+
+      if (!result.valid) {
+        setTeacherImportReport({
+          fileName: file.name,
+          detectedColumns: result.detectedColumns,
+          errors: result.errors
+        });
+        showToast(
+          `Validasi gagal (${result.errors.length} kesalahan ditemukan). Periksa detail laporan validasi.`,
+          'error'
+        );
+        return;
+      }
+
+      importTeachersList(result.teachers);
+      if (result.warnings.length > 0) {
+        showToast(result.warnings[0], 'info');
+      }
+    } catch (err) {
+      console.error('Import teachers failed:', err);
+      showToast('Gagal memproses file template guru. Pastikan format file (.xlsx/.xls/.csv) valid.', 'error');
+    } finally {
+      e.target.value = '';
+    }
   };
 
   // Handlers for Class
@@ -643,6 +860,17 @@ export const MasterDataManager: React.FC = () => {
             Ruang ({rooms.length})
           </button>
           <button
+            onClick={() => setActiveTab('denah')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 ${
+              activeTab === 'denah'
+                ? 'bg-[var(--cbt-bg-card)] text-[var(--cbt-accent-text)] border border-[var(--cbt-accent-border)] shadow-xs'
+                : 'text-[var(--cbt-text-muted)] hover:text-[var(--cbt-text-primary)]'
+            }`}
+          >
+            <LayoutGrid className="w-3.5 h-3.5 text-[var(--cbt-accent-text)]" />
+            <span>Denah Ujian</span>
+          </button>
+          <button
             onClick={() => setActiveTab('sesi')}
             className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 ${
               activeTab === 'sesi'
@@ -921,8 +1149,24 @@ export const MasterDataManager: React.FC = () => {
                   ))}
                 </div>
                 <button
+                  type="button"
+                  onClick={() =>
+                    setPendingDeleteConfirm({
+                      type: 'students_bulk',
+                      ids: [...selectedStudentIds],
+                      title: `Hapus ${selectedStudentIds.length} Siswa Terpilih?`,
+                      description: `Sebanyak ${selectedStudentIds.length} peserta CBT terpilih akan dihapus permanen dari daftar siswa dan akun loginnya.`
+                    })
+                  }
+                  className="px-2.5 py-1 bg-rose-600 hover:bg-rose-500 text-white rounded-lg text-xs font-bold flex items-center gap-1 transition-colors ml-2 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Hapus Terpilih</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => setSelectedStudentIds([])}
-                  className="px-2.5 py-1 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-text-primary)] text-xs ml-2"
+                  className="px-2.5 py-1 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-text-primary)] text-xs ml-1"
                 >
                   Batal
                 </button>
@@ -1021,10 +1265,16 @@ export const MasterDataManager: React.FC = () => {
                               <Edit className="w-3.5 h-3.5" />
                             </button>
                             <button
-                              onClick={() => {
-                                if (confirm(`Hapus data siswa ${st.nama}?`)) deleteStudent(st.id);
-                              }}
-                              className="p-1 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-rose-text)]"
+                              type="button"
+                              onClick={() =>
+                                setPendingDeleteConfirm({
+                                  type: 'student',
+                                  id: st.id,
+                                  title: 'Hapus Data Siswa Peserta CBT',
+                                  description: `Apakah Anda yakin ingin menghapus data peserta "${st.nama}" (NISN: ${st.nisn}) beserta akun login siswanya?`
+                                })
+                              }
+                              className="p-1 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-rose-text)] cursor-pointer"
                               title="Hapus Siswa"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
@@ -1057,7 +1307,7 @@ export const MasterDataManager: React.FC = () => {
               <p className="text-xs text-[var(--cbt-text-muted)]">Kelola akun guru untuk membuat bank soal dan mengoreksi essay.</p>
             </div>
 
-            <div className="flex items-center space-x-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 onClick={() => exportTeachersToExcel(teachers)}
                 className="flex items-center space-x-1 px-3 py-1.5 bg-[var(--cbt-bg-subtle)] hover:bg-[var(--cbt-bg-elevated)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] text-xs font-semibold rounded-xl transition-colors"
@@ -1065,10 +1315,20 @@ export const MasterDataManager: React.FC = () => {
                 <Download className="w-3.5 h-3.5" />
                 <span>Export</span>
               </button>
+              <label className="flex items-center space-x-1 px-3 py-1.5 bg-[var(--cbt-accent-soft)] hover:opacity-90 text-[var(--cbt-accent-text)] text-xs font-semibold rounded-xl cursor-pointer border border-[var(--cbt-accent-border)]">
+                <Upload className="w-3.5 h-3.5" />
+                <span>Import</span>
+                <input
+                  type="file"
+                  accept=".xlsx,.xls,.csv"
+                  className="hidden"
+                  onChange={handleImportTeachers}
+                />
+              </label>
               <button
                 onClick={downloadTeacherTemplate}
                 className="p-2 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-accent-text)]"
-                title="Download Template Guru"
+                title="Download Template Format Excel Guru"
               >
                 <FileSpreadsheet className="w-4 h-4 text-[var(--cbt-accent-text)]" />
               </button>
@@ -1083,70 +1343,88 @@ export const MasterDataManager: React.FC = () => {
           </div>
 
           <div className="border border-[var(--cbt-border)] rounded-2xl overflow-hidden">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-[var(--cbt-bg-shell)] text-[var(--cbt-text-muted)] font-bold border-b border-[var(--cbt-border)]">
-                <tr>
-                  <th className="p-3">No</th>
-                  <th className="p-3">NIP / NUPTK</th>
-                  <th className="p-3">Nama Guru</th>
-                  <th className="p-3">Mata Pelajaran Diampu</th>
-                  <th className="p-3">Kontak / Email</th>
-                  <th className="p-3">Username</th>
-                  <th className="p-3">Password</th>
-                  <th className="p-3 text-center">Aksi</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--cbt-border)]">
-                {teachers.map((tc, idx) => (
-                  <tr key={tc.id} className="hover:bg-[var(--cbt-bg-elevated)] transition-colors">
-                    <td className="p-3 font-bold text-[var(--cbt-text-muted)]">{idx + 1}</td>
-                    <td className="p-3 font-mono font-semibold text-[var(--cbt-text-primary)]">
-                      {tc.nip} <span className="text-[10px] text-[var(--cbt-text-muted)] block">NUPTK: {tc.nuptk}</span>
-                    </td>
-                    <td className="p-3 font-bold text-[var(--cbt-text-primary)]">{tc.nama}</td>
-                    <td className="p-3 font-semibold text-[var(--cbt-accent-text)]">{tc.mapelUtama}</td>
-                    <td className="p-3 text-[var(--cbt-text-secondary)]">
-                      <div>{tc.email}</div>
-                      <div className="text-[10px] text-[var(--cbt-text-muted)]">{tc.nomorHp}</div>
-                    </td>
-                    <td className="p-3 font-mono text-[var(--cbt-text-muted)]">@{tc.username}</td>
-                    <td className="p-3 font-mono text-[var(--cbt-text-secondary)]">
-                      <div className="inline-flex items-center space-x-1.5">
-                        <span>{visiblePasswords[tc.id] ? (tc.password || '123456') : '••••••'}</span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setVisiblePasswords(prev => ({ ...prev, [tc.id]: !prev[tc.id] }))
-                          }
-                          className="p-1 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-accent-text)] rounded"
-                          title={visiblePasswords[tc.id] ? 'Sembunyikan Password' : 'Lihat Password'}
-                        >
-                          {visiblePasswords[tc.id] ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                        </button>
-                      </div>
-                    </td>
-                    <td className="p-3 text-center">
-                      <div className="flex items-center justify-center space-x-1">
-                        <button
-                          onClick={() => openTeacherModal(tc)}
-                          className="p-1 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-text-primary)]"
-                        >
-                          <Edit className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          onClick={() => {
-                            if (confirm(`Hapus guru ${tc.nama}?`)) deleteTeacher(tc.id);
-                          }}
-                          className="p-1 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-rose-text)]"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </td>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-[var(--cbt-bg-shell)] text-[var(--cbt-text-muted)] font-bold border-b border-[var(--cbt-border)]">
+                  <tr>
+                    <th className="p-3 whitespace-nowrap">No</th>
+                    <th className="p-3 whitespace-nowrap">NIP / NUPTK</th>
+                    <th className="p-3 whitespace-nowrap">Nama Guru</th>
+                    <th className="p-3 whitespace-nowrap">Mata Pelajaran Diampu</th>
+                    <th className="p-3 whitespace-nowrap">Kontak / Email</th>
+                    <th className="p-3 whitespace-nowrap">Username</th>
+                    <th className="p-3 whitespace-nowrap">Password</th>
+                    <th className="p-3 text-center whitespace-nowrap">Aksi</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-[var(--cbt-border)]">
+                  {teachers.map((tc, idx) => (
+                    <tr key={tc.id} className="hover:bg-[var(--cbt-bg-elevated)] transition-colors">
+                      <td className="p-3 font-bold text-[var(--cbt-text-muted)] whitespace-nowrap">{idx + 1}</td>
+                      <td className="p-3 font-mono font-semibold text-[var(--cbt-text-primary)] whitespace-nowrap">
+                        {tc.nip} <span className="text-[10px] text-[var(--cbt-text-muted)] block">NUPTK: {tc.nuptk}</span>
+                      </td>
+                      <td className="p-3 font-bold text-[var(--cbt-text-primary)]">{tc.nama}</td>
+                      <td className="p-3 font-semibold text-[var(--cbt-accent-text)]">{tc.mapelUtama}</td>
+                      <td className="p-3 text-[var(--cbt-text-secondary)] max-w-[200px] break-words">
+                        <div>{tc.email}</div>
+                        <div className="text-[10px] text-[var(--cbt-text-muted)]">{tc.nomorHp}</div>
+                      </td>
+                      <td className="p-3 font-mono text-[var(--cbt-text-muted)] whitespace-nowrap">@{tc.username}</td>
+                      <td className="p-3 font-mono text-[var(--cbt-text-secondary)] whitespace-nowrap">
+                        <div className="inline-flex items-center space-x-1.5">
+                          <span>{visiblePasswords[tc.id] ? (tc.password || '123456') : '••••••'}</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setVisiblePasswords(prev => ({ ...prev, [tc.id]: !prev[tc.id] }))
+                            }
+                            className="p-1 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-accent-text)] rounded"
+                            title={visiblePasswords[tc.id] ? 'Sembunyikan Password' : 'Lihat Password'}
+                          >
+                            {visiblePasswords[tc.id] ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                          </button>
+                        </div>
+                      </td>
+                      <td className="p-3 text-center whitespace-nowrap">
+                        <div className="flex items-center justify-center space-x-1">
+                          <button
+                            type="button"
+                            onClick={() => openTeacherModal(tc)}
+                            className="p-1 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-text-primary)]"
+                            title="Edit Guru"
+                          >
+                            <Edit className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPendingDeleteConfirm({
+                                type: 'teacher',
+                                id: tc.id,
+                                title: 'Hapus Data Guru',
+                                description: `Apakah Anda yakin ingin menghapus data guru "${tc.nama}"?`
+                              })
+                            }
+                            className="p-1 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-rose-text)] cursor-pointer"
+                            title="Hapus Guru"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                  {teachers.length === 0 && (
+                    <tr>
+                      <td colSpan={8} className="p-8 text-center text-[var(--cbt-text-muted)]">
+                        Belum ada data guru pengampu mata pelajaran.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}
@@ -1185,10 +1463,17 @@ export const MasterDataManager: React.FC = () => {
                         <Edit className="w-3.5 h-3.5" />
                       </button>
                       <button
-                        onClick={() => {
-                          if (confirm(`Hapus kelas ${cls.namaKelas}?`)) deleteClass(cls.id);
-                        }}
-                        className="p-1 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-rose-text)]"
+                        type="button"
+                        onClick={() =>
+                          setPendingDeleteConfirm({
+                            type: 'class',
+                            id: cls.id,
+                            title: 'Hapus Rombel Kelas',
+                            description: `Apakah Anda yakin ingin menghapus kelas "${cls.namaKelas}"?`
+                          })
+                        }
+                        className="p-1 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-rose-text)] cursor-pointer"
+                        title="Hapus Kelas"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -1256,10 +1541,17 @@ export const MasterDataManager: React.FC = () => {
                           <Edit className="w-3.5 h-3.5" />
                         </button>
                         <button
-                          onClick={() => {
-                            if (confirm(`Hapus mata pelajaran ${sub.namaMataPelajaran}?`)) deleteSubject(sub.id);
-                          }}
-                          className="p-1 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-rose-text)]"
+                          type="button"
+                          onClick={() =>
+                            setPendingDeleteConfirm({
+                              type: 'subject',
+                              id: sub.id,
+                              title: 'Hapus Mata Pelajaran',
+                              description: `Apakah Anda yakin ingin menghapus mata pelajaran "${sub.namaMataPelajaran}"?`
+                            })
+                          }
+                          className="p-1 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-rose-text)] cursor-pointer"
+                          title="Hapus Mapel"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -1305,10 +1597,17 @@ export const MasterDataManager: React.FC = () => {
                       <Edit className="w-3.5 h-3.5" />
                     </button>
                     <button
-                      onClick={() => {
-                        if (confirm(`Hapus ruang ${r.namaRuang}?`)) deleteRoom(r.id);
-                      }}
-                      className="p-1 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-rose-text)]"
+                      type="button"
+                      onClick={() =>
+                        setPendingDeleteConfirm({
+                          type: 'room',
+                          id: r.id,
+                          title: 'Hapus Ruang Ujian',
+                          description: `Apakah Anda yakin ingin menghapus ruang ujian "${r.namaRuang}"?`
+                        })
+                      }
+                      className="p-1 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-rose-text)] cursor-pointer"
+                      title="Hapus Ruang"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -1324,6 +1623,9 @@ export const MasterDataManager: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* TAB: Pengaturan Denah Ujian */}
+      {activeTab === 'denah' && <ExamSeatingPlanManager />}
 
       {/* TAB 6: Pengaturan Sesi Ujian (Maksimal 4 Sesi) */}
       {activeTab === 'sesi' && (
@@ -1476,12 +1778,16 @@ export const MasterDataManager: React.FC = () => {
                         <Edit className="w-3.5 h-3.5" />
                       </button>
                       <button
-                        onClick={() => {
-                          if (confirm(`Hapus konfigurasi ${cfg.namaSesi}?`)) {
-                            deleteSessionConfig(cfg.id);
-                          }
-                        }}
-                        className="p-1.5 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-rose-text)] hover:bg-[var(--cbt-bg-elevated)] rounded-lg transition-colors"
+                        type="button"
+                        onClick={() =>
+                          setPendingDeleteConfirm({
+                            type: 'session',
+                            id: cfg.id,
+                            title: 'Hapus Konfigurasi Sesi',
+                            description: `Apakah Anda yakin ingin menghapus konfigurasi "${cfg.namaSesi}"?`
+                          })
+                        }
+                        className="p-1.5 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-rose-text)] hover:bg-[var(--cbt-bg-elevated)] rounded-lg transition-colors cursor-pointer"
                         title="Hapus Sesi"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -1657,10 +1963,17 @@ export const MasterDataManager: React.FC = () => {
                   onChange={e => setStdSesi(Number(e.target.value))}
                   className="w-full px-3 py-2 bg-[var(--cbt-bg-subtle)] text-[var(--cbt-amber-text)] border border-[var(--cbt-amber-border)] rounded-xl font-bold focus:outline-none focus:border-amber-500"
                 >
-                  <option value={1}>Sesi 1 (Pagi 07:30 - 09:30)</option>
-                  <option value={2}>Sesi 2 (Siang 10:00 - 12:00)</option>
-                  <option value={3}>Sesi 3 (Sore 13:00 - 15:00)</option>
-                  <option value={4}>Sesi 4 (Petang 15:30 - 17:30)</option>
+                  {sessionConfigs
+                    .slice()
+                    .sort((a, b) => a.nomorSesi - b.nomorSesi)
+                    .map(cfg => (
+                      <option key={cfg.id} value={cfg.nomorSesi}>
+                        {cfg.namaSesi} ({cfg.jamMulai} - {cfg.jamSelesai}){!cfg.statusAktif ? ' [Nonaktif]' : ''}
+                      </option>
+                    ))}
+                  {!sessionConfigs.some(cfg => cfg.nomorSesi === stdSesi) && (
+                    <option value={stdSesi}>Sesi {stdSesi}</option>
+                  )}
                 </select>
               </div>
 
@@ -2312,6 +2625,134 @@ export const MasterDataManager: React.FC = () => {
               >
                 <Shuffle className="w-3.5 h-3.5" />
                 <span>Jalankan Distribusi</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Konfirmasi Hapus Data Master (Pengganti confirm() bawaan browser yang diblokir iframe) */}
+      {pendingDeleteConfirm && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center z-50 p-4">
+          <div className="bg-[var(--cbt-bg-card)] rounded-2xl shadow-2xl max-w-md w-full p-6 border border-[var(--cbt-border-strong)] space-y-4 text-[var(--cbt-text-body)] animate-in fade-in zoom-in-95 duration-150">
+            <div className="flex items-start gap-3">
+              <div className="p-2.5 rounded-xl bg-[var(--cbt-rose-bg)] text-[var(--cbt-rose-text)] border border-[var(--cbt-rose-border)] shrink-0">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="font-bold text-base text-[var(--cbt-text-primary)]">{pendingDeleteConfirm.title}</h3>
+                <p className="text-xs text-[var(--cbt-text-secondary)] mt-1 leading-relaxed">
+                  {pendingDeleteConfirm.description}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-3 border-t border-[var(--cbt-border)]">
+              <button
+                type="button"
+                onClick={() => setPendingDeleteConfirm(null)}
+                className="px-4 py-2 text-xs font-semibold text-[var(--cbt-text-secondary)] hover:bg-[var(--cbt-bg-elevated)] rounded-xl border border-[var(--cbt-border)] transition-colors"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = pendingDeleteConfirm;
+                  setPendingDeleteConfirm(null);
+                  if (target.type === 'student' && target.id) {
+                    deleteStudent(target.id);
+                    setSelectedStudentIds(prev => prev.filter(sid => sid !== target.id));
+                  } else if (target.type === 'students_bulk' && target.ids) {
+                    deleteStudentsBulk(target.ids);
+                    setSelectedStudentIds([]);
+                  } else if (target.type === 'teacher' && target.id) {
+                    deleteTeacher(target.id);
+                  } else if (target.type === 'class' && target.id) {
+                    deleteClass(target.id);
+                  } else if (target.type === 'subject' && target.id) {
+                    deleteSubject(target.id);
+                  } else if (target.type === 'room' && target.id) {
+                    deleteRoom(target.id);
+                  } else if (target.type === 'session' && target.id) {
+                    deleteSessionConfig(target.id);
+                  }
+                }}
+                className="px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold rounded-xl shadow-xs transition-all cursor-pointer"
+              >
+                Ya, Hapus Data
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Modal Laporan Validasi Import Data Guru */}
+      {teacherImportReport && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center z-50 p-4">
+          <div className="bg-[var(--cbt-bg-card)] rounded-2xl shadow-2xl max-w-xl w-full p-6 border border-[var(--cbt-border-strong)] space-y-4 text-[var(--cbt-text-body)]">
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-[var(--cbt-border)]">
+              <div className="flex items-start gap-3">
+                <div className="p-2.5 rounded-xl bg-[var(--cbt-rose-bg)] text-[var(--cbt-rose-text)] border border-[var(--cbt-rose-border)] shrink-0">
+                  <AlertCircle className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-base text-[var(--cbt-text-primary)]">
+                    Validasi Template Data Guru Gagal
+                  </h3>
+                  <p className="text-xs text-[var(--cbt-text-muted)] mt-0.5">
+                    File: <span className="font-mono font-semibold text-[var(--cbt-text-secondary)]">{teacherImportReport.fileName}</span> • {teacherImportReport.errors.length} kesalahan ditemukan
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTeacherImportReport(null)}
+                className="p-1 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-text-primary)]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {teacherImportReport.detectedColumns.length > 0 && (
+              <div className="text-[11px] bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)] rounded-xl p-3">
+                <span className="font-semibold text-[var(--cbt-text-secondary)] block mb-1">
+                  Kolom terdeteksi di file:
+                </span>
+                <span className="font-mono text-[var(--cbt-text-muted)]">
+                  {teacherImportReport.detectedColumns.join(', ')}
+                </span>
+              </div>
+            )}
+
+            <div className="max-h-64 overflow-y-auto border border-[var(--cbt-border)] rounded-xl divide-y divide-[var(--cbt-border)] text-xs">
+              {teacherImportReport.errors.map((err, i) => (
+                <div key={i} className="p-3 flex items-start gap-2.5 bg-[var(--cbt-bg-card)]">
+                  <span className="px-2 py-0.5 rounded-md bg-[var(--cbt-rose-bg)] text-[var(--cbt-rose-text)] border border-[var(--cbt-rose-border)] font-mono font-bold text-[10px] shrink-0">
+                    {err.rowNumber === 0 ? 'Header' : `Baris ${err.rowNumber}`}
+                  </span>
+                  <div className="min-w-0">
+                    <span className="font-bold text-[var(--cbt-text-primary)]">{err.field}: </span>
+                    <span className="text-[var(--cbt-text-secondary)]">{err.message}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[var(--cbt-border)]">
+              <button
+                type="button"
+                onClick={downloadTeacherTemplate}
+                className="flex items-center space-x-1.5 px-3.5 py-2 bg-[var(--cbt-accent-soft)] text-[var(--cbt-accent-text)] border border-[var(--cbt-accent-border)] text-xs font-bold rounded-xl hover:opacity-90 transition-opacity"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+                <span>Download Template Guru</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setTeacherImportReport(null)}
+                className="px-4 py-2 bg-[var(--cbt-bg-subtle)] hover:bg-[var(--cbt-bg-elevated)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] text-xs font-bold rounded-xl"
+              >
+                Tutup & Perbaiki File
               </button>
             </div>
           </div>

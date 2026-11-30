@@ -116,6 +116,26 @@ export interface ExamSessionConfig {
   statusAktif: boolean;
 }
 
+export interface RoomSeatAssignment {
+  seatNumber: number;
+  row: number;
+  col: number;
+  studentId?: string;
+  blocked?: boolean;
+  label?: string;
+}
+
+export interface ExamRoomLayout {
+  rows: number;
+  cols: number;
+  proctorPosition: 'front_center' | 'front_left' | 'front_right' | 'back_center';
+  aisleAfterCols?: number[];
+  seatPrefix?: string;
+  assignmentsBySession?: {
+    [sesi: number]: RoomSeatAssignment[];
+  };
+}
+
 export interface ExamRoom {
   id: string;
   namaRuang: string; // e.g. "Ruang Laboratorium Komputer 1"
@@ -123,6 +143,7 @@ export interface ExamRoom {
   kapasitas: number;
   serverIp: string;
   pengawasUtama: string;
+  layout?: ExamRoomLayout;
 }
 
 export type QuestionType =
@@ -170,6 +191,7 @@ export interface Question {
   tingkatKesulitan: 'Mudah' | 'Sedang' | 'Sukar';
   kompetensi?: string;
   materi?: string;
+  shuffledMatches?: string[]; // Sanitized shuffled target options for students
 }
 
 export interface QuestionBank {
@@ -292,6 +314,35 @@ export type SessionStatus =
   | 'waktu_habis'
   | 'terputus';
 
+export type ExamViolationType =
+  | 'tab_switch'
+  | 'window_blur'
+  | 'fullscreen_exit'
+  | 'split_screen'
+  | 'copy_paste'
+  | 'devtools_shortcut';
+
+export interface ExamViolation {
+  id: string;
+  type: ExamViolationType;
+  message: string;
+  timestamp: string;
+}
+
+export interface LiveViolationAlert {
+  id: string;
+  sessionId: string;
+  studentName: string;
+  nisn: string;
+  namaKelas: string;
+  violationCount: number;
+  type: ExamViolationType;
+  message: string;
+  timestamp: string;
+  autoFinished: boolean;
+  read: boolean;
+}
+
 export interface ExamSession {
   id: string;
   examId: string;
@@ -307,12 +358,20 @@ export interface ExamSession {
   lastHeartbeat: string;
   ipAddress: string;
   deviceInfo: string;
+  deviceLockId?: string;
+  deviceLocked?: boolean;
+  serverLastTickAt?: number;
   remainingSeconds: number;
   answers: { [questionId: string]: StudentAnswer };
   questionOrder: string[]; // Array of question IDs in randomized sequence
   optionsOrder?: { [questionId: string]: string[] }; // Randomized option keys
+  matchingOptionsOrder?: { [questionId: string]: string[] }; // Randomized matching dropdown options
   totalAnswered: number;
   totalQuestions: number;
+  violationCount?: number;
+  violations?: ExamViolation[];
+  terminatedByViolation?: boolean;
+  terminationReason?: string;
   scoreTotal?: number;
   isPassed?: boolean;
   essayGraded?: boolean;
@@ -366,7 +425,7 @@ export interface BackupItem {
 export interface SystemHealthStatus {
   applicationStatus: 'ONLINE' | 'DEGRADED' | 'OFFLINE';
   databaseStatus: 'ONLINE' | 'ERROR';
-  dbEngine: 'PostgreSQL 16.3 (Local LAN)';
+  dbEngine: string;
   storageStatus: 'OK';
   diskFreeGb: number;
   lanNetworkStatus: 'OK' | 'DISCONNECTED';
@@ -377,4 +436,17 @@ export interface SystemHealthStatus {
   activeExamCount: number;
   activeParticipantCount: number;
   lastBackupDate: string;
+}
+
+export interface ServerRuntimeInfo {
+  port: number;
+  lanIps: string[];
+  lanUrls: string[];
+  dbPath: string;
+  dbSizeBytes: number;
+  dbEngine: string;
+  wsClients: number;
+  uptimeSeconds: number;
+  nodeVersion: string;
+  platform: string;
 }

@@ -36,6 +36,7 @@ export const PrintCenter: React.FC = () => {
 
   // Filters for Berita Acara & Daftar Hadir
   const [selectedExamId, setSelectedExamId] = useState<string>(exams[0]?.id || '');
+  const [rekapClassFilter, setRekapClassFilter] = useState<string>('all');
   const [selectedRoomName, setSelectedRoomName] = useState<string>(rooms[0]?.nomorRuang || 'LAB-01');
   const [sesiUjian, setSesiUjian] = useState<number>(1);
   const [namaPengawas, setNamaPengawas] = useState<string>(rooms[0]?.pengawasUtama || 'Drs. H. Ahmad Fauzi, M.Pd');
@@ -45,6 +46,36 @@ export const PrintCenter: React.FC = () => {
   const activeExam = exams.find(e => e.id === selectedExamId) || exams[0];
   const targetStudentsForRoom = students.filter(s => s.ruangId === selectedRoomName || !s.ruangId);
   const activeExamResults = examResults.filter(r => r.examId === activeExam?.id);
+
+  const rekapClassOptions = React.useMemo(() => {
+    const map = new Map<string, string>();
+    const add = (name?: string) => {
+      const clean = (name || '').trim();
+      if (!clean) return;
+      const key = clean.toLowerCase();
+      if (!map.has(key)) map.set(key, clean);
+    };
+    if (Array.isArray(activeExam?.targetClassNames) && activeExam.targetClassNames.length > 0) {
+      activeExam.targetClassNames.forEach(add);
+    } else {
+      classes.forEach(c => add(c.namaKelas));
+    }
+    activeExamResults.forEach(r => add(r.namaKelas));
+    return Array.from(map.values()).sort((a, b) => a.localeCompare(b, 'id'));
+  }, [classes, activeExam, activeExamResults]);
+
+  const effectiveRekapClass =
+    rekapClassFilter === 'all' ||
+    rekapClassOptions.some(c => c.toLowerCase() === rekapClassFilter.trim().toLowerCase())
+      ? rekapClassFilter
+      : 'all';
+
+  const filteredRekapResults =
+    effectiveRekapClass === 'all'
+      ? activeExamResults
+      : activeExamResults.filter(
+          r => (r.namaKelas || '').trim().toLowerCase() === effectiveRekapClass.trim().toLowerCase()
+        );
 
   const handlePrintKartu = () => {
     if (targetStudentsForCards.length === 0) {
@@ -88,8 +119,13 @@ export const PrintCenter: React.FC = () => {
 
   const handlePrintRekapNilai = () => {
     if (!activeExam) return;
-    generateRekapNilaiPDF(activeExam, activeExamResults, madrasah);
-    showToast('PDF Rekapitulasi Nilai Ujian berhasil digenerate!', 'success');
+    const classLabel = effectiveRekapClass === 'all' ? 'Seluruh Kelas' : effectiveRekapClass;
+    if (filteredRekapResults.length === 0) {
+      showToast(`Belum ada hasil nilai siswa untuk ${classLabel}.`, 'warning');
+      return;
+    }
+    generateRekapNilaiPDF(activeExam, filteredRekapResults, madrasah, classLabel);
+    showToast(`PDF Rekapitulasi Nilai (${classLabel}) berhasil digenerate!`, 'success');
   };
 
   return (
@@ -319,19 +355,45 @@ export const PrintCenter: React.FC = () => {
               Laporan daftar nilai lengkap seluruh rombel peserta ujian, status KKM, dan tanda tangan Kepala Madrasah & Guru Pengampu.
             </p>
 
-            <div className="pt-1 text-xs">
-              <label className="block font-semibold text-[var(--cbt-text-secondary)] mb-1">Pilih Ujian</label>
-              <select
-                value={selectedExamId}
-                onChange={e => setSelectedExamId(e.target.value)}
-                className="w-full px-3 py-2 bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] rounded-xl"
-              >
-                {exams.map(e => (
-                  <option key={e.id} value={e.id}>
-                    {e.namaUjian} ({e.subjectName})
-                  </option>
-                ))}
-              </select>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 text-xs">
+              <div>
+                <label className="block font-semibold text-[var(--cbt-text-secondary)] mb-1">Pilih Ujian</label>
+                <select
+                  value={selectedExamId}
+                  onChange={e => {
+                    setSelectedExamId(e.target.value);
+                    setRekapClassFilter('all');
+                  }}
+                  className="w-full px-3 py-2 bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] rounded-xl"
+                >
+                  {exams.map(e => (
+                    <option key={e.id} value={e.id}>
+                      {e.namaUjian} ({e.subjectName})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-[var(--cbt-text-secondary)] mb-1">Cakupan Kelas</label>
+                <select
+                  value={effectiveRekapClass}
+                  onChange={e => setRekapClassFilter(e.target.value)}
+                  className="w-full px-3 py-2 bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] rounded-xl"
+                >
+                  <option value="all">Seluruh Kelas ({activeExamResults.length} Siswa)</option>
+                  {rekapClassOptions.map(className => {
+                    const count = activeExamResults.filter(
+                      r => (r.namaKelas || '').trim().toLowerCase() === className.trim().toLowerCase()
+                    ).length;
+                    return (
+                      <option key={className} value={className}>
+                        Kelas {className} ({count} Siswa)
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
             </div>
           </div>
 
@@ -340,7 +402,10 @@ export const PrintCenter: React.FC = () => {
             className="w-full py-2.5 bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold rounded-xl shadow-xs transition-all flex items-center justify-center space-x-2"
           >
             <Download className="w-4 h-4" />
-            <span>Generate PDF Rekap Nilai</span>
+            <span>
+              Generate PDF Rekap Nilai ({filteredRekapResults.length} Siswa •{' '}
+              {effectiveRekapClass === 'all' ? 'Seluruh Kelas' : effectiveRekapClass})
+            </span>
           </button>
         </div>
       </div>

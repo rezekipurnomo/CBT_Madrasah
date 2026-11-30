@@ -1,7 +1,7 @@
-import { Exam, Question, StudentAnswer, ExamSession } from '../types';
+import { Exam, Question, StudentAnswer, ExamSession, ExamResult } from '../types';
 
 const DB_NAME = 'CBT_MADRASAH_OFFLINE_DB';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 export interface OfflineAnswerRecord {
   id: string; // `${sessionId}_${questionId}`
@@ -22,6 +22,14 @@ export interface OfflineSessionSnapshot {
   studentName: string;
   nisn: string;
   namaKelas: string;
+  roomName?: string;
+  tokenUsed?: string;
+  startedAt?: string;
+  finishedAt?: string;
+  questionOrder?: string[];
+  optionsOrder?: { [questionId: string]: string[] };
+  matchingOptionsOrder?: { [questionId: string]: string[] };
+  totalQuestions?: number;
   answers: { [questionId: string]: StudentAnswer };
   currentIndex: number;
   remainingSeconds: number;
@@ -38,24 +46,45 @@ export interface SyncQueueItem {
   retryCount: number;
 }
 
+export interface OfflineSubmissionRecord {
+  sessionId: string;
+  examId: string;
+  studentId: string;
+  session: ExamSession;
+  result: ExamResult;
+  submittedAt: string;
+  synced: boolean;
+  syncedAt?: string;
+}
+
+export interface OfflineDiagnostics {
+  indexedDBReady: boolean;
+  cachedExamsCount: number;
+  pendingAnswersCount: number;
+  pendingSubmissionsCount: number;
+}
+
 class OfflineSyncService {
   private db: IDBDatabase | null = null;
   private isIndexedDBAvailable: boolean = false;
   private isInitialized: boolean = false;
+  private initPromise: Promise<boolean> | null = null;
 
   constructor() {
     this.isIndexedDBAvailable = typeof window !== 'undefined' && 'indexedDB' in window;
   }
 
-  // Initialize IndexedDB with schema
+  // Initialize IndexedDB with schema (v2 adds offline_submissions store)
   public async init(): Promise<boolean> {
-    if (this.isInitialized) return true;
+    if (this.isInitialized) return Boolean(this.db);
+    if (this.initPromise) return this.initPromise;
+
     if (!this.isIndexedDBAvailable) {
       this.isInitialized = true;
       return false;
     }
 
-    return new Promise((resolve) => {
+    this.initPromise = new Promise((resolve) => {
       try {
         const request = window.indexedDB.open(DB_NAME, DB_VERSION);
 
@@ -85,6 +114,12 @@ class OfflineSyncService {
           if (!db.objectStoreNames.contains('cached_exams')) {
             db.createObjectStore('cached_exams', { keyPath: 'examId' });
           }
+
+          // Store for exam submissions queued while offline
+          if (!db.objectStoreNames.contains('offline_submissions')) {
+            const submissionStore = db.createObjectStore('offline_submissions', { keyPath: 'sessionId' });
+            submissionStore.createIndex('synced', 'synced', { unique: false });
+          }
         };
 
         request.onsuccess = (event: Event) => {
@@ -94,7 +129,6 @@ class OfflineSyncService {
         };
 
         request.onerror = () => {
-          // Fallback to localStorage gracefully
           this.isInitialized = true;
           resolve(false);
         };
@@ -103,6 +137,8 @@ class OfflineSyncService {
         resolve(false);
       }
     });
+
+    return this.initPromise;
   }
 
   // Save an answer locally with dual-layer (IndexedDB + localStorage) persistence
@@ -141,10 +177,9 @@ class OfflineSyncService {
       existing[questionId] = answer;
       localStorage.setItem(lsAnswersKey, JSON.stringify(existing));
 
-      // Local storage queue
+      // Local storage queue (deduplicate by questionId)
       const lsQueueKey = `CBT_SYNC_QUEUE_${sessionId}`;
       const queueList: SyncQueueItem[] = JSON.parse(localStorage.getItem(lsQueueKey) || '[]');
-      // Deduplicate queue for same questionId: replace older pending update
       const filtered = queueList.filter(q => q.questionId !== questionId);
       filtered.push(queueItem);
       localStorage.setItem(lsQueueKey, JSON.stringify(filtered));
@@ -160,11 +195,65 @@ class OfflineSyncService {
         const queueStore = tx.objectStore('sync_queue');
 
         answersStore.put(record);
-        queueStore.put(queueItem);
+
+        // Deduplicate existing queued items for same session+questionId in IndexedDB
+        const sessionIdx = queueStore.index('sessionId');
+        const req = sessionIdx.getAll(sessionId);
+        req.onsuccess = () => {
+          const existingItems: SyncQueueItem[] = req.result || [];
+          existingItems.forEach(item => {
+            if (item.questionId === questionId) {
+              queueStore.delete(item.id);
+            }
+          });
+          queueStore.put(queueItem);
+        };
       } catch (err) {
         console.warn('IndexedDB write warning:', err);
       }
     }
+  }
+
+  // Hydrate all saved answers for a session (merges IndexedDB + localStorage)
+  public async getAnswersBySession(sessionId: string): Promise<{ [questionId: string]: StudentAnswer }> {
+    await this.init();
+    const merged: { [questionId: string]: StudentAnswer } = {};
+
+    try {
+      const lsRaw = localStorage.getItem(`CBT_OFFLINE_ANSWERS_${sessionId}`);
+      if (lsRaw) {
+        Object.assign(merged, JSON.parse(lsRaw));
+      }
+    } catch {
+      // Ignored
+    }
+
+    if (this.db) {
+      try {
+        const records = await new Promise<OfflineAnswerRecord[]>((resolve) => {
+          const tx = this.db!.transaction('answers', 'readonly');
+          const index = tx.objectStore('answers').index('sessionId');
+          const req = index.getAll(sessionId);
+          req.onsuccess = () => resolve(req.result || []);
+          req.onerror = () => resolve([]);
+        });
+
+        records.forEach(rec => {
+          merged[rec.questionId] = {
+            questionId: rec.questionId,
+            tipe: merged[rec.questionId]?.tipe || 'pilihan_ganda',
+            jawaban: rec.jawaban,
+            isFlagged: rec.isFlagged,
+            isAnswered: rec.isAnswered,
+            savedAt: rec.savedAt
+          };
+        });
+      } catch {
+        // Ignored
+      }
+    }
+
+    return merged;
   }
 
   // Pre-cache exam questions for offline continuity
@@ -185,8 +274,12 @@ class OfflineSyncService {
 
     if (this.db) {
       try {
-        const tx = this.db.transaction('cached_exams', 'readwrite');
-        tx.objectStore('cached_exams').put(payload);
+        await new Promise<void>((resolve) => {
+          const tx = this.db!.transaction('cached_exams', 'readwrite');
+          tx.objectStore('cached_exams').put(payload);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => resolve();
+        });
       } catch {
         // Ignored
       }
@@ -196,7 +289,7 @@ class OfflineSyncService {
   // Get cached exam and questions if student loses network on refresh
   public async getCachedExamAndQuestions(
     examId: string
-  ): Promise<{ exam: Exam; questions: Question[] } | null> {
+  ): Promise<{ exam: Exam; questions: Question[]; cachedAt?: string } | null> {
     await this.init();
 
     // Try IndexedDB first
@@ -209,7 +302,7 @@ class OfflineSyncService {
           request.onerror = () => resolve(null);
         });
         if (result && result.exam && result.questions) {
-          return { exam: result.exam, questions: result.questions };
+          return { exam: result.exam, questions: result.questions, cachedAt: result.cachedAt };
         }
       } catch {
         // Fallback
@@ -222,7 +315,7 @@ class OfflineSyncService {
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed.exam && parsed.questions) {
-          return { exam: parsed.exam, questions: parsed.questions };
+          return { exam: parsed.exam, questions: parsed.questions, cachedAt: parsed.cachedAt };
         }
       }
     } catch {
@@ -230,6 +323,24 @@ class OfflineSyncService {
     }
 
     return null;
+  }
+
+  // List all exams pre-cached in IndexedDB
+  public async getAllCachedExams(): Promise<Array<{ examId: string; exam: Exam; questions: Question[]; cachedAt: string }>> {
+    await this.init();
+    if (this.db) {
+      try {
+        return await new Promise((resolve) => {
+          const tx = this.db!.transaction('cached_exams', 'readonly');
+          const req = tx.objectStore('cached_exams').getAll();
+          req.onsuccess = () => resolve(req.result || []);
+          req.onerror = () => resolve([]);
+        });
+      } catch {
+        return [];
+      }
+    }
+    return [];
   }
 
   // Save session snapshot locally
@@ -245,6 +356,132 @@ class OfflineSyncService {
       try {
         const tx = this.db.transaction('sessions', 'readwrite');
         tx.objectStore('sessions').put(snapshot);
+      } catch {
+        // Ignored
+      }
+    }
+  }
+
+  // Retrieve full session snapshot from IndexedDB (with localStorage fallback)
+  public async getSessionSnapshot(sessionId: string): Promise<OfflineSessionSnapshot | null> {
+    await this.init();
+
+    if (this.db) {
+      try {
+        const snap = await new Promise<OfflineSessionSnapshot | null>((resolve) => {
+          const tx = this.db!.transaction('sessions', 'readonly');
+          const req = tx.objectStore('sessions').get(sessionId);
+          req.onsuccess = () => resolve(req.result || null);
+          req.onerror = () => resolve(null);
+        });
+        if (snap) return snap;
+      } catch {
+        // Fallback
+      }
+    }
+
+    try {
+      const raw = localStorage.getItem(`CBT_SNAPSHOT_${sessionId}`);
+      if (raw) return JSON.parse(raw);
+    } catch {
+      // Ignored
+    }
+
+    return null;
+  }
+
+  // Queue finished exam submission when completed offline
+  public async queueOfflineSubmission(record: OfflineSubmissionRecord): Promise<void> {
+    await this.init();
+
+    try {
+      const lsKey = 'CBT_OFFLINE_SUBMISSIONS';
+      const existing: OfflineSubmissionRecord[] = JSON.parse(localStorage.getItem(lsKey) || '[]');
+      const filtered = existing.filter(item => item.sessionId !== record.sessionId);
+      filtered.push(record);
+      localStorage.setItem(lsKey, JSON.stringify(filtered));
+    } catch {
+      // Ignored
+    }
+
+    if (this.db) {
+      try {
+        await new Promise<void>((resolve) => {
+          const tx = this.db!.transaction('offline_submissions', 'readwrite');
+          tx.objectStore('offline_submissions').put(record);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => resolve();
+        });
+      } catch {
+        // Ignored
+      }
+    }
+  }
+
+  // Retrieve all unsynced offline exam submissions
+  public async getPendingSubmissions(): Promise<OfflineSubmissionRecord[]> {
+    await this.init();
+    const map = new Map<string, OfflineSubmissionRecord>();
+
+    if (this.db) {
+      try {
+        const all = await new Promise<OfflineSubmissionRecord[]>((resolve) => {
+          const tx = this.db!.transaction('offline_submissions', 'readonly');
+          const req = tx.objectStore('offline_submissions').getAll();
+          req.onsuccess = () => resolve(req.result || []);
+          req.onerror = () => resolve([]);
+        });
+        all.filter(item => !item.synced).forEach(item => map.set(item.sessionId, item));
+      } catch {
+        // Ignored
+      }
+    }
+
+    try {
+      const lsRaw = localStorage.getItem('CBT_OFFLINE_SUBMISSIONS');
+      if (lsRaw) {
+        const parsed: OfflineSubmissionRecord[] = JSON.parse(lsRaw);
+        parsed.filter(item => !item.synced).forEach(item => {
+          if (!map.has(item.sessionId)) map.set(item.sessionId, item);
+        });
+      }
+    } catch {
+      // Ignored
+    }
+
+    return Array.from(map.values());
+  }
+
+  // Mark offline exam submission as synced
+  public async markSubmissionSynced(sessionId: string): Promise<void> {
+    await this.init();
+    const syncedAt = new Date().toISOString();
+
+    try {
+      const lsKey = 'CBT_OFFLINE_SUBMISSIONS';
+      const existing: OfflineSubmissionRecord[] = JSON.parse(localStorage.getItem(lsKey) || '[]');
+      const updated = existing.map(item =>
+        item.sessionId === sessionId ? { ...item, synced: true, syncedAt } : item
+      );
+      localStorage.setItem(lsKey, JSON.stringify(updated));
+    } catch {
+      // Ignored
+    }
+
+    if (this.db) {
+      try {
+        await new Promise<void>((resolve) => {
+          const tx = this.db!.transaction('offline_submissions', 'readwrite');
+          const store = tx.objectStore('offline_submissions');
+          const req = store.get(sessionId);
+          req.onsuccess = () => {
+            if (req.result) {
+              store.put({ ...req.result, synced: true, syncedAt });
+            }
+          };
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => resolve();
+        });
       } catch {
         // Ignored
       }
@@ -316,7 +553,6 @@ class OfflineSyncService {
             if (!result[sessionId]) {
               result[sessionId] = items;
             } else {
-              // Merge deduplicated
               const existingIds = new Set(result[sessionId].map(it => it.questionId));
               items.forEach(it => {
                 if (!existingIds.has(it.questionId)) {
@@ -367,7 +603,6 @@ class OfflineSyncService {
           });
         };
 
-        // Mark answer records as synced
         syncedQuestionIds.forEach(qId => {
           const key = `${sessionId}_${qId}`;
           const getReq = answersStore.get(key);
@@ -384,6 +619,68 @@ class OfflineSyncService {
     }
   }
 
+  // Clean up offline session records when proctor resets a student session
+  public async deleteSessionOfflineData(sessionId: string): Promise<void> {
+    await this.init();
+    try {
+      localStorage.removeItem(`CBT_OFFLINE_ANSWERS_${sessionId}`);
+      localStorage.removeItem(`CBT_SYNC_QUEUE_${sessionId}`);
+      localStorage.removeItem(`CBT_SNAPSHOT_${sessionId}`);
+      localStorage.removeItem(`CBT_MADRASAH_CURR_Q_INDEX_${sessionId}`);
+      const lsRaw = localStorage.getItem('CBT_OFFLINE_SUBMISSIONS');
+      if (lsRaw) {
+        const parsed: OfflineSubmissionRecord[] = JSON.parse(lsRaw);
+        localStorage.setItem(
+          'CBT_OFFLINE_SUBMISSIONS',
+          JSON.stringify(parsed.filter(item => item.sessionId !== sessionId))
+        );
+      }
+    } catch {
+      // Ignored
+    }
+
+    if (this.db) {
+      try {
+        const tx = this.db.transaction(['answers', 'sessions', 'sync_queue', 'offline_submissions'], 'readwrite');
+        tx.objectStore('sessions').delete(sessionId);
+        tx.objectStore('offline_submissions').delete(sessionId);
+
+        const ansIdx = tx.objectStore('answers').index('sessionId');
+        const ansReq = ansIdx.getAllKeys(sessionId);
+        ansReq.onsuccess = () => {
+          (ansReq.result || []).forEach(key => tx.objectStore('answers').delete(key));
+        };
+
+        const queueIdx = tx.objectStore('sync_queue').index('sessionId');
+        const queueReq = queueIdx.getAllKeys(sessionId);
+        queueReq.onsuccess = () => {
+          (queueReq.result || []).forEach(key => tx.objectStore('sync_queue').delete(key));
+        };
+      } catch {
+        // Ignored
+      }
+    }
+  }
+
+  // Diagnostics summary for UI indicators
+  public async getOfflineDiagnostics(): Promise<OfflineDiagnostics> {
+    const ready = await this.init();
+    const [cached, allQueues, pendingSubmissions] = await Promise.all([
+      this.getAllCachedExams(),
+      this.getAllPendingQueues(),
+      this.getPendingSubmissions()
+    ]);
+
+    const pendingAnswersCount = Object.values(allQueues).reduce((sum, list) => sum + list.length, 0);
+
+    return {
+      indexedDBReady: ready,
+      cachedExamsCount: cached.length,
+      pendingAnswersCount,
+      pendingSubmissionsCount: pendingSubmissions.length
+    };
+  }
+
   // Export Emergency Encrypted/Verified JSON Backup (for proctor recovery if device loses connection)
   public async exportEmergencyBackup(
     sessionId: string,
@@ -396,20 +693,12 @@ class OfflineSyncService {
       answersMap = { ...sessionData.answers };
     }
 
-    // Merge from local storage
-    try {
-      const lsRaw = localStorage.getItem(`CBT_OFFLINE_ANSWERS_${sessionId}`);
-      if (lsRaw) {
-        const parsed = JSON.parse(lsRaw);
-        answersMap = { ...answersMap, ...parsed };
-      }
-    } catch {
-      // Ignored
-    }
+    const offlineAnswers = await this.getAnswersBySession(sessionId);
+    answersMap = { ...answersMap, ...offlineAnswers };
 
     const payload = {
       app: 'CBT_MADRASAH_OFFLINE_BACKUP',
-      version: '1.0',
+      version: '2.0',
       sessionId,
       studentId: sessionData?.studentId || 'unknown',
       studentName: sessionData?.studentName || 'Peserta',
@@ -449,7 +738,7 @@ class OfflineSyncService {
     for (let i = 0; i < str.length; i++) {
       const char = str.charCodeAt(i);
       hash = (hash << 5) - hash + char;
-      hash |= 0; // Convert to 32bit integer
+      hash |= 0;
     }
     return 'CHK-' + Math.abs(hash).toString(16).toUpperCase();
   }

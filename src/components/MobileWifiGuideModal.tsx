@@ -27,14 +27,16 @@ export const MobileWifiGuideModal: React.FC<MobileWifiGuideModalProps> = ({
   isOpen,
   onClose
 }) => {
-  const { madrasah, showToast } = useCBT();
+  const { madrasah, serverInfo, showToast } = useCBT();
   const [copied, setCopied] = useState(false);
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   const [activeTab, setActiveTab] = useState<'qr' | 'guide' | 'troubleshoot'>('qr');
 
-  const serverUrl = window.location.origin.includes('localhost')
-    ? `http://${madrasah.serverIp}:${madrasah.serverPort || '8393'}`
-    : window.location.origin;
+  const detectedLanUrl = serverInfo?.lanUrls?.[0];
+  const activePort = serverInfo?.port || Number(madrasah.serverPort) || 3000;
+  const isLocalHost =
+    window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+  const serverUrl = isLocalHost && detectedLanUrl ? detectedLanUrl : window.location.origin;
 
   useEffect(() => {
     const handleOnline = () => setIsOnline(true);
@@ -291,7 +293,7 @@ export const MobileWifiGuideModal: React.FC<MobileWifiGuideModalProps> = ({
                   </div>
                   <p className="text-[var(--cbt-text-secondary)] leading-relaxed">
                     <strong>Penyebab:</strong> Windows Firewall di komputer server secara default memblokir port koneksi dari perangkat luar.<br />
-                    <strong>Solusi:</strong> Di komputer server, buka <em>Windows Defender Firewall</em> → <em>Advanced Settings</em> → Buat <em>Inbound Rule</em> baru untuk mengizinkan (Allow) Port <code className="text-[var(--cbt-accent-text)] font-mono font-semibold">8393</code> (atau port server yang digunakan) untuk tipe protokol TCP.
+                    <strong>Solusi:</strong> Di komputer server, buka <em>Windows Defender Firewall</em> → <em>Advanced Settings</em> → Buat <em>Inbound Rule</em> baru untuk mengizinkan (Allow) Port <code className="text-[var(--cbt-accent-text)] font-mono font-semibold">{activePort}</code> (atau port server yang digunakan) untuk tipe protokol TCP.
                   </p>
                 </div>
 

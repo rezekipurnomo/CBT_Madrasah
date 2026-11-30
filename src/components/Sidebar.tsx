@@ -39,7 +39,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
   isOpen,
   onClose
 }) => {
-  const { currentUser, exams, examSessions, questionBanks, kisiKisiList } = useCBT();
+  const {
+    currentUser,
+    exams,
+    examSessions,
+    questionBanks,
+    kisiKisiList,
+    unreadViolationCount
+  } = useCBT();
 
   if (!currentUser) return null;
 
@@ -101,8 +108,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
       label: 'Monitoring Live',
       icon: Activity,
       roles: ['super_admin', 'admin', 'guru'],
-      badge: liveParticipantsCount > 0 ? `${liveParticipantsCount} Aktif` : undefined,
-      badgeColor: 'bg-[var(--cbt-accent-soft)] text-[var(--cbt-accent-text)] border border-[var(--cbt-accent-border)]'
+      badge:
+        isAdmin && unreadViolationCount > 0
+          ? `${unreadViolationCount} Pelanggaran`
+          : liveParticipantsCount > 0
+          ? `${liveParticipantsCount} Aktif`
+          : undefined,
+      badgeColor:
+        isAdmin && unreadViolationCount > 0
+          ? 'bg-[var(--cbt-rose-bg)] text-[var(--cbt-rose-text)] border border-[var(--cbt-rose-border)] animate-pulse'
+          : 'bg-[var(--cbt-accent-soft)] text-[var(--cbt-accent-text)] border border-[var(--cbt-accent-border)]'
     },
     // 6. Penilaian & Analisis Butir Soal (Guru / Admin)
     {

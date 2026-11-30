@@ -137,6 +137,8 @@ export const KisiKisiManager: React.FC<KisiKisiManagerProps> = ({ onNavigateToBa
     [items]
   );
 
+  const [pendingRegenBankId, setPendingRegenBankId] = React.useState<string | null>(null);
+
   const handleGenerate = (forceRegenerate: boolean) => {
     if (!activeBank) return;
     if (bankQuestions.length === 0) {
@@ -145,9 +147,8 @@ export const KisiKisiManager: React.FC<KisiKisiManagerProps> = ({ onNavigateToBa
     }
     const hasManualEdits = items.some(it => it.isEditedManually);
     if (forceRegenerate && hasManualEdits) {
-      if (!confirm('Beberapa indikator kisi-kisi telah Anda edit manual. Generate ulang penuh akan menimpa seluruh baris dengan hasil otomatis terbaru. Lanjutkan?')) {
-        return;
-      }
+      setPendingRegenBankId(activeBank.id);
+      return;
     }
     generateKisiKisiForBank(activeBank.id, { forceRegenerate });
   };
@@ -790,6 +791,37 @@ export const KisiKisiManager: React.FC<KisiKisiManagerProps> = ({ onNavigateToBa
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {pendingRegenBankId && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center z-50 p-4">
+          <div className="bg-[var(--cbt-bg-card)] rounded-2xl shadow-2xl max-w-md w-full p-6 border border-[var(--cbt-border-strong)] space-y-4 text-[var(--cbt-text-body)]">
+            <h3 className="font-bold text-base text-[var(--cbt-text-primary)]">Konfirmasi Generate Ulang Kisi-Kisi</h3>
+            <p className="text-xs text-[var(--cbt-text-secondary)] leading-relaxed">
+              Beberapa indikator kisi-kisi telah Anda edit manual. Generate ulang penuh akan menimpa seluruh baris dengan hasil otomatis terbaru. Lanjutkan?
+            </p>
+            <div className="flex items-center justify-end gap-2 pt-3 border-t border-[var(--cbt-border)]">
+              <button
+                type="button"
+                onClick={() => setPendingRegenBankId(null)}
+                className="px-4 py-2 text-xs font-semibold text-[var(--cbt-text-secondary)] hover:bg-[var(--cbt-bg-elevated)] rounded-xl border border-[var(--cbt-border)]"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const bankId = pendingRegenBankId;
+                  setPendingRegenBankId(null);
+                  generateKisiKisiForBank(bankId, { forceRegenerate: true });
+                }}
+                className="px-4 py-2 bg-[var(--cbt-accent)] hover:bg-[var(--cbt-accent-hover)] text-white text-xs font-bold rounded-xl shadow-xs cursor-pointer"
+              >
+                Ya, Generate Ulang
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

@@ -20,6 +20,18 @@ import {
   X
 } from 'lucide-react';
 
+const computeEndTime = (startTime: string, durationMinutes: number): string => {
+  const match = /^(\d{1,2}):(\d{2})$/.exec((startTime || '').trim());
+  if (!match) return startTime || '08:30';
+  const startHour = parseInt(match[1], 10);
+  const startMinute = parseInt(match[2], 10);
+  const safeDuration = Number.isFinite(durationMinutes) && durationMinutes > 0 ? Math.round(durationMinutes) : 60;
+  const totalMinutes = (startHour * 60 + startMinute + safeDuration) % (24 * 60);
+  const endHour = Math.floor(totalMinutes / 60);
+  const endMinute = totalMinutes % 60;
+  return `${String(endHour).padStart(2, '0')}:${String(endMinute).padStart(2, '0')}`;
+};
+
 export const ExamManager: React.FC = () => {
   const {
     exams,
@@ -49,7 +61,7 @@ export const ExamManager: React.FC = () => {
   const [tanggalMulai, setTanggalMulai] = useState<string>(new Date().toISOString().split('T')[0]);
   const [jamMulai, setJamMulai] = useState<string>('07:30');
   const [tanggalSelesai, setTanggalSelesai] = useState<string>(new Date().toISOString().split('T')[0]);
-  const [jamSelesai, setJamSelesai] = useState<string>('12:00');
+  const [jamSelesai, setJamSelesai] = useState<string>('08:30');
   const [durasiMenit, setDurasiMenit] = useState<number>(60);
   const [jumlahSoal, setJumlahSoal] = useState<number>(10);
   const [nilaiMinimum, setNilaiMinimum] = useState<number>(75);
@@ -71,7 +83,7 @@ export const ExamManager: React.FC = () => {
       setTanggalMulai(exam.tanggalMulai);
       setJamMulai(exam.jamMulai);
       setTanggalSelesai(exam.tanggalSelesai);
-      setJamSelesai(exam.jamSelesai);
+      setJamSelesai(computeEndTime(exam.jamMulai, exam.durasiMenit));
       setDurasiMenit(exam.durasiMenit);
       setJumlahSoal(exam.jumlahSoal);
       setNilaiMinimum(exam.nilaiMinimum);
@@ -91,7 +103,7 @@ export const ExamManager: React.FC = () => {
       setTanggalMulai(new Date().toISOString().split('T')[0]);
       setJamMulai('07:30');
       setTanggalSelesai(new Date().toISOString().split('T')[0]);
-      setJamSelesai('12:00');
+      setJamSelesai(computeEndTime('07:30', 60));
       setDurasiMenit(60);
       setJumlahSoal(10);
       setNilaiMinimum(75);
@@ -129,7 +141,7 @@ export const ExamManager: React.FC = () => {
       tanggalMulai,
       jamMulai,
       tanggalSelesai,
-      jamSelesai,
+      jamSelesai: computeEndTime(jamMulai, Number(durasiMenit) || 60),
       durasiMenit: Number(durasiMenit) || 60,
       jumlahSoal: Number(jumlahSoal) || 10,
       nilaiMinimum: Number(nilaiMinimum) || 75,
@@ -246,7 +258,7 @@ export const ExamManager: React.FC = () => {
                   <div>
                     <span className="text-[10px] text-[var(--cbt-text-muted)] block">Jadwal Pelaksanaan</span>
                     <span className="font-semibold text-[var(--cbt-text-primary)]">
-                      {exam.tanggalMulai} ({exam.jamMulai} - {exam.jamSelesai})
+                      {exam.tanggalMulai} ({exam.jamMulai} - {computeEndTime(exam.jamMulai, exam.durasiMenit)})
                     </span>
                   </div>
                   <div>
@@ -477,7 +489,11 @@ export const ExamManager: React.FC = () => {
                   <input
                     type="time"
                     value={jamMulai}
-                    onChange={e => setJamMulai(e.target.value)}
+                    onChange={e => {
+                      const nextStart = e.target.value;
+                      setJamMulai(nextStart);
+                      setJamSelesai(computeEndTime(nextStart, durasiMenit));
+                    }}
                     className="w-full px-3 py-2 text-xs bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] text-[var(--cbt-text-primary)] rounded-xl"
                   />
                 </div>
@@ -488,9 +504,16 @@ export const ExamManager: React.FC = () => {
                     min={5}
                     max={240}
                     value={durasiMenit}
-                    onChange={e => setDurasiMenit(Number(e.target.value))}
+                    onChange={e => {
+                      const nextDur = Number(e.target.value);
+                      setDurasiMenit(nextDur);
+                      setJamSelesai(computeEndTime(jamMulai, nextDur));
+                    }}
                     className="w-full px-3 py-2 text-xs font-bold bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] text-[var(--cbt-text-primary)] rounded-xl"
                   />
+                  <span className="block text-[10px] text-[var(--cbt-accent-text)] font-mono mt-1">
+                    Selesai otomatis: {jamSelesai} WIB
+                  </span>
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-[var(--cbt-text-secondary)] mb-1">Nilai KKM</label>

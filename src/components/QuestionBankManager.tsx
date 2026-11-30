@@ -80,6 +80,11 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
   const [showQuestionModal, setShowQuestionModal] = useState<boolean>(false);
   const [editingQuestion, setEditingQuestion] = useState<Question | null>(null);
   const [previewQuestion, setPreviewQuestion] = useState<Question | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<{
+    type: 'bank' | 'question';
+    id: string;
+    label: string;
+  } | null>(null);
 
   // Bank Form State
   const [bankKode, setBankKode] = useState<string>('');
@@ -439,13 +444,16 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
                           <Edit className="w-3.5 h-3.5" />
                         </button>
                         <button
+                          type="button"
                           onClick={e => {
                             e.stopPropagation();
-                            if (confirm(`Hapus bank soal "${b.namaBank}" beserta seluruh soal di dalamnya?`)) {
-                              deleteQuestionBank(b.id);
-                            }
+                            setPendingDelete({
+                              type: 'bank',
+                              id: b.id,
+                              label: `Hapus bank soal "${b.namaBank}" beserta seluruh soal di dalamnya?`
+                            });
                           }}
-                          className="p-1 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-rose-text)]"
+                          className="p-1 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-rose-text)] cursor-pointer"
                           title="Hapus Bank Soal"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -638,12 +646,15 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
                             <Edit className="w-4 h-4" />
                           </button>
                           <button
-                            onClick={() => {
-                              if (confirm('Hapus butir soal ini?')) {
-                                deleteQuestion(q.id);
-                              }
-                            }}
-                            className="p-1.5 text-[var(--cbt-text-muted)] hover:bg-[var(--cbt-bg-elevated)] hover:text-[var(--cbt-rose-text)] rounded-lg transition-colors"
+                            type="button"
+                            onClick={() =>
+                              setPendingDelete({
+                                type: 'question',
+                                id: q.id,
+                                label: `Hapus butir soal #${q.nomorUrut} ini dari bank soal?`
+                              })
+                            }
+                            className="p-1.5 text-[var(--cbt-text-muted)] hover:bg-[var(--cbt-bg-elevated)] hover:text-[var(--cbt-rose-text)] rounded-lg transition-colors cursor-pointer"
                             title="Hapus Soal"
                           >
                             <Trash2 className="w-4 h-4" />
@@ -1181,6 +1192,51 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
                 className="px-4 py-2 bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] text-xs font-semibold rounded-xl hover:bg-[var(--cbt-bg-elevated)]"
               >
                 Tutup Preview
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirmation Modal for Deleting Bank / Question */}
+      {pendingDelete && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center z-50 p-4">
+          <div className="bg-[var(--cbt-bg-card)] rounded-2xl shadow-2xl max-w-md w-full p-6 border border-[var(--cbt-border-strong)] space-y-4 text-[var(--cbt-text-body)]">
+            <div className="flex items-start gap-3">
+              <div className="p-2.5 rounded-xl bg-[var(--cbt-rose-bg)] text-[var(--cbt-rose-text)] border border-[var(--cbt-rose-border)] shrink-0">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="font-bold text-base text-[var(--cbt-text-primary)]">
+                  {pendingDelete.type === 'bank' ? 'Hapus Bank Soal' : 'Hapus Butir Soal'}
+                </h3>
+                <p className="text-xs text-[var(--cbt-text-secondary)] mt-1 leading-relaxed">
+                  {pendingDelete.label}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-3 border-t border-[var(--cbt-border)]">
+              <button
+                type="button"
+                onClick={() => setPendingDelete(null)}
+                className="px-4 py-2 text-xs font-semibold text-[var(--cbt-text-secondary)] hover:bg-[var(--cbt-bg-elevated)] rounded-xl border border-[var(--cbt-border)]"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = pendingDelete;
+                  setPendingDelete(null);
+                  if (target.type === 'bank') {
+                    deleteQuestionBank(target.id);
+                  } else {
+                    deleteQuestion(target.id);
+                  }
+                }}
+                className="px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold rounded-xl shadow-xs cursor-pointer"
+              >
+                Ya, Hapus
               </button>
             </div>
           </div>

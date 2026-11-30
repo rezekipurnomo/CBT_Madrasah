@@ -1,0 +1,396 @@
+import crypto from 'node:crypto';
+import type { Request, Response, NextFunction } from 'express';
+import type {
+  Exam,
+  ExamResult,
+  ExamSession,
+  Question,
+  StudentAnswer,
+  User,
+  UserRole
+} from '../src/types.ts';
+
+// Ephemeral in-memory fallback if SESSION_SECRET env var is not configured
+const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+const TOKEN_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+
+export interface AuthTokenPayload {
+  userId: string;
+  username: string;
+  role: UserRole;
+  studentId?: string;
+  teacherId?: string;
+  exp: number;
+}
+
+export interface AuthenticatedRequest extends Request {
+  authUser?: AuthTokenPayload;
+}
+
+export function hashPassword(plainPassword: string): string {
+  const password = String(plainPassword || '123456');
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
+  return `scrypt$${salt}$${derived}`;
+}
+
+export function verifyPassword(plainPassword: string, storedHash: string): boolean {
+  const password = String(plainPassword || '');
+  if (!storedHash) return false;
+
+  if (storedHash.startsWith('scrypt$')) {
+    const parts = storedHash.split('$');
+    if (parts.length !== 3) return false;
+    const [, salt, hexHash] = parts;
+    const expected = Buffer.from(hexHash, 'hex');
+    const actual = crypto.scryptSync(password, salt, 64);
+    if (expected.length !== actual.length) return false;
+    return crypto.timingSafeEqual(expected, actual);
+  }
+
+  // Fallback constant-time digest comparison for legacy plain entries
+  const a = crypto.createHash('sha256').update(password).digest();
+  const b = crypto.createHash('sha256').update(storedHash).digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
+function toBase64Url(input: Buffer | string): string {
+  const buf = typeof input === 'string' ? Buffer.from(input, 'utf8') : input;
+  return buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function fromBase64Url(input: string): string {
+  const pad = input.length % 4 === 0 ? '' : '='.repeat(4 - (input.length % 4));
+  const b64 = input.replace(/-/g, '+').replace(/_/g, '/') + pad;
+  return Buffer.from(b64, 'base64').toString('utf8');
+}
+
+export function signAuthToken(user: User): string {
+  const payload: AuthTokenPayload = {
+    userId: user.id,
+    username: user.username,
+    role: user.role,
+    studentId: user.studentId,
+    teacherId: user.teacherId,
+    exp: Date.now() + TOKEN_TTL_MS
+  };
+  const headerB64 = toBase64Url(JSON.stringify({ alg: 'HS256', typ: 'CBT' }));
+  const payloadB64 = toBase64Url(JSON.stringify(payload));
+  const signature = crypto
+    .createHmac('sha256', SESSION_SECRET)
+    .update(`${headerB64}.${payloadB64}`)
+    .digest();
+  return `${headerB64}.${payloadB64}.${toBase64Url(signature)}`;
+}
+
+export function verifyAuthToken(token: string): AuthTokenPayload | null {
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3) return null;
+    const [headerB64, payloadB64, sigB64] = parts;
+    const expectedSig = crypto
+      .createHmac('sha256', SESSION_SECRET)
+      .update(`${headerB64}.${payloadB64}`)
+      .digest();
+    const expectedB64 = toBase64Url(expectedSig);
+
+    const a = Buffer.from(sigB64, 'utf8');
+    const b = Buffer.from(expectedB64, 'utf8');
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+      return null;
+    }
+
+    const payload = JSON.parse(fromBase64Url(payloadB64)) as AuthTokenPayload;
+    if (!payload || !payload.userId || !payload.role || Date.now() > payload.exp) {
+      return null;
+    }
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
+export function extractBearerToken(req: Request): string | null {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
+  return authHeader.slice(7).trim() || null;
+}
+
+export function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
+  const token = extractBearerToken(req);
+  if (!token) {
+    res.status(401).json({ success: false, message: 'Sesi autentikasi diperlukan. Silakan login kembali.' });
+    return;
+  }
+  const payload = verifyAuthToken(token);
+  if (!payload) {
+    res.status(401).json({ success: false, message: 'Token sesi tidak valid atau telah kedaluwarsa.' });
+    return;
+  }
+  req.authUser = payload;
+  next();
+}
+
+export function requireRole(allowedRoles: UserRole[]) {
+  return (req: AuthenticatedRequest, res: Response, next: NextFunction): void => {
+    if (!req.authUser) {
+      res.status(401).json({ success: false, message: 'Autentikasi diperlukan.' });
+      return;
+    }
+    if (!allowedRoles.includes(req.authUser.role)) {
+      res.status(403).json({ success: false, message: 'Anda tidak memiliki hak akses untuk tindakan ini.' });
+      return;
+    }
+    next();
+  };
+}
+
+export function shuffleArray<T>(items: T[]): T[] {
+  const arr = [...items];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = crypto.randomInt(0, i + 1);
+    const tmp = arr[i];
+    arr[i] = arr[j];
+    arr[j] = tmp;
+  }
+  return arr;
+}
+
+/**
+ * Strips all answer keys, rubrics, and ground-truth pairings before sending questions to student browsers.
+ */
+export function sanitizeQuestionForStudent(
+  q: Question,
+  optionsOrder?: string[],
+  matchingOptions?: string[]
+): Question {
+  let cleanOptions = q.options
+    ? q.options.map((opt) => ({
+        id: opt.id,
+        text: opt.text,
+        image: opt.image
+      }))
+    : undefined;
+
+  if (cleanOptions && optionsOrder && optionsOrder.length > 0) {
+    const orderMap = new Map(optionsOrder.map((id, idx) => [id, idx]));
+    cleanOptions = [...cleanOptions].sort((a, b) => {
+      const ia = orderMap.has(a.id) ? orderMap.get(a.id)! : 999;
+      const ib = orderMap.has(b.id) ? orderMap.get(b.id)! : 999;
+      return ia - ib;
+    });
+  }
+
+  const cleanTrueFalse = q.trueFalseStatements
+    ? q.trueFalseStatements.map((stmt) => ({
+        id: stmt.id,
+        statement: stmt.statement,
+        correctValue: false // placeholder overwritten on UI; never real answer key
+      }))
+    : undefined;
+
+  const shuffledMatches =
+    matchingOptions && matchingOptions.length > 0
+      ? matchingOptions
+      : q.matchingPairs
+      ? shuffleArray(q.matchingPairs.map((p) => p.match))
+      : undefined;
+
+  const cleanMatchingPairs = q.matchingPairs
+    ? q.matchingPairs.map((p) => ({
+        id: p.id,
+        premise: p.premise,
+        match: '' // Ground-truth match stripped from student payload
+      }))
+    : undefined;
+
+  return {
+    id: q.id,
+    bankId: q.bankId,
+    nomorUrut: q.nomorUrut,
+    tipe: q.tipe,
+    pertanyaan: q.pertanyaan,
+    mediaType: q.mediaType,
+    mediaUrl: q.mediaUrl,
+    rumusMath: q.rumusMath,
+    options: cleanOptions,
+    trueFalseStatements: cleanTrueFalse,
+    matchingPairs: cleanMatchingPairs,
+    shuffledMatches,
+    bobot: q.bobot,
+    tingkatKesulitan: q.tingkatKesulitan,
+    kompetensi: q.kompetensi,
+    materi: q.materi
+  };
+}
+
+export function sanitizeExamForStudent(exam: Exam): Exam {
+  return {
+    ...exam,
+    token: exam.useToken ? 'PROTECTED' : ''
+  };
+}
+
+export function computeAuthoritativeRemainingSeconds(session: ExamSession, nowMs = Date.now()): number {
+  if (session.status !== 'sedang_mengerjakan') {
+    return Math.max(0, Number(session.remainingSeconds) || 0);
+  }
+  const lastTick = Number(session.serverLastTickAt);
+  const currentRem = Math.max(0, Number(session.remainingSeconds) || 0);
+  if (!Number.isFinite(lastTick) || lastTick <= 0) {
+    return currentRem;
+  }
+  const elapsedSec = Math.max(0, Math.floor((nowMs - lastTick) / 1000));
+  return Math.max(0, currentRem - elapsedSec);
+}
+
+/**
+ * Authoritative server-side exam grading using ground-truth keys in SQLite.
+ */
+export function gradeSessionOnServer(
+  session: ExamSession,
+  exam: Exam,
+  allQuestions: Question[],
+  autoSubmit = false
+): { updatedSession: ExamSession; resultRecord: ExamResult } {
+  let benarCount = 0;
+  let salahCount = 0;
+  let kosongCount = 0;
+  let scoreObjektif = 0;
+  let hasEssay = false;
+
+  const qMap = new Map(allQuestions.map((q) => [q.id, q]));
+  const updatedAnswers: { [qId: string]: StudentAnswer } = { ...(session.answers || {}) };
+
+  (session.questionOrder || []).forEach((qId) => {
+    const q = qMap.get(qId);
+    if (!q) return;
+
+    const ans = updatedAnswers[qId]
+      ? { ...updatedAnswers[qId] }
+      : undefined;
+
+    if (q.tipe === 'essay') {
+      hasEssay = true;
+      return;
+    }
+
+    if (!ans || !ans.isAnswered) {
+      kosongCount++;
+      return;
+    }
+
+    if (q.tipe === 'pilihan_ganda') {
+      const correctOpt = q.options?.find((o) => o.isCorrect)?.id;
+      if (ans.jawaban === correctOpt) {
+        benarCount++;
+        scoreObjektif += q.bobot;
+        ans.scoreEarned = q.bobot;
+      } else {
+        salahCount++;
+        ans.scoreEarned = 0;
+      }
+    } else if (q.tipe === 'pilihan_ganda_kompleks') {
+      const correctOpts = q.options?.filter((o) => o.isCorrect).map((o) => o.id) || [];
+      const studentOpts = Array.isArray(ans.jawaban) ? ans.jawaban : [];
+      const isMatch =
+        correctOpts.length === studentOpts.length &&
+        correctOpts.every((id) => studentOpts.includes(id));
+      if (isMatch) {
+        benarCount++;
+        scoreObjektif += q.bobot;
+        ans.scoreEarned = q.bobot;
+      } else {
+        salahCount++;
+        ans.scoreEarned = 0;
+      }
+    } else if (q.tipe === 'benar_salah') {
+      let allCorrect = true;
+      q.trueFalseStatements?.forEach((stmt) => {
+        if (ans.jawaban?.[stmt.id] !== stmt.correctValue) {
+          allCorrect = false;
+        }
+      });
+      if (allCorrect && q.trueFalseStatements && q.trueFalseStatements.length > 0) {
+        benarCount++;
+        scoreObjektif += q.bobot;
+        ans.scoreEarned = q.bobot;
+      } else {
+        salahCount++;
+        ans.scoreEarned = 0;
+      }
+    } else if (q.tipe === 'menjodohkan') {
+      let allMatched = true;
+      q.matchingPairs?.forEach((pair) => {
+        if (ans.jawaban?.[pair.id] !== pair.match) {
+          allMatched = false;
+        }
+      });
+      if (allMatched && q.matchingPairs && q.matchingPairs.length > 0) {
+        benarCount++;
+        scoreObjektif += q.bobot;
+        ans.scoreEarned = q.bobot;
+      } else {
+        salahCount++;
+        ans.scoreEarned = 0;
+      }
+    } else if (q.tipe === 'isian_singkat') {
+      const studentVal = String(ans.jawaban || '').trim().toLowerCase();
+      const allowed = q.kunciJawabanSingkat?.map((k) => k.trim().toLowerCase()) || [];
+      if (allowed.includes(studentVal)) {
+        benarCount++;
+        scoreObjektif += q.bobot;
+        ans.scoreEarned = q.bobot;
+      } else {
+        salahCount++;
+        ans.scoreEarned = 0;
+      }
+    }
+
+    updatedAnswers[qId] = ans;
+  });
+
+  const finalScore = scoreObjektif;
+  const isPassed = finalScore >= exam.nilaiMinimum;
+  const finishedTime = new Date().toISOString().replace('T', ' ').substring(0, 19);
+
+  const updatedSession: ExamSession = {
+    ...session,
+    answers: updatedAnswers,
+    status: autoSubmit ? 'waktu_habis' : 'selesai',
+    finishedAt: finishedTime,
+    remainingSeconds: 0,
+    serverLastTickAt: Date.now(),
+    deviceLocked: false,
+    scoreTotal: finalScore,
+    isPassed,
+    essayGraded: !hasEssay
+  };
+
+  const resultRecord: ExamResult = {
+    id: `res-${session.id}`,
+    examId: exam.id,
+    examName: exam.namaUjian,
+    subjectName: exam.subjectName,
+    studentId: session.studentId,
+    studentName: session.studentName,
+    nisn: session.nisn,
+    namaKelas: session.namaKelas,
+    roomName: session.roomName,
+    startedAt: session.startedAt || finishedTime,
+    finishedAt: finishedTime,
+    durasiPengerjaanMenit: exam.durasiMenit,
+    totalSoal: session.totalQuestions,
+    benarCount,
+    salahCount,
+    kosongCount,
+    nilaiObjektif: scoreObjektif,
+    nilaiEssay: 0,
+    nilaiAkhir: finalScore,
+    kkm: exam.nilaiMinimum,
+    statusLulus: isPassed ? 'LULUS' : 'TIDAK LULUS',
+    essayGraded: !hasEssay
+  };
+
+  return { updatedSession, resultRecord };
+}

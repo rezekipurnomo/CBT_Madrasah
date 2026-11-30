@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useCBT } from '../context/CBTContext';
-import { ExamSession, Question, StudentAnswer } from '../types';
+import { Exam, ExamSession, Question, StudentAnswer } from '../types';
 import { offlineSyncManager } from '../utils/offlineSyncManager';
+import { useServiceWorkerStatus } from '../hooks/useOnlineStatus';
 import { QRCodeDisplay } from './QRCodeDisplay';
 import { ThemeSwitcher } from './ThemeSwitcher';
 import confetti from 'canvas-confetti';
@@ -33,7 +34,9 @@ import {
   QrCode,
   Volume2,
   VolumeX,
-  BellRing
+  BellRing,
+  ShieldAlert,
+  Lock
 } from 'lucide-react';
 
 interface ExamRunnerProps {
@@ -52,12 +55,17 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit, o
     examSessions,
     saveStudentAnswer,
     toggleFlagAnswer,
+    heartbeatSession,
+    reportExamViolation,
     finishExamSession,
     syncOfflineQueue,
+    syncAllOfflineQueues,
+    restoreSessionFromIndexedDB,
     exportEmergencySessionBackup,
     logout,
     showToast
   } = useCBT();
+  const swStatus = useServiceWorkerStatus();
 
   const currentStudent = useMemo(() => {
     if (!students || students.length === 0) return undefined;
@@ -72,7 +80,13 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit, o
       ) || students[0]
     );
   }, [students, currentUser]);
-  const exam = exams.find(e => e.id === examId);
+
+  const [cachedFallback, setCachedFallback] = useState<{ exam: Exam; questions: Question[] } | null>(null);
+  const exam = exams.find(e => e.id === examId) || cachedFallback?.exam;
+  const effectiveQuestions = useMemo(() => {
+    if (questions && questions.length > 0) return questions;
+    return cachedFallback?.questions || [];
+  }, [questions, cachedFallback]);
 
   // Find or determine student's active session
   const directSessionId = `sess-${currentStudent?.id}-${examId}`;
@@ -96,7 +110,7 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit, o
     totalQuestions: Number(exam?.jumlahSoal) || 10,
     totalAnswered: 0,
     answers: {},
-    questionOrder: (questions || [])
+    questionOrder: effectiveQuestions
       .filter(q => !exam?.bankId || q.bankId === exam.bankId)
       .map(q => q.id),
     ipAddress: '192.168.0.105',
@@ -136,13 +150,44 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit, o
   const [redirectCountdown, setRedirectCountdown] = useState<number>(2);
   const [isAlertMuted, setIsAlertMuted] = useState<boolean>(false);
   const [hasDismissedLowTimeBanner, setHasDismissedLowTimeBanner] = useState<boolean>(false);
+  const [fullscreenRequiredOverlay, setFullscreenRequiredOverlay] = useState<boolean>(() => {
+    if (typeof document === 'undefined') return false;
+    return !document.fullscreenElement;
+  });
+  const [fullscreenBlockedByEnv, setFullscreenBlockedByEnv] = useState<boolean>(false);
+  const [violationWarning, setViolationWarning] = useState<{
+    count: number;
+    type: string;
+    message: string;
+  } | null>(null);
+  const [terminationInfo, setTerminationInfo] = useState<{
+    type: string;
+    message: string;
+  } | null>(null);
+  const [deviceEvictedMsg, setDeviceEvictedMsg] = useState<string | null>(null);
+
   const audioCtxRef = useRef<AudioContext | null>(null);
   const triggeredAlertMilestonesRef = useRef<Set<number>>(new Set());
+  const wasFullscreenRef = useRef<boolean>(
+    typeof document !== 'undefined' ? Boolean(document.fullscreenElement) : false
+  );
+  const examSecurityArmedRef = useRef<boolean>(
+    typeof document !== 'undefined' ? Boolean(document.fullscreenElement) : false
+  );
+  const securityGraceUntilRef = useRef<number>(Date.now() + 2000);
+  const isTerminatingRef = useRef<boolean>(false);
+  const baselineViewportRef = useRef<{ width: number; height: number }>({
+    width: typeof window !== 'undefined' ? window.innerWidth : 1024,
+    height: typeof window !== 'undefined' ? window.innerHeight : 768
+  });
+  const lastViolationAtRef = useRef<number>(0);
 
+  const isTerminatedByViolation = Boolean(terminationInfo || session?.terminatedByViolation);
   const isCompletedState =
     isExamFinished ||
     session?.status === 'selesai' ||
-    session?.status === 'waktu_habis';
+    session?.status === 'waktu_habis' ||
+    isTerminatedByViolation;
 
   const completeAndReturnToLogin = useCallback(() => {
     localStorage.removeItem(`CBT_MADRASAH_CURR_Q_INDEX_${sessionId}`);
@@ -158,7 +203,7 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit, o
   }, [sessionId, onComplete, onExit, logout]);
 
   useEffect(() => {
-    if (!isCompletedState) return;
+    if (!isCompletedState || isTerminatedByViolation) return;
     setRedirectCountdown(2);
 
     const countdownInterval = setInterval(() => {
@@ -173,7 +218,90 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit, o
       clearInterval(countdownInterval);
       clearTimeout(redirectTimer);
     };
-  }, [isCompletedState, completeAndReturnToLogin]);
+  }, [isCompletedState, isTerminatedByViolation, completeAndReturnToLogin]);
+
+  // Hydrate exam, questions, and session progress from IndexedDB on mount / offline refresh
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const cached = await offlineSyncManager.getCachedExamAndQuestions(examId);
+      if (!cancelled && cached) {
+        setCachedFallback({ exam: cached.exam, questions: cached.questions });
+      } else if (exam && effectiveQuestions.length > 0) {
+        const bankQs = effectiveQuestions.filter(q => q.bankId === exam.bankId);
+        offlineSyncManager.cacheExamAndQuestions(exam, bankQs);
+      }
+
+      const [snapshot, restored] = await Promise.all([
+        offlineSyncManager.getSessionSnapshot(sessionId),
+        restoreSessionFromIndexedDB(sessionId)
+      ]);
+      if (!cancelled) {
+        if (snapshot && Number.isFinite(snapshot.remainingSeconds) && snapshot.remainingSeconds > 0) {
+          setTimeLeft(prev => (snapshot.remainingSeconds < prev ? snapshot.remainingSeconds : prev));
+        }
+        if (snapshot && Number.isFinite(snapshot.currentIndex) && snapshot.currentIndex >= 0) {
+          setCurrentIndex(snapshot.currentIndex);
+        }
+        if (restored && restored.status === 'selesai') {
+          setIsExamFinished(true);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [examId, sessionId]);
+
+  // Persist snapshot (timer, currentIndex, answers) to IndexedDB every 5s and before leaving page
+  const timeLeftRef = useRef(timeLeft);
+  const currentIndexRef = useRef(currentIndex);
+  const sessionRef = useRef(session);
+  timeLeftRef.current = timeLeft;
+  currentIndexRef.current = currentIndex;
+  sessionRef.current = session;
+
+  const persistSnapshotToIDB = useCallback(() => {
+    const s = sessionRef.current;
+    if (!s || isCompletedState) return;
+    offlineSyncManager.saveSessionSnapshot({
+      sessionId,
+      examId,
+      studentId: s.studentId,
+      studentName: s.studentName,
+      nisn: s.nisn,
+      namaKelas: s.namaKelas,
+      roomName: s.roomName,
+      tokenUsed: s.tokenUsed || token,
+      startedAt: s.startedAt,
+      questionOrder: s.questionOrder,
+      optionsOrder: s.optionsOrder,
+      matchingOptionsOrder: s.matchingOptionsOrder,
+      totalQuestions: s.totalQuestions,
+      answers: s.answers,
+      currentIndex: currentIndexRef.current,
+      remainingSeconds: timeLeftRef.current,
+      updatedAt: new Date().toISOString(),
+      status: s.status
+    });
+  }, [sessionId, examId, token, isCompletedState]);
+
+  useEffect(() => {
+    if (isCompletedState) return;
+    const snapInterval = setInterval(persistSnapshotToIDB, 5000);
+    const handleVisibilityOrHide = () => {
+      if (document.visibilityState === 'hidden') {
+        persistSnapshotToIDB();
+      }
+    };
+    window.addEventListener('pagehide', persistSnapshotToIDB);
+    document.addEventListener('visibilitychange', handleVisibilityOrHide);
+    return () => {
+      clearInterval(snapInterval);
+      window.removeEventListener('pagehide', persistSnapshotToIDB);
+      document.removeEventListener('visibilitychange', handleVisibilityOrHide);
+    };
+  }, [isCompletedState, persistSnapshotToIDB]);
 
   // Check pending offline items count
   const checkPendingQueue = useCallback(async () => {
@@ -190,9 +318,13 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit, o
     if (isSyncing) return;
     setIsSyncing(true);
     try {
-      const res = await syncOfflineQueue(sessionId);
-      if (res.syncedCount > 0) {
-        showToast(`Berhasil menyinkronkan ${res.syncedCount} jawaban ke server!`, 'success');
+      const [res, allRes] = await Promise.all([
+        syncOfflineQueue(sessionId),
+        syncAllOfflineQueues()
+      ]);
+      const syncedTotal = Math.max(res.syncedCount, allRes.totalSynced);
+      if (syncedTotal > 0) {
+        showToast(`Berhasil menyinkronkan ${syncedTotal} data ujian dari IndexedDB ke server!`, 'success');
         setSaveStatus('Tersinkronisasi ke Server');
         setSaveTime(new Date().toLocaleTimeString('id-ID'));
       }
@@ -202,18 +334,19 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit, o
     } finally {
       setIsSyncing(false);
     }
-  }, [sessionId, isSyncing, syncOfflineQueue, showToast, checkPendingQueue]);
+  }, [sessionId, isSyncing, syncOfflineQueue, syncAllOfflineQueues, showToast, checkPendingQueue]);
 
   // Online / Offline listener and auto-sync triggers
   useEffect(() => {
     const handleOnline = () => {
       setIsOnline(true);
-      showToast('Koneksi Wi-Fi ke Server Terhubung Kembali! Menyinkronkan jawaban...', 'success');
+      showToast('Koneksi Wi-Fi ke Server Terhubung Kembali! Menyinkronkan jawaban dari IndexedDB...', 'success');
       handleTriggerSync();
     };
     const handleOffline = () => {
       setIsOnline(false);
-      showToast('PERINGATAN: Wi-Fi Terputus! Jawaban tersimpan di memori HP Anda.', 'warning');
+      persistSnapshotToIDB();
+      showToast('MODE LURING AKTIF: Wi-Fi terputus. Ujian tetap berjalan & jawaban tersimpan di IndexedDB.', 'warning');
     };
 
     window.addEventListener('online', handleOnline);
@@ -235,7 +368,7 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit, o
       window.removeEventListener('offline', handleOffline);
       clearInterval(syncInterval);
     };
-  }, [showToast, handleTriggerSync, checkPendingQueue]);
+  }, [showToast, handleTriggerSync, checkPendingQueue, persistSnapshotToIDB]);
 
   // Generate Emergency Backup
   const handleOpenEmergencyModal = async () => {
@@ -333,7 +466,7 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit, o
       setTimeLeft(prev => {
         if (prev <= 1) {
           clearInterval(timer);
-          finishExamSession(sessionId, true);
+          void finishExamSession(sessionId, true);
           setIsExamFinished(true);
           showToast('Waktu ujian telah habis! Jawaban Anda otomatis dikumpulkan ke server.', 'warning');
           return 0;
@@ -345,27 +478,349 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit, o
     return () => clearInterval(timer);
   }, [sessionId, session?.status, finishExamSession, showToast]);
 
+  // Keep timer aligned with server-authoritative updates (e.g. Proctor +15 mins)
+  useEffect(() => {
+    const serverRem = Number(session?.remainingSeconds);
+    if (Number.isFinite(serverRem) && serverRem > 0 && Math.abs(serverRem - timeLeftRef.current) > 10) {
+      setTimeLeft(serverRem);
+    }
+  }, [session?.remainingSeconds]);
+
+  // Server authoritative heartbeat every 15 seconds
+  useEffect(() => {
+    if (isCompletedState) return;
+    const hb = setInterval(async () => {
+      if (!navigator.onLine) return;
+      const res = await heartbeatSession(sessionId);
+      if (res.deviceLockedOut) {
+        setDeviceEvictedMsg(
+          res.message || 'Sesi ujian Anda telah dialihkan ke perangkat lain oleh Proktor.'
+        );
+      } else if (res.autoFinished) {
+        setIsExamFinished(true);
+      } else if (typeof res.remainingSeconds === 'number' && Math.abs(res.remainingSeconds - timeLeftRef.current) > 4) {
+        setTimeLeft(res.remainingSeconds);
+      }
+    }, 15000);
+    return () => clearInterval(hb);
+  }, [sessionId, isCompletedState, heartbeatSession]);
+
+  const enterMandatoryFullscreen = useCallback(async () => {
+    securityGraceUntilRef.current = Date.now() + 1800;
+    try {
+      if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+        await document.documentElement.requestFullscreen();
+        setIsFullscreen(true);
+        wasFullscreenRef.current = true;
+        setFullscreenRequiredOverlay(false);
+        setFullscreenBlockedByEnv(false);
+      } else {
+        setIsFullscreen(Boolean(document.fullscreenElement));
+        if (document.fullscreenElement) {
+          wasFullscreenRef.current = true;
+        }
+        setFullscreenRequiredOverlay(false);
+      }
+    } catch {
+      // In embedded previews or iOS Safari where Fullscreen API is blocked, proceed while keeping focus/tab/split-screen monitoring armed
+      setFullscreenBlockedByEnv(true);
+      setFullscreenRequiredOverlay(false);
+    } finally {
+      setTimeout(() => {
+        baselineViewportRef.current = {
+          width: window.innerWidth,
+          height: window.innerHeight
+        };
+        examSecurityArmedRef.current = true;
+      }, 350);
+    }
+  }, []);
+
   const toggleFullscreen = () => {
     if (!document.fullscreenElement) {
-      document.documentElement.requestFullscreen().catch(() => {});
-      setIsFullscreen(true);
+      void enterMandatoryFullscreen();
     } else {
-      if (document.exitFullscreen) {
-        document.exitFullscreen().catch(() => {});
-        setIsFullscreen(false);
-      }
+      showToast('Mode Layar Penuh wajib aktif selama ujian berlangsung.', 'warning');
     }
   };
+
+  // Anti-Cheating Violation Engine:
+  // Exit browser / switch tab / window blur / fullscreen exit / split screen => IMMEDIATE AUTO-FINISH
+  // Copy/paste & DevTools shortcuts => blocked + logged
+  const triggerViolation = useCallback(
+    async (
+      type:
+        | 'tab_switch'
+        | 'window_blur'
+        | 'fullscreen_exit'
+        | 'split_screen'
+        | 'copy_paste'
+        | 'devtools_shortcut',
+      message: string
+    ) => {
+      if (isCompletedState || isTerminatingRef.current) return;
+
+      const isExitOrSplitViolation =
+        type === 'tab_switch' ||
+        type === 'window_blur' ||
+        type === 'fullscreen_exit' ||
+        type === 'split_screen';
+
+      if (isExitOrSplitViolation) {
+        if (!examSecurityArmedRef.current || Date.now() < securityGraceUntilRef.current) {
+          return;
+        }
+        isTerminatingRef.current = true;
+        persistSnapshotToIDB();
+        playTimeWarningAudio(true);
+        setTerminationInfo({ type, message });
+        setIsExamFinished(true);
+        setFullscreenRequiredOverlay(false);
+        setViolationWarning(null);
+        showToast(
+          'Pelanggaran terdeteksi! Sesi ujian otomatis dihentikan & dikumpulkan. Hubungi Super Admin / Operator CBT untuk reset.',
+          'error'
+        );
+        await reportExamViolation(sessionId, type, message, true, sessionRef.current?.answers);
+        return;
+      }
+
+      const now = Date.now();
+      if (now - lastViolationAtRef.current < 1500) {
+        return;
+      }
+      lastViolationAtRef.current = now;
+      playTimeWarningAudio(true);
+      const res = await reportExamViolation(sessionId, type, message, false);
+      setViolationWarning({ count: res.violationCount, type, message });
+    },
+    [isCompletedState, persistSnapshotToIDB, playTimeWarningAudio, reportExamViolation, sessionId, showToast]
+  );
+
+  useEffect(() => {
+    if (isCompletedState) return;
+
+    let blurCheckTimer: number | null = null;
+    let resizeCheckTimer: number | null = null;
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        void triggerViolation(
+          'tab_switch',
+          'Terdeteksi keluar dari browser, berpindah tab, atau meminimalkan jendela ujian.'
+        );
+      }
+    };
+
+    const onWindowBlur = () => {
+      if (blurCheckTimer !== null) {
+        window.clearTimeout(blurCheckTimer);
+      }
+      blurCheckTimer = window.setTimeout(() => {
+        if (!document.hasFocus() || document.visibilityState === 'hidden') {
+          void triggerViolation(
+            'window_blur',
+            'Terdeteksi keluar dari jendela browser ujian atau membuka aplikasi lain.'
+          );
+        }
+      }, 150);
+    };
+
+    const onWindowFocus = () => {
+      if (blurCheckTimer !== null) {
+        window.clearTimeout(blurCheckTimer);
+        blurCheckTimer = null;
+      }
+    };
+
+    const onFullscreenChange = () => {
+      const active = Boolean(document.fullscreenElement);
+      setIsFullscreen(active);
+      if (active) {
+        wasFullscreenRef.current = true;
+        examSecurityArmedRef.current = true;
+        securityGraceUntilRef.current = Date.now() + 1200;
+        setFullscreenRequiredOverlay(false);
+        setTimeout(() => {
+          baselineViewportRef.current = {
+            width: window.innerWidth,
+            height: window.innerHeight
+          };
+        }, 250);
+      } else if (wasFullscreenRef.current && !fullscreenBlockedByEnv) {
+        void triggerViolation(
+          'fullscreen_exit',
+          'Siswa keluar dari mode Layar Penuh (Fullscreen) selama ujian berlangsung.'
+        );
+      }
+    };
+
+    const onWindowResize = () => {
+      if (resizeCheckTimer !== null) {
+        window.clearTimeout(resizeCheckTimer);
+      }
+      resizeCheckTimer = window.setTimeout(() => {
+        if (!examSecurityArmedRef.current || Date.now() < securityGraceUntilRef.current) {
+          if (!document.hidden && document.hasFocus()) {
+            baselineViewportRef.current = {
+              width: Math.max(baselineViewportRef.current.width, window.innerWidth),
+              height: Math.max(baselineViewportRef.current.height, window.innerHeight)
+            };
+          }
+          return;
+        }
+
+        const baseW = baselineViewportRef.current.width;
+        const baseH = baselineViewportRef.current.height;
+        const currW = window.innerWidth;
+        const currH = window.innerHeight;
+
+        const activeTag = document.activeElement?.tagName;
+        const isTypingInput = activeTag === 'INPUT' || activeTag === 'TEXTAREA';
+
+        // Ignore mobile portrait <-> landscape orientation rotation (axes swap)
+        const isPortraitToLandscape = currW > baseW * 1.15 && currH < baseH * 0.95;
+        const isLandscapeToPortrait = currH > baseH * 1.15 && currW < baseW * 0.95;
+        if (isPortraitToLandscape || isLandscapeToPortrait) {
+          baselineViewportRef.current = { width: currW, height: currH };
+          return;
+        }
+
+        const isStandalone = window.self === window.top;
+        const screenSplitHorizontal =
+          isStandalone &&
+          typeof window.screen?.availWidth === 'number' &&
+          window.screen.availWidth > 0 &&
+          currW < window.screen.availWidth * 0.72;
+        const screenSplitVertical =
+          isStandalone &&
+          !isTypingInput &&
+          typeof window.screen?.availHeight === 'number' &&
+          window.screen.availHeight > 0 &&
+          currH < window.screen.availHeight * 0.70;
+
+        const relativeSplitHorizontal = currW < baseW * 0.82;
+        const relativeSplitVertical =
+          !isTypingInput && currH < baseH * 0.72 && currW <= baseW * 1.05;
+
+        if (
+          screenSplitHorizontal ||
+          screenSplitVertical ||
+          relativeSplitHorizontal ||
+          relativeSplitVertical
+        ) {
+          void triggerViolation(
+            'split_screen',
+            'Terdeteksi mode belah layar (Split Screen) atau memperkecil jendela browser saat ujian berlangsung.'
+          );
+          return;
+        }
+
+        if (!document.hidden && document.hasFocus()) {
+          baselineViewportRef.current = {
+            width: Math.max(baseW, currW),
+            height: Math.max(baseH, currH)
+          };
+        }
+      }, 220);
+    };
+
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+
+    const onCopyCutPaste = (e: ClipboardEvent) => {
+      e.preventDefault();
+      void triggerViolation(
+        'copy_paste',
+        `Aksi ${e.type.toUpperCase()} diblokir oleh sistem anti-contek.`
+      );
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      const key = e.key.toLowerCase();
+      const mod = e.ctrlKey || e.metaKey;
+      const isDevTools =
+        e.key === 'F12' ||
+        (mod && e.shiftKey && ['i', 'j', 'c', 'k'].includes(key)) ||
+        (mod && ['u', 'p', 's'].includes(key));
+      const isCopyShortcut = mod && ['c', 'x', 'v'].includes(key);
+
+      if (isDevTools) {
+        e.preventDefault();
+        void triggerViolation(
+          'devtools_shortcut',
+          `Shortcut terlarang (${e.key}) diblokir saat ujian.`
+        );
+      } else if (isCopyShortcut) {
+        e.preventDefault();
+        void triggerViolation(
+          'copy_paste',
+          `Shortcut Ctrl+${key.toUpperCase()} diblokir saat ujian.`
+        );
+      }
+    };
+
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('blur', onWindowBlur);
+    window.addEventListener('focus', onWindowFocus);
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+    window.addEventListener('resize', onWindowResize);
+    window.addEventListener('beforeunload', onBeforeUnload);
+    document.addEventListener('copy', onCopyCutPaste);
+    document.addEventListener('cut', onCopyCutPaste);
+    document.addEventListener('paste', onCopyCutPaste);
+    window.addEventListener('keydown', onKeyDown);
+
+    return () => {
+      if (blurCheckTimer !== null) window.clearTimeout(blurCheckTimer);
+      if (resizeCheckTimer !== null) window.clearTimeout(resizeCheckTimer);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('blur', onWindowBlur);
+      window.removeEventListener('focus', onWindowFocus);
+      document.removeEventListener('fullscreenchange', onFullscreenChange);
+      window.removeEventListener('resize', onWindowResize);
+      window.removeEventListener('beforeunload', onBeforeUnload);
+      document.removeEventListener('copy', onCopyCutPaste);
+      document.removeEventListener('cut', onCopyCutPaste);
+      document.removeEventListener('paste', onCopyCutPaste);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [isCompletedState, fullscreenBlockedByEnv, triggerViolation]);
 
   const sessionQuestions = useMemo(() => {
     if (!session || !Array.isArray(session.questionOrder)) return [];
     return session.questionOrder
-      .map(qId => (questions || []).find(q => q.id === qId))
+      .map(qId => effectiveQuestions.find(q => q.id === qId))
       .filter((q): q is Question => q !== undefined);
-  }, [session, questions]);
+  }, [session, effectiveQuestions]);
 
   const currentQuestion: Question | undefined = sessionQuestions[currentIndex];
   const currentAnswer: StudentAnswer | undefined = currentQuestion ? session?.answers[currentQuestion.id] : undefined;
+
+  // Enforce acakJawaban (option randomization) using session.optionsOrder
+  const displayedOptions = useMemo(() => {
+    if (!currentQuestion?.options) return [];
+    const order = session?.optionsOrder?.[currentQuestion.id];
+    if (!order || order.length === 0) return currentQuestion.options;
+    const posMap = new Map<string, number>(order.map((id, i) => [String(id), i]));
+    return [...currentQuestion.options].sort((a, b) => {
+      const pa = posMap.get(a.id) ?? 999;
+      const pb = posMap.get(b.id) ?? 999;
+      return Number(pa) - Number(pb);
+    });
+  }, [currentQuestion, session?.optionsOrder]);
+
+  const displayedMatchingOptions = useMemo(() => {
+    if (!currentQuestion) return [];
+    if (currentQuestion.shuffledMatches && currentQuestion.shuffledMatches.length > 0) {
+      return currentQuestion.shuffledMatches;
+    }
+    const fromSess = session?.matchingOptionsOrder?.[currentQuestion.id];
+    if (fromSess && fromSess.length > 0) return fromSess;
+    return (currentQuestion.matchingPairs || []).map(p => p.match).filter(Boolean);
+  }, [currentQuestion, session?.matchingOptionsOrder]);
 
   const handleSelectPGOption = (optionId: string) => {
     if (!currentQuestion) return;
@@ -426,8 +881,8 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit, o
     setSaveTime(new Date().toLocaleTimeString('id-ID'));
   };
 
-  const handleFinishSubmit = () => {
-    finishExamSession(sessionId, false);
+  const handleFinishSubmit = async () => {
+    await finishExamSession(sessionId, false);
     setShowConfirmModal(false);
     setIsExamFinished(true);
     confetti({
@@ -445,6 +900,24 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit, o
     const seconds = safeSecs % 60;
     return `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
   };
+
+  if (deviceEvictedMsg) {
+    return (
+      <div className="min-h-screen bg-[var(--cbt-bg-canvas)] flex items-center justify-center p-4">
+        <div className="bg-[var(--cbt-bg-card)] p-6 rounded-2xl border border-[var(--cbt-rose-border)] max-w-md text-center text-[var(--cbt-text-body)] shadow-xl space-y-4">
+          <Lock className="w-12 h-12 text-[var(--cbt-rose-text)] mx-auto" />
+          <h2 className="text-lg font-bold text-[var(--cbt-text-primary)]">Sesi Dialihkan ke Perangkat Baru</h2>
+          <p className="text-xs sm:text-sm text-[var(--cbt-text-secondary)] leading-relaxed">{deviceEvictedMsg}</p>
+          <button
+            onClick={completeAndReturnToLogin}
+            className="w-full py-2.5 px-5 bg-rose-600 hover:bg-rose-500 text-white text-sm font-bold rounded-xl"
+          >
+            Kembali ke Halaman Login
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   if (!exam) {
     return (
@@ -465,6 +938,45 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit, o
   }
 
   if (isCompletedState) {
+    if (isTerminatedByViolation) {
+      const reasonText =
+        terminationInfo?.message ||
+        session?.terminationReason ||
+        'Terdeteksi keluar dari browser, keluar mode layar penuh, atau mengaktifkan belah layar (split screen).';
+      return (
+        <div className="min-h-screen bg-[var(--cbt-bg-canvas)] flex items-center justify-center p-4">
+          <div className="bg-[var(--cbt-bg-card)] p-6 sm:p-8 rounded-2xl border border-[var(--cbt-rose-border)] max-w-md w-full text-center text-[var(--cbt-text-body)] shadow-xl space-y-4">
+            <div className="w-14 h-14 rounded-2xl bg-[var(--cbt-rose-bg)] border border-[var(--cbt-rose-border)] flex items-center justify-center mx-auto text-[var(--cbt-rose-text)]">
+              <ShieldAlert className="w-8 h-8" />
+            </div>
+            <div className="space-y-1.5">
+              <h2 className="text-lg font-bold text-[var(--cbt-rose-text)]">
+                Ujian Dihentikan Otomatis
+              </h2>
+              <p className="text-xs sm:text-sm text-[var(--cbt-text-secondary)] leading-relaxed">
+                Sesi ujian <strong className="text-[var(--cbt-text-primary)]">{exam.namaUjian}</strong> telah diselesaikan dan dikumpulkan otomatis karena terdeteksi pelanggaran aturan ujian:
+              </p>
+            </div>
+            <div className="p-3 bg-[var(--cbt-rose-bg)] border border-[var(--cbt-rose-border)] rounded-xl text-xs font-semibold text-[var(--cbt-rose-text)] leading-relaxed">
+              {reasonText}
+            </div>
+            <div className="p-3 bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)] rounded-xl text-xs text-[var(--cbt-text-secondary)] leading-relaxed">
+              Jawaban yang sudah Anda kerjakan tetap tersimpan aman. Anda hanya dapat mengikuti ujian kembali setelah{' '}
+              <strong className="text-[var(--cbt-text-primary)]">Super Admin</strong> atau{' '}
+              <strong className="text-[var(--cbt-text-primary)]">Operator CBT</strong> melakukan reset sesi ujian Anda.
+            </div>
+            <button
+              type="button"
+              onClick={completeAndReturnToLogin}
+              className="w-full py-2.5 px-5 bg-rose-600 hover:bg-rose-500 text-white text-xs sm:text-sm font-bold rounded-xl shadow-xs transition-all cursor-pointer"
+            >
+              Kembali ke Halaman Login
+            </button>
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div className="min-h-screen bg-[var(--cbt-bg-canvas)] flex items-center justify-center p-4">
         <div className="bg-[var(--cbt-bg-card)] p-6 sm:p-8 rounded-2xl border border-[var(--cbt-accent-border)] max-w-md w-full text-center text-[var(--cbt-text-body)] shadow-lg space-y-4">
@@ -475,7 +987,10 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit, o
             <h2 className="text-lg font-bold text-[var(--cbt-text-primary)]">Ujian Telah Selesai</h2>
             <p className="text-xs sm:text-sm text-[var(--cbt-text-secondary)] leading-relaxed">
               Alhamdulillah, seluruh jawaban Anda untuk ujian{' '}
-              <strong className="text-[var(--cbt-text-primary)]">{exam.namaUjian}</strong> telah berhasil dikumpulkan ke server.
+              <strong className="text-[var(--cbt-text-primary)]">{exam.namaUjian}</strong>{' '}
+              {isOnline
+                ? 'telah berhasil dikumpulkan dan dikoreksi oleh server.'
+                : 'telah disimpan aman di IndexedDB perangkat (Mode Luring) dan akan tersinkronisasi otomatis saat koneksi Wi-Fi terhubung.'}
             </p>
           </div>
           <div className="p-3 bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)] rounded-xl text-xs text-[var(--cbt-text-muted)]">
@@ -497,6 +1012,7 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit, o
   const answeredCount = (Object.values(session.answers) as StudentAnswer[]).filter(a => a.isAnswered).length;
   const flaggedCount = (Object.values(session.answers) as StudentAnswer[]).filter(a => a.isFlagged).length;
   const unansweredCount = (session.totalQuestions || sessionQuestions.length) - answeredCount;
+  const violationCount = session.violationCount || 0;
 
   const getFontSizeClass = () => {
     switch (fontSize) {
@@ -510,12 +1026,20 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit, o
   };
 
   return (
-    <div className="min-h-screen bg-[var(--cbt-bg-canvas)] text-[var(--cbt-text-body)] flex flex-col select-none antialiased overscroll-contain">
+    <div
+      onContextMenu={e => {
+        e.preventDefault();
+        void triggerViolation('copy_paste', 'Klik kanan diblokir pada lembar ujian.');
+      }}
+      className="min-h-screen bg-[var(--cbt-bg-canvas)] text-[var(--cbt-text-body)] flex flex-col select-none antialiased overscroll-contain"
+    >
       {/* Offline Alert Banner if Wi-Fi Drops on Phone */}
       {!isOnline && (
-        <div className="bg-rose-600 text-white px-4 py-2 text-xs font-bold flex items-center justify-center space-x-2 sticky top-0 z-50 animate-pulse">
-          <WifiOff className="w-4 h-4" />
-          <span>PERINGATAN WI-FI: Sambungan ke server terputus. Jawaban tetap tersimpan di HP. Segera hubungi proktor jika belum terhubung.</span>
+        <div className="bg-amber-600 text-white px-4 py-2 text-xs font-bold flex items-center justify-center space-x-2 sticky top-0 z-50">
+          <WifiOff className="w-4 h-4 shrink-0 animate-pulse" />
+          <span>
+            MODE UJIAN LURING (OFFLINE): Koneksi jaringan lokal terputus, soal &amp; jawaban tetap aman di Service Worker + IndexedDB. Anda dapat melanjutkan ujian hingga selesai.
+          </span>
         </div>
       )}
 
@@ -618,11 +1142,24 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit, o
               <span className="hidden xs:inline">Soal</span>
             </button>
 
+            {/* Anti-Cheat Violation Counter Pill */}
+            <div
+              className={`hidden sm:flex items-center space-x-1 px-2.5 py-1.5 rounded-xl text-xs font-bold border ${
+                violationCount > 0
+                  ? 'bg-[var(--cbt-rose-bg)] text-[var(--cbt-rose-text)] border-[var(--cbt-rose-border)]'
+                  : 'bg-[var(--cbt-bg-card)] text-[var(--cbt-accent-text)] border-[var(--cbt-accent-border)]'
+              }`}
+              title="Catatan integritas ujian (keluar tab / keluar layar penuh / copy-paste)"
+            >
+              <ShieldAlert className="w-3.5 h-3.5" />
+              <span className="font-mono">{violationCount}</span>
+            </div>
+
             {/* Fullscreen Button */}
             <button
               onClick={toggleFullscreen}
               className="p-2 rounded-xl bg-[var(--cbt-bg-card)] hover:bg-[var(--cbt-bg-elevated)] text-[var(--cbt-text-secondary)] hover:text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] transition-colors hidden sm:block"
-              title="Layar Penuh (Fullscreen)"
+              title="Layar Penuh (Fullscreen Wajib)"
             >
               {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
             </button>
@@ -671,14 +1208,17 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit, o
                   <span>{pendingQueueCount} di HP (Sinkronkan)</span>
                 </button>
               ) : isOnline ? (
-                <div className="flex items-center space-x-1.5 text-[10px] sm:text-[11px] text-[var(--cbt-accent-text)] bg-[var(--cbt-accent-soft)] border border-[var(--cbt-accent-border)] px-2 py-0.5 rounded-lg font-medium font-mono">
+                <div
+                  className="flex items-center space-x-1.5 text-[10px] sm:text-[11px] text-[var(--cbt-accent-text)] bg-[var(--cbt-accent-soft)] border border-[var(--cbt-accent-border)] px-2 py-0.5 rounded-lg font-medium font-mono"
+                  title={swStatus.swReady ? 'Service Worker & IndexedDB aktif menjaga cadangan luring' : 'Tersinkron di Server'}
+                >
                   <span className="w-2 h-2 rounded-full bg-[var(--cbt-accent)]" />
-                  <span>Tersinkron di Server</span>
+                  <span>{swStatus.swReady ? 'Tersinkron • Siap Luring' : 'Tersinkron di Server'}</span>
                 </div>
               ) : (
-                <div className="flex items-center space-x-1.5 text-[10px] sm:text-[11px] text-[var(--cbt-rose-text)] bg-[var(--cbt-rose-bg)] border border-[var(--cbt-rose-border)] px-2 py-0.5 rounded-lg font-medium font-mono">
-                  <WifiOff className="w-3 h-3 text-[var(--cbt-rose-text)]" />
-                  <span>Offline (Tersimpan Lokal)</span>
+                <div className="flex items-center space-x-1.5 text-[10px] sm:text-[11px] text-[var(--cbt-amber-text)] bg-[var(--cbt-amber-bg)] border border-[var(--cbt-amber-border)] px-2 py-0.5 rounded-lg font-medium font-mono">
+                  <Database className="w-3 h-3 text-[var(--cbt-amber-text)]" />
+                  <span>Luring (SW + IndexedDB)</span>
                 </div>
               )}
 
@@ -727,11 +1267,12 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit, o
 
                 {/* Question Interactive Options based on Type */}
 
-                {/* 1. Pilihan Ganda (Single Choice) */}
+                {/* 1. Pilihan Ganda (Single Choice - Shuffled when acakJawaban) */}
                 {currentQuestion.tipe === 'pilihan_ganda' && (
                   <div className="space-y-2.5">
-                    {currentQuestion.options?.map(opt => {
+                    {displayedOptions.map((opt, idx) => {
                       const isSelected = currentAnswer?.jawaban === opt.id;
+                      const displayLetter = exam.acakJawaban ? String.fromCharCode(65 + idx) : opt.id;
                       return (
                         <button
                           key={opt.id}
@@ -749,7 +1290,7 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit, o
                                 : 'bg-[var(--cbt-bg-card)] text-[var(--cbt-text-secondary)] border-[var(--cbt-border-strong)]'
                             }`}
                           >
-                            {opt.id}
+                            {displayLetter}
                           </span>
                           <span className={`pt-0.5 sm:pt-1 ${getFontSizeClass()}`}>{opt.text}</span>
                         </button>
@@ -758,15 +1299,16 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit, o
                   </div>
                 )}
 
-                {/* 2. Pilihan Ganda Kompleks (Multi Choice Checkboxes) */}
+                {/* 2. Pilihan Ganda Kompleks (Multi Choice Checkboxes - Shuffled when acakJawaban) */}
                 {currentQuestion.tipe === 'pilihan_ganda_kompleks' && (
                   <div className="space-y-2.5">
                     <div className="text-xs text-[var(--cbt-text-muted)] italic mb-1">
                       * Pilih satu atau lebih jawaban yang menurut Anda benar.
                     </div>
-                    {currentQuestion.options?.map(opt => {
+                    {displayedOptions.map((opt, idx) => {
                       const checkedArr: string[] = Array.isArray(currentAnswer?.jawaban) ? currentAnswer.jawaban : [];
                       const isChecked = checkedArr.includes(opt.id);
+                      const displayLetter = exam.acakJawaban ? String.fromCharCode(65 + idx) : opt.id;
                       return (
                         <button
                           key={opt.id}
@@ -784,7 +1326,7 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit, o
                                 : 'bg-[var(--cbt-bg-card)] text-[var(--cbt-text-secondary)] border-[var(--cbt-border-strong)]'
                             }`}
                           >
-                            {isChecked ? <Check className="w-4 h-4" /> : opt.id}
+                            {isChecked ? <Check className="w-4 h-4" /> : displayLetter}
                           </div>
                           <span className={`pt-0.5 ${getFontSizeClass()}`}>{opt.text}</span>
                         </button>
@@ -851,7 +1393,6 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit, o
                     </div>
                     <div className="space-y-2.5">
                       {currentQuestion.matchingPairs?.map((pair, idx) => {
-                        const allMatchOptions = currentQuestion.matchingPairs?.map(p => p.match) || [];
                         const selectedVal = currentAnswer?.jawaban?.[pair.id] || '';
                         return (
                           <div
@@ -868,7 +1409,7 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit, o
                                 className="w-full px-3 py-2.5 text-xs sm:text-sm bg-[var(--cbt-bg-card)] border border-[var(--cbt-border-strong)] text-[var(--cbt-text-primary)] rounded-lg focus:border-[var(--cbt-accent)] focus:outline-none"
                               >
                                 <option value="">-- Pilih Pasangan Jawaban --</option>
-                                {allMatchOptions.map((opt, oIdx) => (
+                                {displayedMatchingOptions.map((opt, oIdx) => (
                                   <option key={oIdx} value={opt}>
                                     {opt}
                                   </option>
@@ -1338,6 +1879,70 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit, o
                 <span>Unduh Berkas Jawaban (.cbt)</span>
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Mandatory Fullscreen Guard Overlay */}
+      {fullscreenRequiredOverlay && !fullscreenBlockedByEnv && !isCompletedState && (
+        <div className="fixed inset-0 bg-black/85 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+          <div className="bg-[var(--cbt-bg-card)] rounded-3xl shadow-2xl max-w-md w-full p-6 border border-[var(--cbt-accent-border)] text-center space-y-4">
+            <div className="w-14 h-14 rounded-2xl bg-[var(--cbt-accent-soft)] border border-[var(--cbt-accent-border)] flex items-center justify-center mx-auto text-[var(--cbt-accent-text)]">
+              <Maximize2 className="w-7 h-7" />
+            </div>
+            <div className="space-y-1.5">
+              <h3 className="text-lg font-bold text-[var(--cbt-text-primary)]">
+                Mode Layar Penuh Wajib Aktif
+              </h3>
+              <p className="text-xs sm:text-sm text-[var(--cbt-text-secondary)] leading-relaxed">
+                Selama ujian berlangsung, Anda dilarang keluar dari browser, berpindah tab, keluar layar penuh, atau membelah layar (split screen). Jika terdeteksi, ujian akan <strong>otomatis langsung selesai</strong> dan hanya dapat diulang setelah di-reset oleh Super Admin / Operator CBT.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                void enterMandatoryFullscreen();
+              }}
+              className="w-full py-3 px-5 bg-[var(--cbt-accent)] hover:bg-[var(--cbt-accent-hover)] text-white text-sm font-bold rounded-xl shadow-md transition-all cursor-pointer"
+            >
+              Aktifkan Layar Penuh &amp; Mulai Ujian
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Anti-Cheat Violation Warning Modal */}
+      {violationWarning && !isCompletedState && (
+        <div className="fixed inset-0 bg-black/70 backdrop-blur-xs flex items-center justify-center z-50 p-4">
+          <div className="bg-[var(--cbt-bg-card)] rounded-2xl shadow-2xl max-w-md w-full p-6 border border-[var(--cbt-rose-border)] space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="p-2.5 rounded-xl bg-[var(--cbt-rose-bg)] text-[var(--cbt-rose-text)] border border-[var(--cbt-rose-border)] shrink-0">
+                <ShieldAlert className="w-6 h-6" />
+              </div>
+              <div className="space-y-1">
+                <h3 className="text-base font-bold text-[var(--cbt-rose-text)]">
+                  Peringatan Pelanggaran (#{violationWarning.count})
+                </h3>
+                <p className="text-xs text-[var(--cbt-text-secondary)] leading-relaxed">
+                  {violationWarning.message}
+                </p>
+                <p className="text-[11px] text-[var(--cbt-text-muted)] pt-1">
+                  Pelanggaran ini telah dikirim secara langsung (real-time) ke layar Monitoring Live Proktor/Pengawas.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setViolationWarning(null);
+                if (!fullscreenBlockedByEnv && !document.fullscreenElement) {
+                  void enterMandatoryFullscreen();
+                }
+              }}
+              className="w-full py-2.5 px-4 bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold rounded-xl transition-colors"
+            >
+              Saya Mengerti &amp; Kembali Mengerjakan Ujian
+            </button>
           </div>
         </div>
       )}

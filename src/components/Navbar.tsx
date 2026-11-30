@@ -3,6 +3,8 @@ import { useCBT } from '../context/CBTContext';
 import { UserRole } from '../types';
 import { offlineSyncManager } from '../utils/offlineSyncManager';
 import { ThemeSwitcher } from './ThemeSwitcher';
+import { PWAInstallButton } from './PWAInstallButton';
+import { useServiceWorkerStatus } from '../hooks/useOnlineStatus';
 import {
   School,
   Clock,
@@ -38,6 +40,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onToggleSidebar, isSidebarOpen }
   const [showNetworkInfo, setShowNetworkInfo] = useState<boolean>(false);
   const [totalPendingCount, setTotalPendingCount] = useState<number>(0);
   const [isSyncingGlobal, setIsSyncingGlobal] = useState<boolean>(false);
+  const swStatus = useServiceWorkerStatus();
 
   // Check pending offline queues across all sessions
   const refreshPendingCount = useCallback(async () => {
@@ -236,6 +239,12 @@ export const Navbar: React.FC<NavbarProps> = ({ onToggleSidebar, isSidebarOpen }
                       </span>
                     </div>
                     <div className="flex items-center justify-between">
+                      <span className="text-[var(--cbt-text-muted)]">Service Worker (Luring):</span>
+                      <span className={`font-semibold ${swStatus.swReady ? 'text-[var(--cbt-accent-text)]' : 'text-[var(--cbt-text-secondary)]'}`}>
+                        {swStatus.swReady ? 'Aktif (Cache Siap)' : swStatus.supported ? 'Menyiapkan Cache...' : 'Tidak Didukung'}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between">
                       <span className="text-[var(--cbt-text-muted)]">Penyimpanan Lokal:</span>
                       <span className="text-[var(--cbt-accent-text)] font-mono font-semibold">IndexedDB + localStorage</span>
                     </div>
@@ -276,8 +285,11 @@ export const Navbar: React.FC<NavbarProps> = ({ onToggleSidebar, isSidebarOpen }
             </div>
           </div>
 
-          {/* Right: Theme Switcher, Quick Role Switcher, Mobile Network & User Profile */}
+          {/* Right: Theme Switcher, PWA Install, Mobile Network & User Profile */}
           <div className="flex items-center space-x-2">
+            {/* In-App PWA Install Button */}
+            <PWAInstallButton compact />
+
             {/* Theme Picker */}
             <ThemeSwitcher />
 

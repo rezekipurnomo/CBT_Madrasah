@@ -24,6 +24,7 @@ import {
 export const GradingAndAnalysis: React.FC = () => {
   const {
     exams,
+    classes,
     examResults,
     examSessions,
     questions,
@@ -33,6 +34,7 @@ export const GradingAndAnalysis: React.FC = () => {
   } = useCBT();
 
   const [selectedExamId, setSelectedExamId] = useState<string>(exams[0]?.id || '');
+  const [selectedClass, setSelectedClass] = useState<string>('all');
   const [activeTab, setActiveTab] = useState<'rekap' | 'essay' | 'analisis'>('rekap');
   const [searchQuery, setSearchQuery] = useState<string>('');
 
@@ -46,7 +48,42 @@ export const GradingAndAnalysis: React.FC = () => {
     s => s.examId === activeExam?.id
   );
   const examQuestions = questions.filter(q => q.bankId === activeExam?.bankId);
-  const selectedResultForGrading = examResultList.find(r => r.id === selectedResultId) || null;
+
+  // Build unique class list for current exam (from master classes, exam targets, and actual results)
+  const classOptions = React.useMemo(() => {
+    const map = new Map<string, string>();
+    const register = (name?: string) => {
+      const clean = (name || '').trim();
+      if (!clean) return;
+      const key = clean.toLowerCase();
+      if (!map.has(key)) map.set(key, clean);
+    };
+    if (Array.isArray(activeExam?.targetClassNames) && activeExam.targetClassNames.length > 0) {
+      activeExam.targetClassNames.forEach(register);
+    } else if (Array.isArray(activeExam?.targetClassIds) && activeExam.targetClassIds.length > 0) {
+      classes
+        .filter(c => activeExam.targetClassIds.includes(c.id))
+        .forEach(c => register(c.namaKelas));
+    } else {
+      classes.forEach(c => register(c.namaKelas));
+    }
+    examResultList.forEach(r => register(r.namaKelas));
+    return Array.from(map.values()).sort((a, b) => a.localeCompare(b, 'id'));
+  }, [classes, activeExam, examResultList]);
+
+  const effectiveSelectedClass =
+    selectedClass === 'all' ||
+    classOptions.some(c => c.toLowerCase() === selectedClass.trim().toLowerCase())
+      ? selectedClass
+      : 'all';
+
+  const classScopedResults = React.useMemo(() => {
+    if (effectiveSelectedClass === 'all') return examResultList;
+    const target = effectiveSelectedClass.trim().toLowerCase();
+    return examResultList.filter(r => (r.namaKelas || '').trim().toLowerCase() === target);
+  }, [examResultList, effectiveSelectedClass]);
+
+  const selectedResultForGrading = classScopedResults.find(r => r.id === selectedResultId) || null;
 
   // Psychometric Analysis calculation
   const itemAnalyses = calculateItemAnalysis(examQuestions, examSessionList);
@@ -57,21 +94,42 @@ export const GradingAndAnalysis: React.FC = () => {
     return Number.isFinite(n) ? n : 0;
   };
 
-  const totalSubmissions = examResultList.length;
+  const totalSubmissions = classScopedResults.length;
   const avgScore = totalSubmissions > 0
-    ? Math.round(examResultList.reduce((acc, r) => acc + getNumericScore(r.nilaiAkhir), 0) / totalSubmissions)
+    ? Math.round(classScopedResults.reduce((acc, r) => acc + getNumericScore(r.nilaiAkhir), 0) / totalSubmissions)
     : 0;
   const highestScore = totalSubmissions > 0
-    ? Math.max(...examResultList.map(r => getNumericScore(r.nilaiAkhir)))
+    ? Math.max(...classScopedResults.map(r => getNumericScore(r.nilaiAkhir)))
     : 0;
   const lowestScore = totalSubmissions > 0
-    ? Math.min(...examResultList.map(r => getNumericScore(r.nilaiAkhir)))
+    ? Math.min(...classScopedResults.map(r => getNumericScore(r.nilaiAkhir)))
     : 0;
-  const passedCount = examResultList.filter(r => r.statusLulus === 'LULUS').length;
+  const passedCount = classScopedResults.filter(r => r.statusLulus === 'LULUS').length;
   const passRate = totalSubmissions > 0 ? Math.round((passedCount / totalSubmissions) * 100) : 0;
 
+  // Per-class summary metrics (for "Seluruh Kelas" overview selector)
+  const perClassSummary = React.useMemo(() => {
+    return classOptions.map(className => {
+      const target = className.trim().toLowerCase();
+      const rows = examResultList.filter(r => (r.namaKelas || '').trim().toLowerCase() === target);
+      const count = rows.length;
+      const avg =
+        count > 0
+          ? Math.round(rows.reduce((acc, r) => acc + getNumericScore(r.nilaiAkhir), 0) / count)
+          : 0;
+      const passed = rows.filter(r => r.statusLulus === 'LULUS').length;
+      return {
+        className,
+        count,
+        avg,
+        passed,
+        passRate: count > 0 ? Math.round((passed / count) * 100) : 0
+      };
+    });
+  }, [classOptions, examResultList]);
+
   // Filtered results
-  const filteredResults = examResultList.filter(r => {
+  const filteredResults = classScopedResults.filter(r => {
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
       return (
@@ -86,10 +144,26 @@ export const GradingAndAnalysis: React.FC = () => {
   // Essay questions in active exam
   const essayQuestions = examQuestions.filter(q => q.tipe === 'essay');
 
+  const activeClassLabel = effectiveSelectedClass === 'all' ? 'Seluruh Kelas' : effectiveSelectedClass;
+
+  const handleExportExcel = () => {
+    if (!activeExam) return;
+    if (classScopedResults.length === 0) {
+      showToast(`Belum ada data nilai siswa untuk ${activeClassLabel}.`, 'warning');
+      return;
+    }
+    exportResultsToExcel(classScopedResults, activeExam.namaUjian || 'Ujian', activeClassLabel);
+    showToast(`Rekap Nilai Excel (${activeClassLabel}) berhasil diexport!`, 'success');
+  };
+
   const handleExportPDF = () => {
     if (!activeExam) return;
-    generateRekapNilaiPDF(activeExam, examResultList, madrasah);
-    showToast('Rekap Nilai PDF berhasil di-generate!', 'success');
+    if (classScopedResults.length === 0) {
+      showToast(`Belum ada data nilai siswa untuk ${activeClassLabel}.`, 'warning');
+      return;
+    }
+    generateRekapNilaiPDF(activeExam, classScopedResults, madrasah, activeClassLabel);
+    showToast(`Rekap Nilai PDF (${activeClassLabel}) berhasil di-generate!`, 'success');
   };
 
   return (
@@ -108,18 +182,41 @@ export const GradingAndAnalysis: React.FC = () => {
           </div>
         </div>
 
-        {/* Exam Picker */}
-        <div className="flex items-center space-x-2">
+        {/* Exam & Class Pickers */}
+        <div className="flex flex-wrap items-center gap-2">
           <select
             value={selectedExamId}
-            onChange={e => setSelectedExamId(e.target.value)}
+            onChange={e => {
+              setSelectedExamId(e.target.value);
+              setSelectedClass('all');
+            }}
             className="px-3 py-2 text-xs font-bold bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] rounded-xl focus:border-[var(--cbt-accent)] focus:outline-none"
+            aria-label="Pilih Ujian"
           >
             {exams.map(e => (
               <option key={e.id} value={e.id}>
                 {e.namaUjian} ({e.subjectName})
               </option>
             ))}
+          </select>
+
+          <select
+            value={effectiveSelectedClass}
+            onChange={e => setSelectedClass(e.target.value)}
+            className="px-3 py-2 text-xs font-bold bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] rounded-xl focus:border-[var(--cbt-accent)] focus:outline-none"
+            aria-label="Pilih Kelas Rekap Nilai"
+          >
+            <option value="all">Seluruh Kelas ({examResultList.length} Siswa)</option>
+            {classOptions.map(className => {
+              const count = examResultList.filter(
+                r => (r.namaKelas || '').trim().toLowerCase() === className.trim().toLowerCase()
+              ).length;
+              return (
+                <option key={className} value={className}>
+                  Kelas {className} ({count} Siswa)
+                </option>
+              );
+            })}
           </select>
         </div>
       </div>
@@ -196,7 +293,7 @@ export const GradingAndAnalysis: React.FC = () => {
         {/* Action Export Buttons */}
         <div className="flex items-center space-x-2 pb-2 shrink-0">
           <button
-            onClick={() => exportResultsToExcel(examResultList, activeExam?.namaUjian || 'Ujian')}
+            onClick={handleExportExcel}
             className="flex items-center space-x-1 px-3 py-1.5 bg-[var(--cbt-bg-card)] hover:bg-[var(--cbt-bg-elevated)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] text-xs font-semibold rounded-xl transition-colors"
           >
             <FileSpreadsheet className="w-3.5 h-3.5 text-[var(--cbt-accent-text)]" />
@@ -215,7 +312,77 @@ export const GradingAndAnalysis: React.FC = () => {
       {/* TAB 1: Rekap Nilai Table */}
       {activeTab === 'rekap' && (
         <div className="bg-[var(--cbt-bg-card)] p-5 rounded-2xl shadow-xs border border-[var(--cbt-border)] space-y-4">
-          <div className="flex items-center justify-between">
+          {/* Quick Class Choice Cards / Selector */}
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-bold text-[var(--cbt-text-primary)]">
+                <Filter className="w-3.5 h-3.5 text-[var(--cbt-accent-text)]" />
+                <span>Pilihan Rekap Nilai:</span>
+                <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-[var(--cbt-accent-soft)] text-[var(--cbt-accent-text)] border border-[var(--cbt-accent-border)]">
+                  {activeClassLabel}
+                </span>
+              </div>
+              {effectiveSelectedClass !== 'all' && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedClass('all')}
+                  className="text-[11px] font-semibold text-[var(--cbt-accent-text)] hover:underline cursor-pointer"
+                >
+                  Tampilkan Seluruh Kelas
+                </button>
+              )}
+            </div>
+
+            {perClassSummary.length > 0 && (
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setSelectedClass('all')}
+                  className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                    effectiveSelectedClass === 'all'
+                      ? 'bg-[var(--cbt-accent-soft)] border-[var(--cbt-accent-border)] shadow-xs'
+                      : 'bg-[var(--cbt-bg-subtle)] border-[var(--cbt-border)] hover:border-[var(--cbt-border-strong)]'
+                  }`}
+                >
+                  <div className="text-[11px] font-bold text-[var(--cbt-text-primary)] truncate">
+                    Seluruh Kelas
+                  </div>
+                  <div className="text-[10px] text-[var(--cbt-text-muted)] font-mono mt-0.5">
+                    {examResultList.length} Siswa Selesai
+                  </div>
+                </button>
+                {perClassSummary.map(item => {
+                  const isSelected =
+                    effectiveSelectedClass !== 'all' &&
+                    effectiveSelectedClass.trim().toLowerCase() === item.className.trim().toLowerCase();
+                  return (
+                    <button
+                      key={item.className}
+                      type="button"
+                      onClick={() => setSelectedClass(item.className)}
+                      className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                        isSelected
+                          ? 'bg-[var(--cbt-accent-soft)] border-[var(--cbt-accent-border)] shadow-xs'
+                          : 'bg-[var(--cbt-bg-subtle)] border-[var(--cbt-border)] hover:border-[var(--cbt-border-strong)]'
+                      }`}
+                    >
+                      <div className="text-[11px] font-bold text-[var(--cbt-text-primary)] truncate">
+                        {item.className}
+                      </div>
+                      <div className="flex items-center justify-between text-[10px] font-mono mt-0.5">
+                        <span className="text-[var(--cbt-text-muted)]">{item.count} Siswa</span>
+                        <span className="font-bold text-[var(--cbt-accent-text)]">
+                          {item.count > 0 ? `Avg ${item.avg}` : '-'}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="relative w-full max-w-sm">
               <Search className="w-3.5 h-3.5 text-[var(--cbt-text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
@@ -225,6 +392,24 @@ export const GradingAndAnalysis: React.FC = () => {
                 placeholder="Cari siswa, NISN, atau kelas..."
                 className="w-full pl-9 pr-3 py-2 text-xs bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] rounded-xl text-[var(--cbt-text-primary)] placeholder-[var(--cbt-text-muted)] focus:outline-none focus:border-[var(--cbt-accent)]"
               />
+            </div>
+
+            <div className="flex items-center gap-2">
+              <label className="text-[11px] font-semibold text-[var(--cbt-text-muted)] whitespace-nowrap">
+                Filter Kelas:
+              </label>
+              <select
+                value={effectiveSelectedClass}
+                onChange={e => setSelectedClass(e.target.value)}
+                className="px-3 py-2 text-xs font-semibold bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] rounded-xl focus:border-[var(--cbt-accent)] focus:outline-none"
+              >
+                <option value="all">Seluruh Kelas</option>
+                {classOptions.map(className => (
+                  <option key={className} value={className}>
+                    {className}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
 
@@ -317,9 +502,12 @@ export const GradingAndAnalysis: React.FC = () => {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             {/* Students list */}
             <div className="bg-[var(--cbt-bg-card)] p-4 rounded-2xl border border-[var(--cbt-border)] shadow-xs space-y-2">
-              <h3 className="text-xs font-bold text-[var(--cbt-text-primary)] pb-2 border-b border-[var(--cbt-border)]">Daftar Lembar Jawaban Siswa</h3>
+              <div className="flex items-center justify-between pb-2 border-b border-[var(--cbt-border)]">
+                <h3 className="text-xs font-bold text-[var(--cbt-text-primary)]">Daftar Lembar Jawaban Siswa</h3>
+                <span className="text-[10px] font-semibold text-[var(--cbt-accent-text)]">{activeClassLabel}</span>
+              </div>
               <div className="space-y-1.5 max-h-[500px] overflow-y-auto">
-                {examResultList.map(r => (
+                {classScopedResults.map(r => (
                   <div
                     key={r.id}
                     onClick={() => setSelectedResultId(r.id)}

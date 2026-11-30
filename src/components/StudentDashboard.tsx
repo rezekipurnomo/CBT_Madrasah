@@ -1,8 +1,10 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useCBT } from '../context/CBTContext';
 import { Exam, ExamSession } from '../types';
 import { ExamRunner } from './ExamRunner';
 import { MobileWifiGuideModal } from './MobileWifiGuideModal';
+import { offlineSyncManager } from '../utils/offlineSyncManager';
+import { useOnlineStatus, useServiceWorkerStatus } from '../hooks/useOnlineStatus';
 import {
   CalendarCheck,
   Award,
@@ -20,7 +22,10 @@ import {
   GraduationCap,
   Layers,
   ChevronRight,
-  AlertCircle
+  AlertCircle,
+  Database,
+  ShieldCheck,
+  ShieldAlert
 } from 'lucide-react';
 
 interface StudentDashboardProps {
@@ -36,9 +41,13 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onStartExam 
     examSessions,
     madrasah,
     startExam,
+    cacheExamOffline,
     logout,
     showToast
   } = useCBT();
+  const isOnline = useOnlineStatus();
+  const swStatus = useServiceWorkerStatus();
+  const [cachedExamIds, setCachedExamIds] = useState<string[]>([]);
 
   // Find the student profile matching currentUser
   const currentStudent = useMemo(() => {
@@ -121,6 +130,24 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onStartExam 
     return availableExams.filter(exam => !studentResults.some(r => r.examId === exam.id));
   }, [availableExams, studentResults]);
 
+  // Pre-cache all active exams & questions into IndexedDB so students can continue offline if Wi-Fi drops
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const activeList = availableExams.filter(e => e.status === 'aktif');
+      for (const ex of activeList) {
+        await cacheExamOffline(ex.id);
+      }
+      const allCached = await offlineSyncManager.getAllCachedExams();
+      if (!cancelled) {
+        setCachedExamIds(allCached.map(c => c.examId));
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [availableExams, cacheExamOffline]);
+
   const getExistingSession = (examId: string) => {
     if (!currentStudent) return undefined;
     const directKey = `sess-${currentStudent.id}-${examId}`;
@@ -132,7 +159,21 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onStartExam 
     );
   };
 
+  const requestFullscreenOnGesture = () => {
+    try {
+      const docEl = document.documentElement;
+      if (!document.fullscreenElement && typeof docEl.requestFullscreen === 'function') {
+        docEl.requestFullscreen().catch(() => {
+          // Ditangani oleh ExamRunner fallback jika iframe / browser memblokir
+        });
+      }
+    } catch {
+      // Abaikan jika browser memblokir fullscreen
+    }
+  };
+
   const launchExamRunner = (examId: string, token: string) => {
+    requestFullscreenOnGesture();
     if (onStartExam) {
       onStartExam(examId, token);
     } else {
@@ -141,14 +182,47 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onStartExam 
     }
   };
 
-  const handleStartExamClick = (exam: Exam) => {
+  const [deviceLockAlert, setDeviceLockAlert] = useState<string>('');
+  const [violationLockAlert, setViolationLockAlert] = useState<string>('');
+  const [isStartingExam, setIsStartingExam] = useState<boolean>(false);
+
+  const handleStartExamClick = async (exam: Exam) => {
+    setDeviceLockAlert('');
+    setViolationLockAlert('');
     const existingSession = getExistingSession(exam.id);
+
+    if (
+      existingSession &&
+      (existingSession.status === 'selesai' || existingSession.status === 'waktu_habis')
+    ) {
+      if (existingSession.terminatedByViolation) {
+        const msg =
+          existingSession.terminationReason ||
+          'Ujian Anda telah dihentikan otomatis karena keluar browser/fullscreen atau belah layar. Hubungi Super Admin atau Operator CBT untuk mereset sesi ujian agar dapat mengikuti ujian kembali.';
+        setViolationLockAlert(msg);
+        showToast(msg, 'error');
+      } else {
+        showToast('Anda sudah menyelesaikan ujian ini.', 'info');
+      }
+      return;
+    }
 
     if (existingSession && existingSession.status === 'sedang_mengerjakan') {
       if (currentStudent) {
-        startExam(exam.id, existingSession.tokenUsed || exam.token, currentStudent.id);
+        setIsStartingExam(true);
+        const res = await startExam(exam.id, existingSession.tokenUsed || '', currentStudent.id);
+        setIsStartingExam(false);
+        if (!res.success) {
+          if (res.code === 'DEVICE_LOCKED') {
+            setDeviceLockAlert(res.message);
+          } else if (res.code === 'TERMINATED_BY_VIOLATION') {
+            setViolationLockAlert(res.message);
+          }
+          showToast(res.message, 'error');
+          return;
+        }
       }
-      launchExamRunner(exam.id, existingSession.tokenUsed || exam.token);
+      launchExamRunner(exam.id, existingSession.tokenUsed || '');
       return;
     }
 
@@ -157,8 +231,15 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onStartExam 
         showToast('Profil siswa tidak ditemukan.', 'error');
         return;
       }
-      const res = startExam(exam.id, '', currentStudent.id);
+      setIsStartingExam(true);
+      const res = await startExam(exam.id, '', currentStudent.id);
+      setIsStartingExam(false);
       if (!res.success) {
+        if (res.code === 'DEVICE_LOCKED') {
+          setDeviceLockAlert(res.message);
+        } else if (res.code === 'TERMINATED_BY_VIOLATION') {
+          setViolationLockAlert(res.message);
+        }
         showToast(res.message, 'error');
         return;
       }
@@ -171,7 +252,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onStartExam 
     setInputToken('');
   };
 
-  const handleConfirmToken = (e: React.FormEvent) => {
+  const handleConfirmToken = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedExamForToken) return;
     if (!currentStudent) {
@@ -179,17 +260,27 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onStartExam 
       return;
     }
 
-    const res = startExam(selectedExamForToken.id, inputToken, currentStudent.id);
+    setIsStartingExam(true);
+    const res = await startExam(selectedExamForToken.id, inputToken, currentStudent.id);
+    setIsStartingExam(false);
+
     if (!res.success) {
+      if (res.code === 'DEVICE_LOCKED') {
+        setDeviceLockAlert(res.message);
+        setSelectedExamForToken(null);
+      } else if (res.code === 'TERMINATED_BY_VIOLATION') {
+        setViolationLockAlert(res.message);
+        setSelectedExamForToken(null);
+      }
       showToast(res.message, 'error');
       return;
     }
 
     const examId = selectedExamForToken.id;
     const examTitle = selectedExamForToken.namaUjian;
-    const token = selectedExamForToken.token;
+    const usedTok = inputToken.trim().toUpperCase();
     setSelectedExamForToken(null);
-    launchExamRunner(examId, token);
+    launchExamRunner(examId, usedTok);
     showToast(`Token valid! Selamat mengerjakan ujian ${examTitle}.`, 'success');
   };
 
@@ -545,25 +636,82 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onStartExam 
         )}
       </div>
 
+      {/* Device Lock Warning Banner (Server-Side Session Lock) */}
+      {deviceLockAlert && (
+        <div className="p-4 bg-[var(--cbt-rose-bg)] border border-[var(--cbt-rose-border)] rounded-2xl flex items-start justify-between gap-3 text-xs text-[var(--cbt-rose-text)] shadow-xs">
+          <div className="flex items-start gap-2.5">
+            <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
+            <div className="space-y-1">
+              <div className="font-bold text-sm">Sesi Terkunci di Perangkat Lain</div>
+              <p className="leading-relaxed">{deviceLockAlert}</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setDeviceLockAlert('')}
+            className="px-2 py-1 rounded-lg hover:bg-black/10 font-bold"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
+      {/* Violation Auto-Termination Banner */}
+      {violationLockAlert && (
+        <div className="p-4 bg-[var(--cbt-rose-bg)] border border-[var(--cbt-rose-border)] rounded-2xl flex items-start justify-between gap-3 text-xs text-[var(--cbt-rose-text)] shadow-xs">
+          <div className="flex items-start gap-2.5">
+            <ShieldAlert className="w-5 h-5 shrink-0 mt-0.5" />
+            <div className="space-y-1">
+              <div className="font-bold text-sm">Ujian Dihentikan Otomatis (Pelanggaran Layar)</div>
+              <p className="leading-relaxed">{violationLockAlert}</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setViolationLockAlert('')}
+            className="px-2 py-1 rounded-lg hover:bg-black/10 font-bold"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
       {/* Available & Upcoming Exams Section */}
       <div className="space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center space-x-2">
             <CalendarCheck className="w-4 h-4 text-[var(--cbt-accent-text)]" />
             <h2 className="text-sm font-bold text-[var(--cbt-text-primary)] uppercase tracking-wider">Jadwal Ujian Tersedia & Mendatang</h2>
           </div>
-          <span className="text-xs font-mono text-[var(--cbt-text-muted)]">
-            {availableExams.length} Mata Ujian Terdaftar
-          </span>
+          <div className="flex items-center space-x-2">
+            <span
+              className="inline-flex items-center space-x-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[var(--cbt-accent-soft)] text-[var(--cbt-accent-text)] border border-[var(--cbt-accent-border)]"
+              title="Service Worker & IndexedDB menyimpan soal dan jawaban secara lokal jika koneksi Wi-Fi terputus"
+            >
+              <Database className="w-3 h-3" />
+              <span>
+                {swStatus.swReady
+                  ? 'Mode Luring Siap (SW + IndexedDB)'
+                  : 'Cache Lokal IndexedDB Aktif'}
+              </span>
+            </span>
+            <span className="text-xs font-mono text-[var(--cbt-text-muted)]">
+              {availableExams.length} Mata Ujian Terdaftar
+            </span>
+          </div>
         </div>
 
         {availableExams.length > 0 ? (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {availableExams.map(exam => {
-              const isCompleted = studentResults.some(
-                r => r.examId === exam.id
-              );
               const existingSession = getExistingSession(exam.id);
+              const isSessionFinished =
+                existingSession?.status === 'selesai' || existingSession?.status === 'waktu_habis';
+              const isTerminatedByViolation = Boolean(
+                isSessionFinished && existingSession?.terminatedByViolation
+              );
+              const isCompleted =
+                studentResults.some(r => r.examId === exam.id) || isSessionFinished;
               const isInProgress = !isCompleted && existingSession?.status === 'sedang_mengerjakan';
               const isAktif = exam.status === 'aktif';
 
@@ -577,7 +725,12 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onStartExam 
                       <span className="text-[10px] font-mono font-bold bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-secondary)] border border-[var(--cbt-border-strong)] px-2 py-0.5 rounded">
                         {exam.kodeUjian}
                       </span>
-                      {isCompleted ? (
+                      {isTerminatedByViolation ? (
+                        <span className="px-2.5 py-0.5 rounded text-[10px] font-bold bg-[var(--cbt-rose-bg)] text-[var(--cbt-rose-text)] border border-[var(--cbt-rose-border)] flex items-center gap-1">
+                          <ShieldAlert className="w-3.5 h-3.5" />
+                          Dihentikan (Pelanggaran)
+                        </span>
+                      ) : isCompleted ? (
                         <span className="px-2.5 py-0.5 rounded text-[10px] font-bold bg-[var(--cbt-blue-bg)] text-[var(--cbt-blue-text)] border border-[var(--cbt-blue-border)] flex items-center gap-1">
                           <CheckCircle2 className="w-3.5 h-3.5" />
                           Sudah Selesai
@@ -619,18 +772,46 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onStartExam 
                     </div>
                   </div>
 
-                  {isCompleted ? (
+                  {isTerminatedByViolation ? (
+                    <div className="p-3 bg-[var(--cbt-rose-bg)] border border-[var(--cbt-rose-border)] rounded-xl text-center text-xs text-[var(--cbt-rose-text)] space-y-1">
+                      <div className="font-bold">Ujian Dihentikan Otomatis &amp; Terkunci</div>
+                      <p className="text-[11px] leading-relaxed">
+                        {existingSession?.terminationReason ||
+                          'Terdeteksi keluar browser / fullscreen atau belah layar.'}{' '}
+                        Hubungi <strong>Super Admin</strong> atau <strong>Operator CBT</strong> untuk reset sesi agar bisa ujian kembali.
+                      </p>
+                    </div>
+                  ) : isCompleted ? (
                     <div className="p-3 bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)] rounded-xl text-center text-xs text-[var(--cbt-text-muted)]">
                       Hasil lembar jawaban Anda telah tersimpan di server.
                     </div>
                   ) : isAktif ? (
-                    <button
-                      onClick={() => handleStartExamClick(exam)}
-                      className="w-full py-3 bg-[var(--cbt-accent)] hover:bg-[var(--cbt-accent-hover)] text-white text-xs font-bold rounded-xl shadow-sm flex items-center justify-center space-x-2 transition-all active:scale-98 min-h-[44px]"
-                    >
-                      <Play className="w-3.5 h-3.5 fill-white" />
-                      <span>{isInProgress ? 'Lanjutkan Kerjakan Ujian' : 'Mulai Kerjakan Ujian'}</span>
-                    </button>
+                      <div className="space-y-2">
+                        {cachedExamIds.includes(exam.id) && (
+                          <div className="flex items-center justify-center space-x-1.5 text-[11px] font-semibold text-[var(--cbt-accent-text)]">
+                            <ShieldCheck className="w-3.5 h-3.5" />
+                            <span>
+                              {isOnline
+                                ? 'Paket soal tersimpan di IndexedDB (Siap dikerjakan luring jika Wi-Fi putus)'
+                                : 'Mode Luring Aktif — Paket soal siap dari IndexedDB'}
+                            </span>
+                          </div>
+                        )}
+                        <button
+                          onClick={() => handleStartExamClick(exam)}
+                          disabled={isStartingExam}
+                          className="w-full py-3 bg-[var(--cbt-accent)] hover:bg-[var(--cbt-accent-hover)] disabled:opacity-60 text-white text-xs font-bold rounded-xl shadow-sm flex items-center justify-center space-x-2 transition-all active:scale-98 min-h-[44px]"
+                        >
+                          <Play className="w-3.5 h-3.5 fill-white" />
+                          <span>
+                            {isStartingExam
+                              ? 'Memverifikasi Server & Kunci Perangkat...'
+                              : isInProgress
+                              ? 'Lanjutkan Kerjakan Ujian'
+                              : 'Mulai Kerjakan Ujian'}
+                          </span>
+                        </button>
+                      </div>
                   ) : (
                     <button
                       disabled

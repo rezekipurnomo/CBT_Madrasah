@@ -29,6 +29,9 @@ import {
 export const ServerLanSettings: React.FC = () => {
   const {
     madrasah,
+    serverInfo,
+    wsConnected,
+    refreshServerInfo,
     activityLogs,
     createBackup,
     restoreFromJSON,
@@ -36,22 +39,40 @@ export const ServerLanSettings: React.FC = () => {
     showToast
   } = useCBT();
 
-  const [pingLatency, setPingLatency] = useState<number>(3);
+  const [pingLatency, setPingLatency] = useState<number>(2);
   const [isPinging, setIsPinging] = useState<boolean>(false);
   const [copiedUrl, setCopiedUrl] = useState<boolean>(false);
   const [showMobileModal, setShowMobileModal] = useState<boolean>(false);
+  const [showResetConfirm, setShowResetConfirm] = useState<boolean>(false);
 
-  const serverUrl = window.location.origin.includes('localhost')
-    ? `http://${madrasah.serverIp}:${madrasah.serverPort || '8393'}`
-    : window.location.origin;
+  const detectedLanUrl = serverInfo?.lanUrls?.[0];
+  const activePort = serverInfo?.port || Number(madrasah.serverPort) || 3000;
+  const activeIp = detectedLanUrl
+    ? detectedLanUrl.replace(/^https?:\/\//, '').split(':')[0]
+    : madrasah.serverIp || '192.168.1.10';
 
-  const handleTestPing = () => {
+  const isLocalHost =
+    window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+  const serverUrl = isLocalHost && detectedLanUrl ? detectedLanUrl : window.location.origin;
+
+  const handleTestPing = async () => {
     setIsPinging(true);
-    setTimeout(() => {
-      setPingLatency(Math.floor(Math.random() * 4) + 2);
+    const start = performance.now();
+    try {
+      const res = await fetch('/api/health');
+      const elapsed = Math.max(1, Math.round(performance.now() - start));
+      if (res.ok) {
+        setPingLatency(elapsed);
+        await refreshServerInfo();
+        showToast(`Koneksi LAN Server Aktif! Latensi riil: ${elapsed} ms`, 'success');
+      } else {
+        showToast(`Server merespons status HTTP ${res.status}`, 'warning');
+      }
+    } catch {
+      showToast('Gagal menghubungi backend server lokal.', 'error');
+    } finally {
       setIsPinging(false);
-      showToast('Koneksi LAN Server Stabil! Latensi ' + (Math.floor(Math.random() * 4) + 2) + 'ms', 'success');
-    }, 600);
+    }
   };
 
   const handleCopyUrl = () => {
@@ -189,18 +210,18 @@ export const ServerLanSettings: React.FC = () => {
           <div>
             <div className="text-xs text-[var(--cbt-text-muted)]">IP Host Server (Gateway LAN)</div>
             <div className="font-mono text-base font-extrabold text-[var(--cbt-text-primary)] mt-0.5 tabular-nums">
-              {madrasah.serverIp}:{madrasah.serverPort || '8393'}
+              {activeIp}:{activePort}
             </div>
           </div>
 
           <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[var(--cbt-border)] text-xs">
             <div>
               <span className="text-[var(--cbt-text-muted)] text-[10px] block">Status Ingress</span>
-              <span className="font-bold text-[var(--cbt-accent-text)]">ONLINE (Port {madrasah.serverPort || '8393'})</span>
+              <span className="font-bold text-[var(--cbt-accent-text)]">ONLINE (Port {activePort})</span>
             </div>
             <div>
-              <span className="text-[var(--cbt-text-muted)] text-[10px] block">Zona Waktu</span>
-              <span className="font-bold text-[var(--cbt-text-primary)]">{madrasah.timezone}</span>
+              <span className="text-[var(--cbt-text-muted)] text-[10px] block">Mode Jalankan</span>
+              <span className="font-bold text-[var(--cbt-text-primary)]">Portable Node 22</span>
             </div>
           </div>
         </div>
@@ -213,25 +234,25 @@ export const ServerLanSettings: React.FC = () => {
               <span>Jaringan Topologi LAN / Wi-Fi</span>
             </div>
             <span className="text-[10px] font-bold bg-[var(--cbt-blue-bg)] text-[var(--cbt-blue-text)] border border-[var(--cbt-blue-border)] px-2 py-0.5 rounded">
-              Subnet /24
+              {wsConnected ? 'WS Terhubung' : 'HTTP Fallback'}
             </span>
           </div>
 
           <div>
             <div className="text-xs text-[var(--cbt-text-muted)]">Latensi Jaringan Klien</div>
             <div className="font-mono text-base font-extrabold text-[var(--cbt-blue-text)] mt-0.5 tabular-nums">
-              ~ {pingLatency} ms (Sangat Stabil)
+              ~ {pingLatency} ms (Stabil)
             </div>
           </div>
 
           <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[var(--cbt-border)] text-xs">
             <div>
               <span className="text-[var(--cbt-text-muted)] text-[10px] block">Protokol</span>
-              <span className="font-bold text-[var(--cbt-text-primary)]">HTTP / WebSocket</span>
+              <span className="font-bold text-[var(--cbt-text-primary)]">HTTP + WebSocket</span>
             </div>
             <div>
-              <span className="text-[var(--cbt-text-muted)] text-[10px] block">DHCP Pool</span>
-              <span className="font-bold text-[var(--cbt-text-body)]">192.168.0.100-250</span>
+              <span className="text-[var(--cbt-text-muted)] text-[10px] block">Klien WS Aktif</span>
+              <span className="font-bold text-[var(--cbt-text-body)] font-mono">{serverInfo?.wsClients ?? 0} Perangkat</span>
             </div>
           </div>
         </div>
@@ -244,26 +265,58 @@ export const ServerLanSettings: React.FC = () => {
               <span>Penyimpanan Basis Data</span>
             </div>
             <span className="text-[10px] font-bold bg-[var(--cbt-accent-soft)] text-[var(--cbt-accent-text)] border border-[var(--cbt-accent-border)] px-2 py-0.5 rounded">
-              Lokal Terenkripsi
+              SQLite 3 Server
             </span>
           </div>
 
           <div>
-            <div className="text-xs text-[var(--cbt-text-muted)]">Sinkronisasi State</div>
-            <div className="font-mono text-base font-extrabold text-[var(--cbt-accent-text)] mt-0.5">
-              IndexedDB + State Engine
+            <div className="text-xs text-[var(--cbt-text-muted)]">Lokasi Berkas Database Mandiri</div>
+            <div className="font-mono text-xs font-extrabold text-[var(--cbt-accent-text)] mt-1 truncate" title={serverInfo?.dbPath || './data/cbt-madrasah.sqlite'}>
+              {serverInfo?.dbPath || './data/cbt-madrasah.sqlite'}
             </div>
           </div>
 
           <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[var(--cbt-border)] text-xs">
             <div>
-              <span className="text-[var(--cbt-text-muted)] text-[10px] block">Autosave Interval</span>
-              <span className="font-bold text-[var(--cbt-text-primary)]">Setiap 5 Detik</span>
+              <span className="text-[var(--cbt-text-muted)] text-[10px] block">Ukuran File DB</span>
+              <span className="font-bold text-[var(--cbt-text-primary)] font-mono">
+                {serverInfo ? `${(serverInfo.dbSizeBytes / 1024).toFixed(1)} KB` : 'Siap'}
+              </span>
             </div>
             <div>
-              <span className="text-[var(--cbt-text-muted)] text-[10px] block">Snapshot</span>
-              <span className="font-bold text-[var(--cbt-text-primary)]">Realtime</span>
+              <span className="text-[var(--cbt-text-muted)] text-[10px] block">Cadangan Offline</span>
+              <span className="font-bold text-[var(--cbt-text-primary)]">IndexedDB + Queue</span>
             </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Portable Server Launch Guide */}
+      <div className="bg-[var(--cbt-bg-card)] p-5 sm:p-6 rounded-3xl border border-[var(--cbt-border)] shadow-xs space-y-3">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center space-x-2">
+            <FileCode2 className="w-5 h-5 text-[var(--cbt-accent-text)]" />
+            <h2 className="text-base font-bold text-[var(--cbt-text-primary)]">Mode Server Portable (Tanpa Install Database Eksternal)</h2>
+          </div>
+          <span className="text-[10px] font-bold px-2.5 py-1 rounded bg-[var(--cbt-accent-soft)] text-[var(--cbt-accent-text)] border border-[var(--cbt-accent-border)]">
+            Zero-Install SQLite
+          </span>
+        </div>
+        <p className="text-xs text-[var(--cbt-text-secondary)] leading-relaxed">
+          Seluruh jawaban, sisa waktu, pelanggaran, dan koreksi nilai tersimpan langsung di komputer server dalam berkas SQLite WAL tanpa perlu menginstall MySQL atau PostgreSQL. Untuk menjalankan langsung di komputer lab Windows/Linux/macOS cukup jalankan skrip portable berikut:
+        </p>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs font-mono">
+          <div className="p-3 bg-[var(--cbt-bg-subtle)] rounded-xl border border-[var(--cbt-border)]">
+            <div className="text-[10px] text-[var(--cbt-text-muted)] font-sans font-bold uppercase mb-1">Windows (Klik 2x)</div>
+            <div className="text-[var(--cbt-accent-text)] font-bold">start-server.bat</div>
+          </div>
+          <div className="p-3 bg-[var(--cbt-bg-subtle)] rounded-xl border border-[var(--cbt-border)]">
+            <div className="text-[10px] text-[var(--cbt-text-muted)] font-sans font-bold uppercase mb-1">Linux / macOS</div>
+            <div className="text-[var(--cbt-accent-text)] font-bold">./start-server.sh</div>
+          </div>
+          <div className="p-3 bg-[var(--cbt-bg-subtle)] rounded-xl border border-[var(--cbt-border)]">
+            <div className="text-[10px] text-[var(--cbt-text-muted)] font-sans font-bold uppercase mb-1">Node.js Langsung</div>
+            <div className="text-[var(--cbt-accent-text)] font-bold">npm run start:prod</div>
           </div>
         </div>
       </div>
@@ -336,12 +389,9 @@ export const ServerLanSettings: React.FC = () => {
             </div>
 
             <button
-              onClick={() => {
-                if (confirm('PERINGATAN: Apakah Anda yakin ingin mereset seluruh database CBT ke data awal pabrik?')) {
-                  resetToDefaultDatabase();
-                }
-              }}
-              className="w-full py-2 bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold rounded-xl shadow-xs transition-all"
+              type="button"
+              onClick={() => setShowResetConfirm(true)}
+              className="w-full py-2 bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold rounded-xl shadow-xs transition-all cursor-pointer"
             >
               Reset ke Awal
             </button>
@@ -394,6 +444,44 @@ export const ServerLanSettings: React.FC = () => {
         isOpen={showMobileModal}
         onClose={() => setShowMobileModal(false)}
       />
+
+      {/* Factory Reset Confirmation Modal */}
+      {showResetConfirm && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center z-50 p-4">
+          <div className="bg-[var(--cbt-bg-card)] rounded-2xl shadow-2xl max-w-md w-full p-6 border border-[var(--cbt-border-strong)] space-y-4 text-[var(--cbt-text-body)]">
+            <div className="flex items-start gap-3">
+              <div className="p-2.5 rounded-xl bg-[var(--cbt-rose-bg)] text-[var(--cbt-rose-text)] border border-[var(--cbt-rose-border)] shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="font-bold text-base text-[var(--cbt-text-primary)]">Konfirmasi Reset Data Pabrik</h3>
+                <p className="text-xs text-[var(--cbt-text-secondary)] mt-1 leading-relaxed">
+                  Seluruh data siswa, bank soal, jadwal ujian, dan hasil ujian saat ini di SQLite akan dikembalikan ke data bawaan awal madrasah. Lanjutkan?
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-3 border-t border-[var(--cbt-border)]">
+              <button
+                type="button"
+                onClick={() => setShowResetConfirm(false)}
+                className="px-4 py-2 text-xs font-semibold text-[var(--cbt-text-secondary)] hover:bg-[var(--cbt-bg-elevated)] rounded-xl border border-[var(--cbt-border)]"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowResetConfirm(false);
+                  resetToDefaultDatabase();
+                }}
+                className="px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold rounded-xl shadow-xs cursor-pointer"
+              >
+                Ya, Reset Database
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -1,6 +1,15 @@
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { MadrasahProfile, Student, Exam, ExamResult, ExamRoom, KisiKisi } from '../types';
+import {
+  MadrasahProfile,
+  Student,
+  Exam,
+  ExamResult,
+  ExamRoom,
+  ExamRoomLayout,
+  RoomSeatAssignment,
+  KisiKisi
+} from '../types';
 
 export function generateKartuPesertaPDF(
   students: Student[],
@@ -307,10 +316,12 @@ export function generateDaftarHadirPDF(
 export function generateRekapNilaiPDF(
   exam: Exam,
   results: ExamResult[],
-  madrasah: MadrasahProfile
+  madrasah: MadrasahProfile,
+  classLabel?: string
 ) {
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth();
+  const resolvedClassLabel = classLabel && classLabel.trim() ? classLabel.trim() : 'Seluruh Kelas';
 
   // Header
   doc.setFont('helvetica', 'bold');
@@ -323,7 +334,7 @@ export function generateRekapNilaiPDF(
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
   doc.setTextColor(71, 85, 105);
-  doc.text(`Ujian: ${exam.namaUjian} | Mapel: ${exam.subjectName} | KKM: ${exam.nilaiMinimum} | Waktu: ${exam.tanggalMulai}`, pageWidth / 2, 24, { align: 'center' });
+  doc.text(`Ujian: ${exam.namaUjian} | Kelas: ${resolvedClassLabel} | Mapel: ${exam.subjectName} | KKM: ${exam.nilaiMinimum} | Waktu: ${exam.tanggalMulai}`, pageWidth / 2, 24, { align: 'center' });
 
   // Table
   const tableData = results.map((res, i) => [
@@ -379,7 +390,10 @@ export function generateRekapNilaiPDF(
   doc.setTextColor(30, 41, 59);
   doc.text(`Jumlah Peserta: ${results.length} Siswa | Tuntas/Lulus: ${passedCount} Siswa (${results.length > 0 ? Math.round((passedCount / results.length) * 100) : 0}%) | Rata-rata Nilai: ${avg}`, 15, finalY);
 
-  doc.save(`Rekap_Nilai_${exam.kodeUjian}.pdf`);
+  const safeClassSlug = resolvedClassLabel
+    .replace(/[^a-zA-Z0-9_-]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  doc.save(`Rekap_Nilai_${exam.kodeUjian}_${safeClassSlug || 'Seluruh_Kelas'}.pdf`);
 }
 
 export function generateKisiKisiPDF(
@@ -525,4 +539,200 @@ export function generateKisiKisiPDF(
 
   const safeName = kisiKisi.subjectName.replace(/[^a-zA-Z0-9]+/g, '_');
   doc.save(`Kisi_Kisi_${safeName}_Kelas_${kisiKisi.tingkat}.pdf`);
+}
+
+export function generateDenahUjianPDF(
+  room: ExamRoom,
+  layout: ExamRoomLayout,
+  seats: RoomSeatAssignment[],
+  students: Student[],
+  sesiNumber: number,
+  sesiLabel: string,
+  madrasah: MadrasahProfile
+) {
+  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const studentMap = new Map<string, Student>(students.map(s => [s.id, s]));
+
+  // Header Kop Madrasah
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text('KEMENTERIAN AGAMA REPUBLIK INDONESIA', pageWidth / 2, 11, { align: 'center' });
+  doc.setFontSize(12.5);
+  doc.text(madrasah.namaMadrasah.toUpperCase(), pageWidth / 2, 16.5, { align: 'center' });
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  doc.setTextColor(71, 85, 105);
+  doc.text(
+    `${madrasah.alamat}, Kec. ${madrasah.kecamatan}, Kab. ${madrasah.kabupaten} | NSM: ${madrasah.nsm}`,
+    pageWidth / 2,
+    21,
+    { align: 'center' }
+  );
+
+  doc.setDrawColor(15, 23, 42);
+  doc.setLineWidth(0.6);
+  doc.line(12, 23.5, pageWidth - 12, 23.5);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11);
+  doc.setTextColor(6, 95, 70);
+  doc.text(`DENAH TEMPAT DUDUK UJIAN CBT — ${room.namaRuang.toUpperCase()} (${room.nomorRuang})`, pageWidth / 2, 29.5, { align: 'center' });
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(51, 65, 85);
+  const filledCount = seats.filter(s => s.studentId && !s.blocked).length;
+  doc.text(
+    `${sesiLabel} | Pengawas Ruang: ${room.pengawasUtama} | Terisi: ${filledCount} / ${seats.filter(s => !s.blocked).length} Kursi Aktif`,
+    pageWidth / 2,
+    34.5,
+    { align: 'center' }
+  );
+
+  const marginX = 12;
+  const usableW = pageWidth - marginX * 2;
+  const cols = Math.max(1, layout.cols);
+  const rows = Math.max(1, layout.rows);
+  const aisles = new Set(layout.aisleAfterCols || []);
+  const aisleGap = 5;
+  const colGap = 2.5;
+  const totalAisleWidth = Array.from(aisles).filter(c => c >= 1 && c < cols).length * aisleGap;
+  const cellW = Math.min(48, (usableW - (cols - 1) * colGap - totalAisleWidth) / cols);
+  const totalGridW = cols * cellW + (cols - 1) * colGap + totalAisleWidth;
+  const gridStartX = (pageWidth - totalGridW) / 2;
+
+  const drawProctorDesk = (yPos: number) => {
+    const deskW = 68;
+    const deskH = 9;
+    let deskX = (pageWidth - deskW) / 2;
+    if (layout.proctorPosition === 'front_left') deskX = gridStartX;
+    if (layout.proctorPosition === 'front_right') deskX = gridStartX + totalGridW - deskW;
+
+    doc.setFillColor(236, 253, 245);
+    doc.setDrawColor(16, 185, 129);
+    doc.setLineWidth(0.5);
+    doc.roundedRect(deskX, yPos, deskW, deskH, 1.5, 1.5, 'FD');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.5);
+    doc.setTextColor(6, 95, 70);
+    doc.text('MEJA PENGAWAS / PROKTOR', deskX + deskW / 2, yPos + 5.7, { align: 'center' });
+  };
+
+  let gridStartY = 39;
+  if (layout.proctorPosition !== 'back_center') {
+    drawProctorDesk(gridStartY);
+    gridStartY += 13;
+  }
+
+  const footerReserve = layout.proctorPosition === 'back_center' ? 44 : 32;
+  const availH = pageHeight - gridStartY - footerReserve;
+  const rowGap = 3;
+  const cellH = Math.min(22, Math.max(12, (availH - (rows - 1) * rowGap) / rows));
+  const prefix = (layout.seatPrefix || 'PC').trim() || 'PC';
+
+  for (let r = 0; r < rows; r++) {
+    let currX = gridStartX;
+    const currY = gridStartY + r * (cellH + rowGap);
+    for (let c = 0; c < cols; c++) {
+      const seat = seats.find(s => s.row === r && s.col === c);
+      const seatNum = seat?.seatNumber ?? r * cols + c + 1;
+      const seatCode = seat?.label || `${prefix}-${seatNum.toString().padStart(2, '0')}`;
+      const student = seat?.studentId ? studentMap.get(seat.studentId) : undefined;
+
+      if (seat?.blocked) {
+        doc.setFillColor(241, 245, 249);
+        doc.setDrawColor(203, 213, 225);
+        doc.setLineWidth(0.35);
+        doc.roundedRect(currX, currY, cellW, cellH, 1.2, 1.2, 'FD');
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(6.5);
+        doc.setTextColor(148, 163, 184);
+        doc.text(seatCode, currX + 2, currY + 4);
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(6);
+        doc.text('NONAKTIF', currX + cellW / 2, currY + cellH / 2 + 1.5, { align: 'center' });
+      } else if (student) {
+        doc.setFillColor(255, 255, 255);
+        doc.setDrawColor(16, 185, 129);
+        doc.setLineWidth(0.45);
+        doc.roundedRect(currX, currY, cellW, cellH, 1.2, 1.2, 'FD');
+
+        // Top mini bar
+        doc.setFillColor(6, 95, 70);
+        doc.rect(currX + 0.2, currY + 0.2, cellW - 0.4, 4.2, 'F');
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(6);
+        doc.setTextColor(255, 255, 255);
+        doc.text(seatCode, currX + 1.8, currY + 3.1);
+        doc.text(student.namaKelas.slice(0, 12), currX + cellW - 1.8, currY + 3.1, { align: 'right' });
+
+        // Student Name & No Peserta
+        doc.setTextColor(15, 23, 42);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(cellW < 34 ? 6 : 6.8);
+        const maxChars = Math.max(12, Math.floor(cellW / 1.9));
+        const displayName =
+          student.nama.length > maxChars ? student.nama.slice(0, maxChars - 2) + '..' : student.nama;
+        doc.text(displayName, currX + cellW / 2, currY + 8.5, { align: 'center' });
+
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(5.8);
+        doc.setTextColor(71, 85, 105);
+        doc.text(`${student.nomorPeserta || student.nisn}`, currX + cellW / 2, currY + 12.2, {
+          align: 'center'
+        });
+      } else {
+        doc.setFillColor(248, 250, 252);
+        doc.setDrawColor(203, 213, 225);
+        doc.setLineWidth(0.3);
+        doc.roundedRect(currX, currY, cellW, cellH, 1.2, 1.2, 'FD');
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(6.5);
+        doc.setTextColor(100, 116, 139);
+        doc.text(seatCode, currX + 2, currY + 4);
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(6);
+        doc.text('(Kosong)', currX + cellW / 2, currY + cellH / 2 + 1.5, { align: 'center' });
+      }
+
+      currX += cellW + colGap + (aisles.has(c + 1) ? aisleGap : 0);
+    }
+  }
+
+  let footerY = gridStartY + rows * (cellH + rowGap) + 4;
+  if (layout.proctorPosition === 'back_center') {
+    drawProctorDesk(footerY);
+    footerY += 13;
+  }
+
+  const signY = Math.min(pageHeight - 24, Math.max(footerY + 2, pageHeight - 28));
+  doc.setFontSize(8);
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(30, 41, 59);
+  doc.text(`Mengetahui, Kepala ${madrasah.namaMadrasah}`, 16, signY);
+  doc.setFont('helvetica', 'bold');
+  doc.text(madrasah.kepalaMadrasah, 16, signY + 14);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.2);
+  doc.text(`NIP. ${madrasah.nipKepalaMadrasah}`, 16, signY + 18);
+
+  doc.setFontSize(8);
+  doc.text(
+    `${madrasah.kabupaten}, ${new Date().toLocaleDateString('id-ID', {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric'
+    })}`,
+    pageWidth - 76,
+    signY
+  );
+  doc.text('Pengawas Ruang / Proktor,', pageWidth - 76, signY + 4);
+  doc.setFont('helvetica', 'bold');
+  doc.text(room.pengawasUtama || 'Pengawas Ruang', pageWidth - 76, signY + 15);
+
+  const safeRoom = (room.nomorRuang || 'RUANG').replace(/[^a-zA-Z0-9_-]+/g, '_');
+  doc.save(`Denah_Ujian_${safeRoom}_Sesi_${sesiNumber}.pdf`);
 }

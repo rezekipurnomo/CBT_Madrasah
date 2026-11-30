@@ -15,6 +15,7 @@ import { ServerLanSettings } from './components/ServerLanSettings';
 import { StudentDashboard } from './components/StudentDashboard';
 import { ExamRunner } from './components/ExamRunner';
 import { LoginPage } from './components/LoginPage';
+import { OfflineIndicator } from './components/OfflineIndicator';
 
 const CBTAppContent: React.FC = () => {
   const { currentUser, logout } = useCBT();
@@ -38,13 +39,9 @@ const CBTAppContent: React.FC = () => {
 
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(false);
 
-  // Active Exam state for Student Runner (persisted across refresh)
-  const [activeRunningExamId, setActiveRunningExamId] = useState<string | null>(() => {
-    return localStorage.getItem('CBT_MADRASAH_RUNNING_EXAM_ID') || null;
-  });
-  const [activeRunningToken, setActiveRunningToken] = useState<string>(() => {
-    return localStorage.getItem('CBT_MADRASAH_RUNNING_EXAM_TOKEN') || '';
-  });
+  // Active Exam state for Student Runner (kept in memory so reload re-verifies device lock via StudentDashboard)
+  const [activeRunningExamId, setActiveRunningExamId] = useState<string | null>(null);
+  const [activeRunningToken, setActiveRunningToken] = useState<string>('');
 
   // Sync view to localStorage
   React.useEffect(() => {
@@ -53,16 +50,13 @@ const CBTAppContent: React.FC = () => {
     }
   }, [currentView]);
 
-  // Sync active exam running state to localStorage
+  // Clear active exam state if user logs out
   React.useEffect(() => {
-    if (activeRunningExamId) {
-      localStorage.setItem('CBT_MADRASAH_RUNNING_EXAM_ID', activeRunningExamId);
-      localStorage.setItem('CBT_MADRASAH_RUNNING_EXAM_TOKEN', activeRunningToken);
-    } else {
-      localStorage.removeItem('CBT_MADRASAH_RUNNING_EXAM_ID');
-      localStorage.removeItem('CBT_MADRASAH_RUNNING_EXAM_TOKEN');
+    if (!currentUser) {
+      setActiveRunningExamId(null);
+      setActiveRunningToken('');
     }
-  }, [activeRunningExamId, activeRunningToken]);
+  }, [currentUser]);
 
   const handleStartExam = (examId: string, token: string) => {
     setActiveRunningExamId(examId);
@@ -72,8 +66,6 @@ const CBTAppContent: React.FC = () => {
   const handleFinishOrExitExam = () => {
     setActiveRunningExamId(null);
     setActiveRunningToken('');
-    localStorage.removeItem('CBT_MADRASAH_RUNNING_EXAM_ID');
-    localStorage.removeItem('CBT_MADRASAH_RUNNING_EXAM_TOKEN');
     setCurrentView('dashboard');
   };
 
@@ -85,7 +77,12 @@ const CBTAppContent: React.FC = () => {
 
   // If no user is logged in, display the dedicated Login Page with role options & registered accounts
   if (!currentUser) {
-    return <LoginPage onLoginSuccess={() => setCurrentView('dashboard')} />;
+    return (
+      <>
+        <LoginPage onLoginSuccess={() => setCurrentView('dashboard')} />
+        <OfflineIndicator />
+      </>
+    );
   }
 
   // If a student is currently taking an exam, show the full-screen ExamRunner
@@ -163,6 +160,7 @@ const CBTAppContent: React.FC = () => {
           </div>
         </main>
       </div>
+      <OfflineIndicator />
     </div>
   );
 };

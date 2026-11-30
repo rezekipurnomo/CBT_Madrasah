@@ -3,6 +3,7 @@ import { useCBT } from '../context/CBTContext';
 import { UserRole } from '../types';
 import { MobileWifiGuideModal } from './MobileWifiGuideModal';
 import { ThemeSwitcher } from './ThemeSwitcher';
+import { PWAInstallButton } from './PWAInstallButton';
 import {
   ShieldCheck,
   Server,
@@ -32,7 +33,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
     madrasah,
     sessionConfigs,
     login,
-    systemHealth
+    systemHealth,
+    serverInfo
   } = useCBT();
 
   // Form State
@@ -46,20 +48,21 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
   const [showMobileGuide, setShowMobileGuide] = useState<boolean>(false);
 
   // Handle Form Submit
-  const handleFormLogin = (e: React.FormEvent) => {
+  const handleFormLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage('');
     setIsLoading(true);
 
-    setTimeout(() => {
-      const res = login(identifier, password, selectedRole);
-      setIsLoading(false);
+    try {
+      const res = await login(identifier, password, selectedRole);
       if (!res.success) {
         setErrorMessage(res.message);
       } else {
         if (onLoginSuccess) onLoginSuccess();
       }
-    }, 250);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   // Quick Select from Form preset roles
@@ -82,6 +85,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
     }
   };
 
+  const displayIpPort = serverInfo?.lanIps?.[0]
+    ? `${serverInfo.lanIps[0]}:${serverInfo.port}`
+    : `${madrasah.serverIp}:${serverInfo?.port || madrasah.serverPort || 3000}`;
+
   return (
     <div className="min-h-screen bg-[var(--cbt-bg-canvas)] text-[var(--cbt-text-body)] flex flex-col justify-between selection:bg-[var(--cbt-accent)] selection:text-white transition-colors duration-200">
       {/* Top Status Bar */}
@@ -93,12 +100,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
               <span className="relative inline-flex rounded-full h-2 w-2 bg-[var(--cbt-accent)]"></span>
             </span>
             <span className="font-semibold text-[var(--cbt-text-primary)]">Server CBT Madrasah:</span>
-            <span className="font-mono text-[var(--cbt-accent-text)] font-bold">{madrasah.serverIp}:{madrasah.serverPort || '8393'}</span>
+            <span className="font-mono text-[var(--cbt-accent-text)] font-bold">{displayIpPort}</span>
             <span className="hidden sm:inline-block text-[var(--cbt-text-muted)]">•</span>
-            <span className="hidden sm:inline-block text-[var(--cbt-text-secondary)]">Jaringan LAN / Wi-Fi Lokal</span>
+            <span className="hidden sm:inline-block text-[var(--cbt-text-secondary)]">SQLite LAN Server</span>
           </div>
 
           <div className="flex items-center space-x-2.5 text-[11px] text-[var(--cbt-text-secondary)]">
+            <PWAInstallButton compact />
             <ThemeSwitcher compact />
 
             <button
