@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useCBT } from '../context/CBTContext';
 import { ExamResult, ExamSession, Question } from '../types';
 import { calculateItemAnalysis } from '../utils/analysisHelper';
@@ -18,6 +18,7 @@ import {
   TrendingUp,
   Download,
   Filter,
+  RefreshCw,
   X
 } from 'lucide-react';
 
@@ -26,10 +27,12 @@ export const GradingAndAnalysis: React.FC = () => {
     currentUser,
     exams,
     classes,
+    students,
     examResults,
     examSessions,
     questions,
     madrasah,
+    reconcileAndRefreshResults,
     gradeEssayAnswer,
     showToast
   } = useCBT();
@@ -38,16 +41,76 @@ export const GradingAndAnalysis: React.FC = () => {
   const [selectedClass, setSelectedClass] = useState<string>('all');
   const [activeTab, setActiveTab] = useState<'rekap' | 'essay' | 'analisis'>('rekap');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [isReconciling, setIsReconciling] = useState<boolean>(false);
 
   // Selected Result for Essay Correction
   const [selectedResultId, setSelectedResultId] = useState<string | null>(null);
   const [essayDraftScores, setEssayDraftScores] = useState<Record<string, number>>({});
 
+  // Auto-select valid exam (preferring exam with results if current selection is unset)
+  useEffect(() => {
+    if (exams.length === 0) return;
+    if (!selectedExamId || !exams.some(e => e.id === selectedExamId)) {
+      const examWithResults = exams.find(e => examResults.some(r => r.examId === e.id));
+      setSelectedExamId(examWithResults?.id || exams[0].id);
+    }
+  }, [exams, examResults, selectedExamId]);
+
+  const handleSyncRekap = useCallback(async (silent = false) => {
+    setIsReconciling(true);
+    try {
+      const { reconciledCount } = await reconcileAndRefreshResults();
+      if (!silent) {
+        if (reconciledCount > 0) {
+          showToast(`Berhasil memulihkan & menyinkronkan ${reconciledCount} nilai siswa ke Rekap Nilai!`, 'success');
+        } else {
+          showToast('Data Rekap Nilai siswa sudah sinkron dengan server.', 'success');
+        }
+      } else if (reconciledCount > 0) {
+        showToast(`${reconciledCount} nilai siswa yang baru selesai otomatis disinkronkan ke Rekap Nilai.`, 'info');
+      }
+    } finally {
+      setIsReconciling(false);
+    }
+  }, [reconcileAndRefreshResults, showToast]);
+
+  // Automatically reconcile any finished sessions into exam_results when opening this module
+  useEffect(() => {
+    if (currentUser && currentUser.role !== 'siswa') {
+      void handleSyncRekap(true);
+    }
+  }, [currentUser?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const activeExam = exams.find(e => e.id === selectedExamId) || exams[0];
-  const examResultList = examResults.filter(r => r.examId === activeExam?.id);
+
+  const resolveClassName = React.useCallback(
+    (r: ExamResult): string => {
+      const raw = (r.namaKelas || '').trim();
+      if (raw && raw !== '-') return raw;
+      const st = students.find(s => s.id === r.studentId);
+      const fromStudent = (st?.namaKelas || '').trim();
+      return fromStudent || 'Tanpa Kelas';
+    },
+    [students]
+  );
+
+  const examResultList = React.useMemo(
+    () =>
+      examResults
+        .filter(r => r.examId === activeExam?.id)
+        .map(r => {
+          const resolvedClass = resolveClassName(r);
+          return resolvedClass === r.namaKelas ? r : { ...r, namaKelas: resolvedClass };
+        }),
+    [examResults, activeExam?.id, resolveClassName]
+  );
+
   const examSessionList = (Object.values(examSessions) as ExamSession[]).filter(
     s => s.examId === activeExam?.id
   );
+  const inProgressSessionsCount = examSessionList.filter(
+    s => s.status === 'sedang_mengerjakan'
+  ).length;
   const examQuestions = questions.filter(q => q.bankId === activeExam?.bankId);
 
   // Build unique class list for current exam (from master classes, exam targets, and actual results)
@@ -186,7 +249,7 @@ export const GradingAndAnalysis: React.FC = () => {
         {/* Exam & Class Pickers */}
         <div className="flex flex-wrap items-center gap-2">
           <select
-            value={selectedExamId}
+            value={activeExam?.id || selectedExamId}
             onChange={e => {
               setSelectedExamId(e.target.value);
               setSelectedClass('all');
@@ -207,20 +270,38 @@ export const GradingAndAnalysis: React.FC = () => {
             className="px-3 py-2 text-xs font-bold bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] rounded-xl focus:border-[var(--cbt-accent)] focus:outline-none"
             aria-label="Pilih Kelas Rekap Nilai"
           >
-            <option value="all">Seluruh Kelas ({examResultList.length} Siswa)</option>
-            {classOptions.map(className => {
-              const count = examResultList.filter(
-                r => (r.namaKelas || '').trim().toLowerCase() === className.trim().toLowerCase()
-              ).length;
-              return (
-                <option key={className} value={className}>
-                  Kelas {className} ({count} Siswa)
-                </option>
-              );
-            })}
+            <option value="all">Seluruh Kelas</option>
+            {classOptions.map(className => (
+              <option key={className} value={className}>
+                Kelas {className}
+              </option>
+            ))}
           </select>
+
+          <button
+            type="button"
+            onClick={() => void handleSyncRekap(false)}
+            disabled={isReconciling}
+            className="flex items-center space-x-1.5 px-3 py-2 bg-[var(--cbt-bg-subtle)] hover:bg-[var(--cbt-bg-elevated)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] text-xs font-bold rounded-xl transition-colors cursor-pointer disabled:opacity-60"
+            title="Sinkronkan & pulihkan nilai semua peserta yang sudah menyelesaikan ujian"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 text-[var(--cbt-accent-text)] ${isReconciling ? 'animate-spin' : ''}`} />
+            <span>{isReconciling ? 'Menyinkronkan...' : 'Sinkronkan Rekap'}</span>
+          </button>
         </div>
       </div>
+
+      {inProgressSessionsCount > 0 && (
+        <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-[var(--cbt-amber-bg)] border border-[var(--cbt-amber-border)] text-xs text-[var(--cbt-amber-text)]">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>
+              Terdapat <strong>{inProgressSessionsCount} peserta</strong> pada ujian ini yang masih berstatus{' '}
+              <strong>Sedang Mengerjakan</strong>. Nilai otomatis masuk ke rekap setelah peserta menekan Selesai Ujian, waktu habis, atau diselesaikan Proktor di Monitoring Live.
+            </span>
+          </div>
+        </div>
+      )}
 
       {/* KPI Overview Strip */}
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
@@ -547,8 +628,13 @@ export const GradingAndAnalysis: React.FC = () => {
                   <div className="space-y-4 max-h-[500px] overflow-y-auto pr-1">
                     {essayQuestions.length > 0 ? (
                       essayQuestions.map((eq, qIdx) => {
+                        const targetSessId = selectedResultForGrading.id.startsWith('res-')
+                          ? selectedResultForGrading.id.slice(4)
+                          : '';
                         const matchingSession = examSessionList.find(
-                          s => s.studentId === selectedResultForGrading.studentId
+                          s =>
+                            (targetSessId && s.id === targetSessId) ||
+                            s.studentId === selectedResultForGrading.studentId
                         );
                         const studentAns = matchingSession?.answers?.[eq.id];
                         const scoreKey = `${selectedResultForGrading.id}_${eq.id}`;

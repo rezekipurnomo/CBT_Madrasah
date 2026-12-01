@@ -188,7 +188,7 @@ export const PrintCenter: React.FC = () => {
               >
                 {classes.map(c => (
                   <option key={c.id} value={c.id}>
-                    {c.namaKelas} ({students.filter(s => s.classId === c.id).length} Siswa)
+                    {c.namaKelas}
                   </option>
                 ))}
               </select>
@@ -396,17 +396,12 @@ export const PrintCenter: React.FC = () => {
                   onChange={e => setRekapClassFilter(e.target.value)}
                   className="w-full px-3 py-2 bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] rounded-xl"
                 >
-                  <option value="all">Seluruh Kelas ({activeExamResults.length} Siswa)</option>
-                  {rekapClassOptions.map(className => {
-                    const count = activeExamResults.filter(
-                      r => (r.namaKelas || '').trim().toLowerCase() === className.trim().toLowerCase()
-                    ).length;
-                    return (
-                      <option key={className} value={className}>
-                        Kelas {className} ({count} Siswa)
-                      </option>
-                    );
-                  })}
+                  <option value="all">Seluruh Kelas</option>
+                  {rekapClassOptions.map(className => (
+                    <option key={className} value={className}>
+                      Kelas {className}
+                    </option>
+                  ))}
                 </select>
               </div>
             </div>

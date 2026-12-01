@@ -3,6 +3,7 @@ import { useCBT } from '../context/CBTContext';
 import { Exam, ExamSession, Question, StudentAnswer } from '../types';
 import { offlineSyncManager } from '../utils/offlineSyncManager';
 import { useServiceWorkerStatus } from '../hooks/useOnlineStatus';
+import { refreshSwBgSyncStatus, requestSwBgSyncFlush } from '../utils/pwaService';
 import { QRCodeDisplay } from './QRCodeDisplay';
 import { ThemeSwitcher } from './ThemeSwitcher';
 import confetti from 'canvas-confetti';
@@ -332,23 +333,25 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit, o
     try {
       const items = await offlineSyncManager.getPendingQueue(sessionId);
       setPendingQueueCount(items.length);
+      void refreshSwBgSyncStatus();
     } catch (e) {
       // ignore
     }
   }, [sessionId]);
 
-  // Sync offline queue to server/session state
+  // Sync offline queue to server/session state + flush SW Background Sync queue
   const handleTriggerSync = useCallback(async () => {
     if (isSyncing) return;
     setIsSyncing(true);
     try {
+      await requestSwBgSyncFlush();
       const [res, allRes] = await Promise.all([
         syncOfflineQueue(sessionId),
         syncAllOfflineQueues()
       ]);
       const syncedTotal = Math.max(res.syncedCount, allRes.totalSynced);
       if (syncedTotal > 0) {
-        showToast(`Berhasil menyinkronkan ${syncedTotal} data ujian dari IndexedDB ke server!`, 'success');
+        showToast(`Berhasil menyinkronkan ${syncedTotal} data ujian ke server!`, 'success');
         setSaveStatus('Tersinkronisasi ke Server');
         setSaveTime(new Date().toLocaleTimeString('id-ID'));
       }
@@ -1225,28 +1228,32 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit, o
 
             {/* Autosave & Sync Status */}
             <div className="flex items-center space-x-2">
-              {pendingQueueCount > 0 ? (
+              {Math.max(pendingQueueCount, swStatus.swQueuedRequestsCount) > 0 ? (
                 <button
                   onClick={handleTriggerSync}
-                  disabled={isSyncing}
+                  disabled={isSyncing || swStatus.isBgSyncing}
                   className="flex items-center space-x-1.5 px-2.5 py-1 rounded-lg bg-[var(--cbt-amber-bg)] text-[var(--cbt-amber-text)] border border-[var(--cbt-amber-border)] text-[10px] sm:text-[11px] font-bold transition-all hover:opacity-90"
-                  title="Klik untuk sinkronkan jawaban ke server sekarang"
+                  title="Antrean Service Worker Background Sync & IndexedDB — klik untuk kirim sekarang"
                 >
-                  <RefreshCw className={`w-3 h-3 ${isSyncing ? 'animate-spin' : ''}`} />
-                  <span>{pendingQueueCount} di HP (Sinkronkan)</span>
+                  <RefreshCw className={`w-3 h-3 ${isSyncing || swStatus.isBgSyncing ? 'animate-spin' : ''}`} />
+                  <span>{Math.max(pendingQueueCount, swStatus.swQueuedRequestsCount)} Antrean Sync</span>
                 </button>
               ) : isOnline ? (
                 <div
                   className="flex items-center space-x-1.5 text-[10px] sm:text-[11px] text-[var(--cbt-accent-text)] bg-[var(--cbt-accent-soft)] border border-[var(--cbt-accent-border)] px-2 py-0.5 rounded-lg font-medium font-mono"
-                  title={swStatus.swReady ? 'Service Worker & IndexedDB aktif menjaga cadangan luring' : 'Tersinkron di Server'}
+                  title={
+                    swStatus.swReady
+                      ? 'Service Worker Background Sync & IndexedDB aktif menjaga cadangan luring'
+                      : 'Tersinkron di Server'
+                  }
                 >
                   <span className="w-2 h-2 rounded-full bg-[var(--cbt-accent)]" />
-                  <span>{swStatus.swReady ? 'Tersinkron • Siap Luring' : 'Tersinkron di Server'}</span>
+                  <span>{swStatus.swReady ? 'Tersinkron • BG Sync Aktif' : 'Tersinkron di Server'}</span>
                 </div>
               ) : (
                 <div className="flex items-center space-x-1.5 text-[10px] sm:text-[11px] text-[var(--cbt-amber-text)] bg-[var(--cbt-amber-bg)] border border-[var(--cbt-amber-border)] px-2 py-0.5 rounded-lg font-medium font-mono">
                   <Database className="w-3 h-3 text-[var(--cbt-amber-text)]" />
-                  <span>Luring (SW + IndexedDB)</span>
+                  <span>Luring (SW BG Sync + IndexedDB)</span>
                 </div>
               )}
 
@@ -1927,8 +1934,10 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit, o
                 </div>
                 <div className="flex justify-between">
                   <span className="text-[var(--cbt-text-muted)]">Status Sinkronisasi:</span>
-                  <span className={pendingQueueCount === 0 ? 'text-[var(--cbt-accent-text)] font-semibold' : 'text-[var(--cbt-amber-text)] font-semibold'}>
-                    {pendingQueueCount === 0 ? 'Tersinkron Penuh' : `${pendingQueueCount} Jawaban Tersimpan Lokal di HP`}
+                  <span className={Math.max(pendingQueueCount, swStatus.swQueuedRequestsCount) === 0 ? 'text-[var(--cbt-accent-text)] font-semibold' : 'text-[var(--cbt-amber-text)] font-semibold'}>
+                    {Math.max(pendingQueueCount, swStatus.swQueuedRequestsCount) === 0
+                      ? 'Tersinkron Penuh'
+                      : `${Math.max(pendingQueueCount, swStatus.swQueuedRequestsCount)} Jawaban di Antrean Sync Lokal`}
                   </span>
                 </div>
               </div>

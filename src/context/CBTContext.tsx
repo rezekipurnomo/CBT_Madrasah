@@ -50,6 +50,11 @@ import {
 import { offlineSyncManager } from '../utils/offlineSyncManager';
 import { validateEmergencyBackupInput } from '../utils/emergencySchemaValidator';
 import { generateKisiKisiFromBank } from '../utils/kisiKisiGenerator';
+import {
+  registerExamBackgroundSync,
+  requestSwBgSyncFlush,
+  subscribeBackgroundSyncEvents
+} from '../utils/pwaService';
 
 interface Toast {
   id: string;
@@ -217,6 +222,7 @@ interface CBTContextType {
 
   // Results
   examResults: ExamResult[];
+  reconcileAndRefreshResults: () => Promise<{ reconciledCount: number }>;
   deleteResult: (id: string) => void;
 
   // System & Logs
@@ -1735,7 +1741,7 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     void offlineSyncManager.saveAnswerLocally(sessionId, questionId, updatedAnswer);
 
-    // Push answer directly to SQLite server when online
+    // Push answer directly to SQLite server when online; register SW Background Sync if offline/unstable
     if (authTokenRef.current && typeof navigator !== 'undefined' && navigator.onLine) {
       void apiFetch(`/api/sessions/${sessionId}/answer`, {
         method: 'POST',
@@ -1754,11 +1760,16 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             if (errData.code === 'DEVICE_LOCKED') {
               showToast(errData.message || 'Sesi dipindahkan ke perangkat lain oleh Proktor.', 'error');
             }
+          } else if (res.status >= 500) {
+            void registerExamBackgroundSync('cbt-exam-sync');
           }
         })
         .catch(() => {
-          // Remains queued in IndexedDB for automatic retry
+          // Remains queued in IndexedDB + Service Worker Background Sync queue
+          void registerExamBackgroundSync('cbt-exam-sync');
         });
+    } else {
+      void registerExamBackgroundSync('cbt-exam-sync');
     }
   };
 
@@ -1980,6 +1991,7 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               synced: false
             });
           }
+          void registerExamBackgroundSync('cbt-exam-sync');
           setActiveExamSessionId(null);
         }
       }
@@ -2016,6 +2028,12 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           if (data.session) {
             setExamSessions((prev) => ({ ...prev, [sessionId]: data.session }));
           }
+          if (data.result) {
+            setExamResults((prev) => [
+              data.result,
+              ...prev.filter((r) => r.id !== data.result.id)
+            ]);
+          }
         } else {
           return { syncedCount: 0 };
         }
@@ -2035,6 +2053,7 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!authTokenRef.current || (typeof navigator !== 'undefined' && !navigator.onLine)) {
         return { totalSynced: 0 };
       }
+      void requestSwBgSyncFlush();
       let totalSynced = 0;
 
       const allQueues = await offlineSyncManager.getAllPendingQueues();
@@ -2115,6 +2134,21 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { totalSynced: 0 };
     }
   }, [apiFetch, syncOfflineQueue]);
+
+  // Listen to Service Worker Background Sync wakeups & replayed queue notifications
+  useEffect(() => {
+    return subscribeBackgroundSyncEvents((evt) => {
+      if (evt.type === 'CBT_BG_SYNC_WAKEUP') {
+        void syncAllOfflineQueues();
+      } else if (evt.type === 'CBT_BG_SYNC_REPLAYED' && (evt.replayedCount || 0) > 0) {
+        showToast(
+          `Sinkronisasi latar belakang mengirim ${evt.replayedCount} paket jawaban/ujian ke server.`,
+          'success'
+        );
+        void syncAllOfflineQueues();
+      }
+    });
+  }, [syncAllOfflineQueues, showToast]);
 
   const cacheExamOffline = useCallback(
     async (examId: string): Promise<boolean> => {
@@ -2530,9 +2564,10 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       submittedAt: new Date().toISOString(),
       synced: false
     });
+    void registerExamBackgroundSync('cbt-exam-sync');
     setActiveExamSessionId(null);
     showToast(
-      'Mode Luring: Jawaban disimpan aman di IndexedDB & akan otomatis dikirim ke server untuk koreksi saat Wi-Fi terhubung.',
+      'Mode Luring: Jawaban disimpan aman di IndexedDB & antrean Service Worker Background Sync, lalu otomatis dikirim saat koneksi stabil.',
       'warning'
     );
   };
@@ -2714,6 +2749,28 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     showToast('Penilaian essay berhasil disimpan ke server & nilai akhir dihitung ulang!', 'success');
   };
+
+  const reconcileAndRefreshResults = useCallback(async (): Promise<{ reconciledCount: number }> => {
+    if (!authTokenRef.current || currentUserRef.current?.role === 'siswa') {
+      return { reconciledCount: 0 };
+    }
+    try {
+      const res = await apiFetch('/api/results/reconcile', {
+        method: 'POST',
+      });
+      if (!res.ok) return { reconciledCount: 0 };
+      const data = await res.json();
+      if (Array.isArray(data.examResults)) {
+        setExamResults(data.examResults);
+      }
+      if (data.examSessions && typeof data.examSessions === 'object') {
+        setExamSessions(data.examSessions);
+      }
+      return { reconciledCount: Number(data.reconciledCount) || 0 };
+    } catch {
+      return { reconciledCount: 0 };
+    }
+  }, [apiFetch]);
 
   const deleteResult = (id: string) => {
     setExamResults((prev) => prev.filter((r) => r.id !== id));
@@ -2969,6 +3026,7 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         exportEmergencySessionBackup,
         importEmergencySessionBackup,
         examResults,
+        reconcileAndRefreshResults,
         deleteResult,
         activityLogs,
         emergencyImportAuditLogs,

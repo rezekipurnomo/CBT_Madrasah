@@ -253,24 +253,93 @@ export function computeAuthoritativeRemainingSeconds(session: ExamSession, nowMs
 }
 
 /**
+ * Safely merges incoming client/offline answers into authoritative server answers
+ * without overwriting already-answered questions with empty placeholders.
+ */
+export function mergeAnswersSafely(
+  existingAnswers: { [qId: string]: StudentAnswer } | undefined,
+  incomingAnswers: { [qId: string]: StudentAnswer } | undefined
+): { [qId: string]: StudentAnswer } {
+  const result: { [qId: string]: StudentAnswer } = { ...(existingAnswers || {}) };
+  if (!incomingAnswers || typeof incomingAnswers !== 'object') {
+    return result;
+  }
+
+  for (const [qId, incoming] of Object.entries(incomingAnswers)) {
+    if (!incoming || typeof incoming !== 'object') continue;
+    const existing = result[qId];
+    if (!existing) {
+      result[qId] = incoming;
+      continue;
+    }
+
+    if (incoming.isAnswered && !existing.isAnswered) {
+      result[qId] = {
+        ...incoming,
+        ...(existing.scoreEarned !== undefined ? { scoreEarned: existing.scoreEarned } : {}),
+        ...(existing.feedback !== undefined ? { feedback: existing.feedback } : {})
+      };
+    } else if (!incoming.isAnswered && existing.isAnswered) {
+      result[qId] = {
+        ...existing,
+        isFlagged: incoming.isFlagged ?? existing.isFlagged
+      };
+    } else {
+      const existingTime = existing.savedAt ? Date.parse(existing.savedAt.replace(' ', 'T')) : 0;
+      const incomingTime = incoming.savedAt ? Date.parse(incoming.savedAt.replace(' ', 'T')) : 0;
+      const useIncoming =
+        Number.isFinite(incomingTime) && (!Number.isFinite(existingTime) || incomingTime >= existingTime);
+      const chosen = useIncoming ? incoming : existing;
+      result[qId] = {
+        ...chosen,
+        ...(existing.scoreEarned !== undefined && chosen.scoreEarned === undefined
+          ? { scoreEarned: existing.scoreEarned }
+          : {}),
+        ...(existing.feedback !== undefined && chosen.feedback === undefined
+          ? { feedback: existing.feedback }
+          : {})
+      };
+    }
+  }
+
+  return result;
+}
+
+/**
  * Authoritative server-side exam grading using ground-truth keys in SQLite.
  */
 export function gradeSessionOnServer(
   session: ExamSession,
   exam: Exam,
   allQuestions: Question[],
-  autoSubmit = false
+  autoSubmit = false,
+  options?: {
+    preserveFinishedAt?: boolean;
+    existingEssayScore?: number;
+    existingEssayGraded?: boolean;
+  }
 ): { updatedSession: ExamSession; resultRecord: ExamResult } {
   let benarCount = 0;
   let salahCount = 0;
   let kosongCount = 0;
   let scoreObjektif = 0;
+  let scoreEssayFromAnswers = 0;
+  let hasAnyEssayAnswerScore = false;
   let hasEssay = false;
 
   const qMap = new Map(allQuestions.map((q) => [q.id, q]));
   const updatedAnswers: { [qId: string]: StudentAnswer } = { ...(session.answers || {}) };
 
-  (session.questionOrder || []).forEach((qId) => {
+  const bankQuestionIds = allQuestions.filter((q) => q.bankId === exam.bankId).map((q) => q.id);
+  const answerQuestionIds = Object.keys(updatedAnswers).filter((qId) => qMap.has(qId));
+  const orderList =
+    session.questionOrder && session.questionOrder.length > 0
+      ? session.questionOrder
+      : answerQuestionIds.length > 0
+      ? answerQuestionIds
+      : bankQuestionIds;
+
+  orderList.forEach((qId) => {
     const q = qMap.get(qId);
     if (!q) return;
 
@@ -280,6 +349,10 @@ export function gradeSessionOnServer(
 
     if (q.tipe === 'essay') {
       hasEssay = true;
+      if (ans && typeof ans.scoreEarned === 'number' && Number.isFinite(ans.scoreEarned)) {
+        scoreEssayFromAnswers += ans.scoreEarned;
+        hasAnyEssayAnswerScore = true;
+      }
       return;
     }
 
@@ -388,16 +461,27 @@ export function gradeSessionOnServer(
     updatedAnswers[qId] = ans;
   });
 
-  const finalScore = scoreObjektif;
+  const essayScore = hasAnyEssayAnswerScore
+    ? scoreEssayFromAnswers
+    : Number(options?.existingEssayScore) || 0;
+  const essayGradedResolved =
+    !hasEssay || Boolean(options?.existingEssayGraded) || Boolean(session.essayGraded) || hasAnyEssayAnswerScore;
+  const finalScore = scoreObjektif + essayScore;
   const isPassed = finalScore >= exam.nilaiMinimum;
-  const finishedTime = new Date().toISOString().replace('T', ' ').substring(0, 19);
+  const finishedTime =
+    options?.preserveFinishedAt && session.finishedAt
+      ? session.finishedAt
+      : new Date().toISOString().replace('T', ' ').substring(0, 19);
   const remainingBeforeFinish = Math.max(
     0,
     computeAuthoritativeRemainingSeconds(session) || Number(session.remainingSeconds) || 0
   );
+  const resolvedTotalQuestions = session.totalQuestions > 0 ? session.totalQuestions : orderList.length;
 
   const updatedSession: ExamSession = {
     ...session,
+    questionOrder: session.questionOrder && session.questionOrder.length > 0 ? session.questionOrder : orderList,
+    totalQuestions: resolvedTotalQuestions,
     answers: updatedAnswers,
     status: autoSubmit ? 'waktu_habis' : 'selesai',
     finishedAt: finishedTime,
@@ -408,7 +492,7 @@ export function gradeSessionOnServer(
     deviceLocked: false,
     scoreTotal: finalScore,
     isPassed,
-    essayGraded: !hasEssay
+    essayGraded: essayGradedResolved
   };
 
   const resultRecord: ExamResult = {
@@ -424,16 +508,16 @@ export function gradeSessionOnServer(
     startedAt: session.startedAt || finishedTime,
     finishedAt: finishedTime,
     durasiPengerjaanMenit: exam.durasiMenit,
-    totalSoal: session.totalQuestions,
+    totalSoal: resolvedTotalQuestions,
     benarCount,
     salahCount,
     kosongCount,
     nilaiObjektif: scoreObjektif,
-    nilaiEssay: 0,
+    nilaiEssay: essayScore,
     nilaiAkhir: finalScore,
     kkm: exam.nilaiMinimum,
     statusLulus: isPassed ? 'LULUS' : 'TIDAK LULUS',
-    essayGraded: !hasEssay
+    essayGraded: essayGradedResolved
   };
 
   return { updatedSession, resultRecord };

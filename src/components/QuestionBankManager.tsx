@@ -71,6 +71,7 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
     }
   }, [selectedBankId]);
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [bankSearchQuery, setBankSearchQuery] = useState<string>('');
   const [filterType, setFilterType] = useState<string>('all');
 
   // Modals state
@@ -567,64 +568,108 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
               </button>
             </div>
 
+            <div className="relative mt-3">
+              <Search className="w-3.5 h-3.5 text-[var(--cbt-text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={bankSearchQuery}
+                onChange={e => setBankSearchQuery(e.target.value)}
+                placeholder="Cari bank soal, kode, atau mapel..."
+                className="w-full pl-8 pr-8 py-2 text-xs bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] rounded-xl text-[var(--cbt-text-primary)] placeholder-[var(--cbt-text-muted)] focus:outline-none focus:border-[var(--cbt-accent)]"
+                aria-label="Cari Bank Soal"
+              />
+              {bankSearchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setBankSearchQuery('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-text-primary)]"
+                  title="Bersihkan pencarian"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
             <div className="space-y-2 mt-3 overflow-y-auto max-h-[520px]">
-              {questionBanks.map(b => {
-                const isSelected = b.id === activeBank?.id;
-                const totalQ = questions.filter(q => q.bankId === b.id).length;
-                return (
-                  <div
-                    key={b.id}
-                    onClick={() => setSelectedBankId(b.id)}
-                    className={`p-3.5 rounded-xl border cursor-pointer transition-all ${
-                      isSelected
-                        ? 'bg-[var(--cbt-accent-soft)] border-[var(--cbt-accent)] shadow-xs text-[var(--cbt-text-primary)]'
-                        : 'bg-[var(--cbt-bg-subtle)] hover:bg-[var(--cbt-bg-elevated)] border-[var(--cbt-border)] text-[var(--cbt-text-body)]'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="font-mono text-[10px] font-bold text-[var(--cbt-accent-text)] bg-[var(--cbt-bg-card)] border border-[var(--cbt-accent-border)] px-2 py-0.5 rounded-md">
-                        {b.kodeBank}
-                      </span>
-                      <div className="flex items-center space-x-1">
-                        <button
-                          onClick={e => {
-                            e.stopPropagation();
-                            openBankModal(b);
-                          }}
-                          className="p-1 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-text-primary)]"
-                          title="Edit Bank Soal"
-                        >
-                          <Edit className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={e => {
-                            e.stopPropagation();
-                            setPendingDelete({
-                              type: 'bank',
-                              id: b.id,
-                              label: `Hapus bank soal "${b.namaBank}" beserta seluruh soal di dalamnya?`
-                            });
-                          }}
-                          className="p-1 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-rose-text)] cursor-pointer"
-                          title="Hapus Bank Soal"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+              {(() => {
+                const q = bankSearchQuery.trim().toLowerCase();
+                const filteredBanks = q
+                  ? questionBanks.filter(
+                      b =>
+                        b.namaBank.toLowerCase().includes(q) ||
+                        b.kodeBank.toLowerCase().includes(q) ||
+                        b.subjectName.toLowerCase().includes(q) ||
+                        String(b.tingkat).toLowerCase().includes(q) ||
+                        (b.materi || '').toLowerCase().includes(q)
+                    )
+                  : questionBanks;
+
+                if (filteredBanks.length === 0) {
+                  return (
+                    <div className="p-6 text-center text-xs text-[var(--cbt-text-muted)] bg-[var(--cbt-bg-subtle)] rounded-xl border border-[var(--cbt-border)]">
+                      {q ? `Tidak ada bank soal yang cocok dengan "${bankSearchQuery}".` : 'Belum ada bank soal.'}
+                    </div>
+                  );
+                }
+
+                return filteredBanks.map(b => {
+                  const isSelected = b.id === activeBank?.id;
+                  const totalQ = questions.filter(qItem => qItem.bankId === b.id).length;
+                  return (
+                    <div
+                      key={b.id}
+                      onClick={() => setSelectedBankId(b.id)}
+                      className={`p-3.5 rounded-xl border cursor-pointer transition-all ${
+                        isSelected
+                          ? 'bg-[var(--cbt-accent-soft)] border-[var(--cbt-accent)] shadow-xs text-[var(--cbt-text-primary)]'
+                          : 'bg-[var(--cbt-bg-subtle)] hover:bg-[var(--cbt-bg-elevated)] border-[var(--cbt-border)] text-[var(--cbt-text-body)]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono text-[10px] font-bold text-[var(--cbt-accent-text)] bg-[var(--cbt-bg-card)] border border-[var(--cbt-accent-border)] px-2 py-0.5 rounded-md">
+                          {b.kodeBank}
+                        </span>
+                        <div className="flex items-center space-x-1">
+                          <button
+                            onClick={e => {
+                              e.stopPropagation();
+                              openBankModal(b);
+                            }}
+                            className="p-1 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-text-primary)]"
+                            title="Edit Bank Soal"
+                          >
+                            <Edit className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={e => {
+                              e.stopPropagation();
+                              setPendingDelete({
+                                type: 'bank',
+                                id: b.id,
+                                label: `Hapus bank soal "${b.namaBank}" beserta seluruh soal di dalamnya?`
+                              });
+                            }}
+                            className="p-1 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-rose-text)] cursor-pointer"
+                            title="Hapus Bank Soal"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+
+                      <h3 className="text-xs font-bold text-[var(--cbt-text-primary)] mt-1.5 line-clamp-2">
+                        {b.namaBank}
+                      </h3>
+
+                      <div className="text-[11px] text-[var(--cbt-text-muted)] mt-1 flex items-center justify-between">
+                        <span>{b.subjectName} (Kls {b.tingkat})</span>
+                        <span className="font-bold text-[var(--cbt-text-secondary)] font-mono">{totalQ} Butir Soal</span>
                       </div>
                     </div>
-
-                    <h3 className="text-xs font-bold text-[var(--cbt-text-primary)] mt-1.5 line-clamp-2">
-                      {b.namaBank}
-                    </h3>
-
-                    <div className="text-[11px] text-[var(--cbt-text-muted)] mt-1 flex items-center justify-between">
-                      <span>{b.subjectName} (Kls {b.tingkat})</span>
-                      <span className="font-bold text-[var(--cbt-text-secondary)] font-mono">{totalQ} Butir Soal</span>
-                    </div>
-                  </div>
-                );
-              })}
+                  );
+                });
+              })()}
             </div>
           </div>
         </div>

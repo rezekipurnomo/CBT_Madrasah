@@ -7,6 +7,7 @@ import express from 'express';
 import { WebSocketServer, WebSocket } from 'ws';
 import type {
   Exam,
+  ExamResult,
   ExamSession,
   ExamViolation,
   ExamViolationType,
@@ -66,6 +67,7 @@ import {
 import {
   computeAuthoritativeRemainingSeconds,
   gradeSessionOnServer,
+  mergeAnswersSafely,
   requireAuth,
   requireRole,
   sanitizeExamForStudent,
@@ -111,6 +113,75 @@ function withAuthoritativeTimer(session: ExamSession): ExamSession {
     ...session,
     remainingSeconds: computeAuthoritativeRemainingSeconds(session)
   };
+}
+
+/**
+ * Reconciles any finished exam sessions (`selesai` / `waktu_habis`) that lack
+ * a corresponding `exam_results` row or have missing student/class metadata.
+ */
+function reconcileMissingExamResults(): {
+  reconciledCount: number;
+  reconciledResults: ExamResult[];
+} {
+  const allSessions = getExamSessionsMap();
+  const existingResults = getExamResults();
+  const examsList = getExams();
+  const allQuestions = getQuestions();
+  const studentsList = getStudents();
+
+  const examMap = new Map(examsList.map((e) => [e.id, e]));
+  const studentMap = new Map(studentsList.map((s) => [s.id, s]));
+  const resultMap = new Map(existingResults.map((r) => [r.id, r]));
+
+  const reconciledResults: ExamResult[] = [];
+  let reconciledCount = 0;
+
+  for (const sess of Object.values(allSessions)) {
+    if (sess.status !== 'selesai' && sess.status !== 'waktu_habis') continue;
+    const exam = examMap.get(sess.examId);
+    if (!exam) continue;
+
+    const resultId = `res-${sess.id}`;
+    const existingRes = resultMap.get(resultId);
+    const student = studentMap.get(sess.studentId);
+
+    const enrichedSession: ExamSession = {
+      ...sess,
+      studentName: sess.studentName?.trim() || student?.nama || 'Peserta',
+      nisn: sess.nisn?.trim() || student?.nisn || '-',
+      namaKelas: sess.namaKelas?.trim() || student?.namaKelas || '-',
+      roomName: sess.roomName?.trim() || student?.ruangId || 'LAB-01'
+    };
+
+    const needsRepair =
+      !existingRes ||
+      (existingRes.totalSoal === 0 &&
+        (enrichedSession.totalQuestions > 0 || Object.keys(enrichedSession.answers || {}).length > 0)) ||
+      (!existingRes.namaKelas?.trim() && Boolean(student?.namaKelas?.trim()));
+
+    if (!needsRepair && existingRes) {
+      continue;
+    }
+
+    const { updatedSession, resultRecord } = gradeSessionOnServer(
+      enrichedSession,
+      exam,
+      allQuestions,
+      sess.status === 'waktu_habis',
+      {
+        preserveFinishedAt: true,
+        existingEssayScore: existingRes?.nilaiEssay,
+        existingEssayGraded: existingRes?.essayGraded ?? sess.essayGraded
+      }
+    );
+
+    saveExamSession(updatedSession);
+    saveExamResult(resultRecord);
+    reconciledResults.push(resultRecord);
+    reconciledCount++;
+  }
+
+  return { reconciledCount, reconciledResults };
 }
 
 interface WsClientMeta {
@@ -272,6 +343,10 @@ async function startServer(): Promise<void> {
   // Bootstrap application state (role-filtered & key-stripped for students!)
   app.get('/api/bootstrap', requireAuth, (req: AuthenticatedRequest, res) => {
     const authUser = req.authUser!;
+    if (authUser.role !== 'siswa') {
+      reconcileMissingExamResults();
+    }
+
     const madrasah = getMadrasah();
     const sessionConfigs = getSessionConfigs();
     const classes = getClasses();
@@ -563,6 +638,7 @@ async function startServer(): Promise<void> {
         saveExamSession(graded.updatedSession);
         saveExamResult(graded.resultRecord);
         broadcastToProctors('session:update', graded.updatedSession);
+        broadcastToProctors('result:update', graded.resultRecord);
         res.status(400).json({
           success: false,
           message: 'Waktu pengerjaan ujian Anda telah habis.'
@@ -899,6 +975,7 @@ async function startServer(): Promise<void> {
         saveExamSession(graded.updatedSession);
         saveExamResult(graded.resultRecord);
         broadcastToProctors('session:update', graded.updatedSession);
+        broadcastToProctors('result:update', graded.resultRecord);
         res.json({
           success: true,
           session: graded.updatedSession,
@@ -982,7 +1059,7 @@ async function startServer(): Promise<void> {
 
     const mergedAnswers =
       offlineAnswers && typeof offlineAnswers === 'object'
-        ? { ...session.answers, ...offlineAnswers }
+        ? mergeAnswersSafely(session.answers, offlineAnswers)
         : session.answers;
     const totalAnswered = Object.values(mergedAnswers).filter((a: any) => a && a.isAnswered).length;
 
@@ -1055,6 +1132,9 @@ async function startServer(): Promise<void> {
       autoFinished: shouldAutoTerminate
     });
     broadcastToProctors('session:update', updatedSession);
+    if (resultRecord) {
+      broadcastToProctors('result:update', resultRecord);
+    }
 
     if (shouldAutoTerminate) {
       sendToSessionClients(
@@ -1097,7 +1177,7 @@ async function startServer(): Promise<void> {
     }
 
     if (answers && typeof answers === 'object') {
-      const mergedAnswers = { ...session.answers, ...answers };
+      const mergedAnswers = mergeAnswersSafely(session.answers, answers);
       const totalAnswered = Object.values(mergedAnswers).filter(
         (a: any) => a && a.isAnswered
       ).length;
@@ -1107,6 +1187,31 @@ async function startServer(): Promise<void> {
         totalAnswered,
         lastHeartbeat: new Date().toISOString().replace('T', ' ').substring(0, 19)
       };
+
+      if (updatedSession.status === 'selesai' || updatedSession.status === 'waktu_habis') {
+        const exam = getExams().find((e) => e.id === updatedSession.examId);
+        if (exam) {
+          const existingRes = getExamResults().find((r) => r.id === `res-${updatedSession.id}`);
+          const graded = gradeSessionOnServer(
+            updatedSession,
+            exam,
+            getQuestions(),
+            updatedSession.status === 'waktu_habis',
+            {
+              preserveFinishedAt: true,
+              existingEssayScore: existingRes?.nilaiEssay,
+              existingEssayGraded: existingRes?.essayGraded ?? updatedSession.essayGraded
+            }
+          );
+          saveExamSession(graded.updatedSession);
+          saveExamResult(graded.resultRecord);
+          broadcastToProctors('session:update', graded.updatedSession);
+          broadcastToProctors('result:update', graded.resultRecord);
+          res.json({ success: true, session: graded.updatedSession, result: graded.resultRecord });
+          return;
+        }
+      }
+
       saveExamSession(updatedSession);
       broadcastToProctors('session:update', updatedSession);
       res.json({ success: true, session: updatedSession });
@@ -1138,22 +1243,27 @@ async function startServer(): Promise<void> {
       return;
     }
 
-    const sessionToGrade: ExamSession =
+    const mergedAnswers =
       offlineAnswers && typeof offlineAnswers === 'object'
-        ? {
-            ...session,
-            answers: { ...session.answers, ...offlineAnswers },
-            totalAnswered: Object.values({ ...session.answers, ...offlineAnswers }).filter(
-              (a: any) => a && a.isAnswered
-            ).length
-          }
-        : session;
+        ? mergeAnswersSafely(session.answers, offlineAnswers)
+        : session.answers;
+    const sessionToGrade: ExamSession = {
+      ...session,
+      answers: mergedAnswers,
+      totalAnswered: Object.values(mergedAnswers).filter((a: any) => a && a.isAnswered).length
+    };
 
+    const existingRes = getExamResults().find((r) => r.id === `res-${session.id}`);
     const { updatedSession, resultRecord } = gradeSessionOnServer(
       sessionToGrade,
       exam,
       getQuestions(),
-      Boolean(autoSubmit)
+      Boolean(autoSubmit),
+      {
+        preserveFinishedAt: Boolean(session.finishedAt && (session.status === 'selesai' || session.status === 'waktu_habis')),
+        existingEssayScore: existingRes?.nilaiEssay,
+        existingEssayGraded: existingRes?.essayGraded ?? session.essayGraded
+      }
     );
 
     saveExamSession(updatedSession);
@@ -1170,6 +1280,7 @@ async function startServer(): Promise<void> {
     );
 
     broadcastToProctors('session:update', updatedSession);
+    broadcastToProctors('result:update', resultRecord);
     if (actorIsProctor) {
       sendToSessionClients(sessionId, 'session:force_finish', {
         sessionId,
@@ -1765,6 +1876,7 @@ async function startServer(): Promise<void> {
           sess.scoreTotal = existing.nilaiObjektif + computedTotalEssay;
           sess.essayGraded = true;
           saveExamSession(sess);
+          broadcastToProctors('session:update', sess);
         }
       }
 
@@ -1778,6 +1890,7 @@ async function startServer(): Promise<void> {
       };
 
       saveExamResult(updatedResult);
+      broadcastToProctors('result:update', updatedResult);
       appendActivityLog(
         authUser.userId,
         authUser.username,
@@ -1788,6 +1901,29 @@ async function startServer(): Promise<void> {
       );
 
       res.json({ success: true, result: updatedResult });
+    }
+  );
+
+  // Reconcile any finished exam sessions into exam_results and return latest dataset
+  app.post(
+    '/api/results/reconcile',
+    requireAuth,
+    requireRole(['super_admin', 'admin', 'guru']),
+    (_req: AuthenticatedRequest, res) => {
+      const { reconciledCount, reconciledResults } = reconcileMissingExamResults();
+      reconciledResults.forEach((r) => {
+        broadcastToProctors('result:update', r);
+      });
+      const timedSessions: { [id: string]: ExamSession } = {};
+      for (const [sid, sess] of Object.entries(getExamSessionsMap())) {
+        timedSessions[sid] = withAuthoritativeTimer(sess);
+      }
+      res.json({
+        success: true,
+        reconciledCount,
+        examResults: getExamResults(),
+        examSessions: timedSessions
+      });
     }
   );
 

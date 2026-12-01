@@ -5,6 +5,7 @@ import { offlineSyncManager } from '../utils/offlineSyncManager';
 import { ThemeSwitcher } from './ThemeSwitcher';
 import { PWAInstallButton } from './PWAInstallButton';
 import { useServiceWorkerStatus } from '../hooks/useOnlineStatus';
+import { refreshSwBgSyncStatus } from '../utils/pwaService';
 import {
   School,
   Clock,
@@ -45,12 +46,16 @@ export const Navbar: React.FC<NavbarProps> = ({ onToggleSidebar, isSidebarOpen }
   // Check pending offline queues across all sessions
   const refreshPendingCount = useCallback(async () => {
     try {
-      const allQueues = await offlineSyncManager.getAllPendingQueues();
-      let count = 0;
+      const [allQueues, pendingSubs] = await Promise.all([
+        offlineSyncManager.getAllPendingQueues(),
+        offlineSyncManager.getPendingSubmissions()
+      ]);
+      let count = pendingSubs.length;
       Object.values(allQueues).forEach(items => {
         count += items.length;
       });
       setTotalPendingCount(count);
+      void refreshSwBgSyncStatus();
     } catch {
       // Ignored
     }
@@ -241,34 +246,36 @@ export const Navbar: React.FC<NavbarProps> = ({ onToggleSidebar, isSidebarOpen }
                     <div className="flex items-center justify-between">
                       <span className="text-[var(--cbt-text-muted)]">Service Worker (Luring):</span>
                       <span className={`font-semibold ${swStatus.swReady ? 'text-[var(--cbt-accent-text)]' : 'text-[var(--cbt-text-secondary)]'}`}>
-                        {swStatus.swReady ? 'Aktif (Cache Siap)' : swStatus.supported ? 'Menyiapkan Cache...' : 'Tidak Didukung'}
+                        {swStatus.swReady ? 'Aktif (Cache Siap)' : swStatus.supported ? 'Siap di Mode Produksi' : 'Tidak Didukung'}
                       </span>
                     </div>
                     <div className="flex items-center justify-between">
-                      <span className="text-[var(--cbt-text-muted)]">Penyimpanan Lokal:</span>
-                      <span className="text-[var(--cbt-accent-text)] font-mono font-semibold">IndexedDB + localStorage</span>
+                      <span className="text-[var(--cbt-text-muted)]">Background Sync Queue:</span>
+                      <span className="text-[var(--cbt-accent-text)] font-mono font-semibold">
+                        {swStatus.bgSyncSupported ? 'SW Sync + IndexedDB' : 'IndexedDB Auto-Retry'}
+                      </span>
                     </div>
                     <div className="flex items-center justify-between">
                       <span className="text-[var(--cbt-text-muted)]">Antrean Tertunda:</span>
-                      <span className={`font-mono font-bold tabular-nums ${totalPendingCount > 0 ? 'text-[var(--cbt-amber-text)]' : 'text-[var(--cbt-accent-text)]'}`}>
-                        {totalPendingCount} Jawaban Soal
+                      <span className={`font-mono font-bold tabular-nums ${Math.max(totalPendingCount, swStatus.swQueuedRequestsCount) > 0 ? 'text-[var(--cbt-amber-text)]' : 'text-[var(--cbt-accent-text)]'}`}>
+                        {Math.max(totalPendingCount, swStatus.swQueuedRequestsCount)} Paket Sync
                       </span>
                     </div>
                     
                     <div className="p-2 bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)] rounded-lg text-[10px] text-[var(--cbt-text-secondary)] leading-normal">
                       {isOnline
-                        ? 'Sistem terhubung ke server utama. Jawaban soal offline yang tersimpan di IndexedDB secara otomatis langsung dikirim ke server.'
-                        : 'Jaringan Wi-Fi lab sedang tidak stabil. Jawaban pengerjaan soal tetap aman di IndexedDB perangkat dan akan dikirim otomatis begitu koneksi aktif terdeteksi.'}
+                        ? 'Sistem terhubung ke server utama. Antrean Service Worker Background Sync dan IndexedDB otomatis mengirim jawaban tertunda ke server.'
+                        : 'Jaringan Wi-Fi lab sedang tidak stabil. Jawaban tetap masuk antrean Service Worker & IndexedDB dan dikirim otomatis saat koneksi pulih.'}
                     </div>
 
-                    {isOnline && totalPendingCount > 0 && (
+                    {isOnline && Math.max(totalPendingCount, swStatus.swQueuedRequestsCount) > 0 && (
                       <button
                         onClick={handleGlobalPush}
-                        disabled={isSyncingGlobal}
+                        disabled={isSyncingGlobal || swStatus.isBgSyncing}
                         className="w-full flex items-center justify-center space-x-1.5 py-1.5 bg-[var(--cbt-accent)] hover:bg-[var(--cbt-accent-hover)] text-white rounded-lg font-bold text-[11px] transition-all"
                       >
-                        <RefreshCw className={`w-3 h-3 ${isSyncingGlobal ? 'animate-spin' : ''}`} />
-                        <span>Kirim {totalPendingCount} Jawaban Sekarang</span>
+                        <RefreshCw className={`w-3 h-3 ${isSyncingGlobal || swStatus.isBgSyncing ? 'animate-spin' : ''}`} />
+                        <span>Kirim {Math.max(totalPendingCount, swStatus.swQueuedRequestsCount)} Paket Sekarang</span>
                       </button>
                     )}
                   </div>
