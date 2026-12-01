@@ -1,5 +1,5 @@
 import * as XLSX from 'xlsx';
-import { Student, Teacher, Question, ExamResult, QuestionOption, KisiKisi, Subject, User } from '../types';
+import { Student, Teacher, Question, Exam, ExamResult, QuestionOption, KisiKisi, Subject, User } from '../types';
 
 export function exportStudentsToExcel(students: Student[], filename = 'Data_Siswa_CBT.xlsx') {
   const data = students.map((s, idx) => ({
@@ -264,14 +264,14 @@ export function formatExcelDateValue(value: unknown, fallback = '2011-01-01'): s
   return str;
 }
 
-// Parse Excel file buffer or arrayBuffer
+// Parse Excel/CSV file buffer or arrayBuffer
 export async function parseExcelFile<T = any>(file: File): Promise<T[]> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = (e) => {
       try {
         const data = new Uint8Array(e.target?.result as ArrayBuffer);
-        const workbook = XLSX.read(data, { type: 'array' });
+        const workbook = readWorkbookFromInput(data, file.name);
         if (!workbook.SheetNames.length) {
           resolve([]);
           return;
@@ -890,4 +890,522 @@ export function exportKisiKisiToExcel(kisiKisi: KisiKisi) {
   XLSX.utils.book_append_sheet(workbook, worksheet, 'Kisi-Kisi Soal');
   const safeName = kisiKisi.subjectName.replace(/[^a-zA-Z0-9]+/g, '_');
   XLSX.writeFile(workbook, `Kisi_Kisi_${safeName}_Kelas_${kisiKisi.tingkat}.xlsx`);
+}
+
+// ==================== SUPER ADMIN: IMPORT JAWABAN SISWA ====================
+
+export interface StudentAnswerImportError {
+  rowNumber: number; // 0 = file/header level, >= 2 = spreadsheet row
+  field: string;
+  message: string;
+}
+
+export interface ParsedStudentAnswerRow {
+  rowNumber: number;
+  studentId: string;
+  nisn: string;
+  nis: string;
+  nomorPeserta: string;
+  username: string;
+  nama: string;
+  namaKelas: string;
+  answeredCount: number;
+  answersByNumber: Record<number, unknown>;
+}
+
+export interface StudentAnswerImportParseResult {
+  valid: boolean;
+  rows: ParsedStudentAnswerRow[];
+  errors: StudentAnswerImportError[];
+  warnings: string[];
+  detectedQuestionColumns: number[];
+  totalRows: number;
+}
+
+function getEffectiveExamQuestions(exam: Exam, bankQuestions: Question[]): Question[] {
+  const sorted = [...bankQuestions]
+    .filter((q) => q.bankId === exam.bankId)
+    .sort((a, b) => a.nomorUrut - b.nomorUrut);
+  if (exam.jumlahSoal && exam.jumlahSoal > 0 && exam.jumlahSoal < sorted.length) {
+    return sorted.slice(0, exam.jumlahSoal);
+  }
+  return sorted;
+}
+
+function getAnswerFormatHint(q: Question): { format: string; example: string } {
+  switch (q.tipe) {
+    case 'pilihan_ganda':
+      return {
+        format: 'Huruf Opsi Tunggal (A / B / C / D / E)',
+        example: q.options?.[0]?.id || 'A'
+      };
+    case 'pilihan_ganda_kompleks':
+      return {
+        format: 'Daftar Huruf Opsi dipisah koma (mis. A,C atau A,B,D)',
+        example: 'A,C'
+      };
+    case 'benar_salah': {
+      const count = q.trueFalseStatements?.length || 3;
+      const sample = Array.from({ length: count }, (_, idx) => (idx % 2 === 0 ? 'B' : 'S')).join(',');
+      return {
+        format: `Urutan B/S atau BENAR/SALAH dipisah koma (${count} pernyataan)`,
+        example: sample
+      };
+    }
+    case 'menjodohkan': {
+      const count = q.matchingPairs?.length || 2;
+      const sample = (q.matchingPairs || [])
+        .slice(0, 3)
+        .map((p, idx) => `${idx + 1}=>${p.match}`)
+        .join(' | ');
+      return {
+        format: `Pasangan "No=>Jawaban" dipisah tanda | (${count} pasangan)`,
+        example: sample || '1=>Pasangan A | 2=>Pasangan B'
+      };
+    }
+    case 'isian_singkat':
+      return {
+        format: 'Teks jawaban singkat',
+        example: q.kunciJawabanSingkat?.[0] || 'Jawaban singkat'
+      };
+    case 'essay':
+      return {
+        format: 'Teks uraian / jawaban essay (dikoreksi guru/admin)',
+        example: 'Penjelasan jawaban essay siswa...'
+      };
+  }
+}
+
+export function downloadStudentAnswersTemplate(
+  exam: Exam,
+  allQuestions: Question[],
+  students: Student[]
+) {
+  const targetQuestions = getEffectiveExamQuestions(exam, allQuestions);
+
+  // Filter students belonging to exam's target classes (if specified)
+  const targetClassIds = new Set(exam.targetClassIds || []);
+  const targetClassNames = new Set((exam.targetClassNames || []).map((c) => c.trim().toLowerCase()));
+  const scopedStudents = students.filter((st) => {
+    if (st.status !== 'aktif') return false;
+    if (targetClassIds.size === 0 && targetClassNames.size === 0) return true;
+    return (
+      targetClassIds.has(st.classId) ||
+      targetClassNames.has((st.namaKelas || '').trim().toLowerCase())
+    );
+  });
+
+  const rowsToExport: Record<string, string | number>[] =
+    scopedStudents.length > 0
+      ? scopedStudents.map((st) => {
+          const row: Record<string, string | number> = {
+            NISN: st.nisn,
+            NIS: st.nis,
+            'Nomor Peserta': st.nomorPeserta,
+            Username: st.username,
+            'Nama Siswa': st.nama,
+            Kelas: st.namaKelas
+          };
+          targetQuestions.forEach((_, idx) => {
+            row[`Soal ${idx + 1}`] = '';
+          });
+          return row;
+        })
+      : [
+          (() => {
+            const sample: Record<string, string | number> = {
+              NISN: '0098765432',
+              NIS: '232407001',
+              'Nomor Peserta': '02-001-001-8',
+              Username: 'siswa01',
+              'Nama Siswa': 'Nama Siswa Contoh',
+              Kelas: exam.targetClassNames?.[0] || 'IX-A'
+            };
+            targetQuestions.forEach((q, idx) => {
+              sample[`Soal ${idx + 1}`] = getAnswerFormatHint(q).example;
+            });
+            return sample;
+          })()
+        ];
+
+  const wsAnswers = XLSX.utils.json_to_sheet(rowsToExport);
+  wsAnswers['!cols'] = [
+    { wch: 15 },
+    { wch: 13 },
+    { wch: 16 },
+    { wch: 16 },
+    { wch: 28 },
+    { wch: 12 },
+    ...targetQuestions.map(() => ({ wch: 16 }))
+  ];
+
+  const guideRows = targetQuestions.map((q, idx) => {
+    const hint = getAnswerFormatHint(q);
+    return {
+      'Kolom Soal': `Soal ${idx + 1}`,
+      'No Urut Bank': q.nomorUrut,
+      'Tipe Soal': q.tipe.replace(/_/g, ' ').toUpperCase(),
+      'Ringkasan Pertanyaan': q.pertanyaan.replace(/\s+/g, ' ').slice(0, 120),
+      'Format Pengisian Valid': hint.format,
+      'Contoh Jawaban': hint.example,
+      Bobot: q.bobot
+    };
+  });
+
+  const wsGuide = XLSX.utils.json_to_sheet(
+    guideRows.length > 0
+      ? guideRows
+      : [{ Info: 'Bank soal ujian ini belum memiliki butir soal.' }]
+  );
+  wsGuide['!cols'] = [
+    { wch: 12 },
+    { wch: 13 },
+    { wch: 22 },
+    { wch: 48 },
+    { wch: 40 },
+    { wch: 26 },
+    { wch: 8 }
+  ];
+
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, wsAnswers, 'Template Jawaban');
+  XLSX.utils.book_append_sheet(wb, wsGuide, 'Panduan Format');
+  const safeName = (exam.namaUjian || 'Ujian').replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '');
+  XLSX.writeFile(wb, `Template_Import_Jawaban_${safeName}.xlsx`);
+}
+
+export function parseAndValidateStudentAnswerSheet(
+  input: ArrayBuffer | Uint8Array | string,
+  fileName: string,
+  ctx: { exam: Exam; allQuestions: Question[]; students: Student[] }
+): StudentAnswerImportParseResult {
+  const errors: StudentAnswerImportError[] = [];
+  const warnings: string[] = [];
+
+  const lowerName = fileName.toLowerCase();
+  if (lowerName && !/\.(xlsx|xls|csv)$/.test(lowerName)) {
+    return {
+      valid: false,
+      rows: [],
+      errors: [
+        {
+          rowNumber: 0,
+          field: 'File',
+          message: 'Format file tidak didukung. Gunakan file Excel (.xlsx, .xls) atau CSV (.csv).'
+        }
+      ],
+      warnings: [],
+      detectedQuestionColumns: [],
+      totalRows: 0
+    };
+  }
+
+  let workbook: XLSX.WorkBook;
+  try {
+    workbook = readWorkbookFromInput(input, fileName);
+  } catch {
+    return {
+      valid: false,
+      rows: [],
+      errors: [
+        {
+          rowNumber: 0,
+          field: 'File',
+          message: 'File tidak dapat dibaca atau rusak.'
+        }
+      ],
+      warnings: [],
+      detectedQuestionColumns: [],
+      totalRows: 0
+    };
+  }
+
+  if (!workbook.SheetNames.length) {
+    return {
+      valid: false,
+      rows: [],
+      errors: [{ rowNumber: 0, field: 'Sheet', message: 'File tidak memiliki worksheet.' }],
+      warnings: [],
+      detectedQuestionColumns: [],
+      totalRows: 0
+    };
+  }
+
+  const worksheet = workbook.Sheets[workbook.SheetNames[0]];
+  const rawMatrix = worksheet
+    ? XLSX.utils.sheet_to_json<unknown[]>(worksheet, { header: 1, defval: '' })
+    : [];
+
+  if (!rawMatrix.length) {
+    return {
+      valid: false,
+      rows: [],
+      errors: [{ rowNumber: 0, field: 'Header', message: 'File kosong dan tidak memiliki baris header.' }],
+      warnings: [],
+      detectedQuestionColumns: [],
+      totalRows: 0
+    };
+  }
+
+  const headerRowRaw = (rawMatrix[0] || []).map((cell) => String(cell ?? '').trim());
+  const normalizedHeaders = headerRowRaw.map((h) => normalizeHeaderKey(h));
+  const headerSet = new Set(normalizedHeaders.filter(Boolean));
+
+  // Reject wrong templates clearly
+  if (
+    headerSet.has('nip') ||
+    headerSet.has('nuptk') ||
+    headerSet.has('tipesoal') ||
+    headerSet.has('pertanyaan')
+  ) {
+    return {
+      valid: false,
+      rows: [],
+      errors: [
+        {
+          rowNumber: 0,
+          field: 'Template',
+          message:
+            'File ini terdeteksi sebagai template Data Guru / Bank Soal, bukan template Import Jawaban Siswa.'
+        }
+      ],
+      warnings: [],
+      detectedQuestionColumns: [],
+      totalRows: 0
+    };
+  }
+
+  const hasIdentifierColumn = ['nisn', 'nis', 'nomorpeserta', 'nopeserta', 'username', 'namasiswa', 'namalengkap', 'nama'].some(
+    (k) => headerSet.has(k)
+  );
+  if (!hasIdentifierColumn) {
+    return {
+      valid: false,
+      rows: [],
+      errors: [
+        {
+          rowNumber: 0,
+          field: 'Header',
+          message:
+            'Header file wajib memuat minimal satu kolom identitas siswa (NISN, NIS, Nomor Peserta, Username, atau Nama Siswa).'
+        }
+      ],
+      warnings: [],
+      detectedQuestionColumns: [],
+      totalRows: 0
+    };
+  }
+
+  const questionColMap = new Map<number, number>(); // colIdx -> questionNumber (1-based)
+  headerRowRaw.forEach((rawHeader, colIdx) => {
+    const clean = rawHeader.trim();
+    const match = clean.match(/^(?:soal|no\.?|nomor|q|s)?[\s_.-]*(\d+)$/i);
+    if (match) {
+      const qNum = Number(match[1]);
+      if (Number.isInteger(qNum) && qNum >= 1 && qNum <= 500) {
+        // Avoid treating standalone "No" column as a question unless prefixed or strictly numeric > 0 when not index 0 named "No"
+        if (/^no\.?$/i.test(clean)) return;
+        questionColMap.set(colIdx, qNum);
+      }
+    }
+  });
+
+  if (questionColMap.size === 0) {
+    return {
+      valid: false,
+      rows: [],
+      errors: [
+        {
+          rowNumber: 0,
+          field: 'Kolom Soal',
+          message:
+            'Tidak ditemukan kolom jawaban soal (contoh: "Soal 1", "Soal 2", ..., "Soal N"). Silakan unduh template resmi.'
+        }
+      ],
+      warnings: [],
+      detectedQuestionColumns: [],
+      totalRows: 0
+    };
+  }
+
+  const detectedQuestionColumns = Array.from(new Set(questionColMap.values())).sort((a, b) => a - b);
+  const targetQuestions = getEffectiveExamQuestions(ctx.exam, ctx.allQuestions);
+
+  if (targetQuestions.length === 0) {
+    return {
+      valid: false,
+      rows: [],
+      errors: [
+        {
+          rowNumber: 0,
+          field: 'Bank Soal',
+          message: 'Ujian yang dipilih belum memiliki butir soal di Bank Soal.'
+        }
+      ],
+      warnings: [],
+      detectedQuestionColumns,
+      totalRows: 0
+    };
+  }
+
+  // Build student lookup maps
+  const byNisn = new Map<string, Student>();
+  const byNis = new Map<string, Student>();
+  const byNoPes = new Map<string, Student>();
+  const byUsername = new Map<string, Student>();
+  const byName = new Map<string, Student>();
+
+  ctx.students.forEach((st) => {
+    if (st.nisn) byNisn.set(st.nisn.trim().toLowerCase(), st);
+    if (st.nis) byNis.set(st.nis.trim().toLowerCase(), st);
+    if (st.nomorPeserta) byNoPes.set(st.nomorPeserta.trim().toLowerCase(), st);
+    if (st.username) byUsername.set(st.username.trim().toLowerCase(), st);
+    if (st.nama) {
+      const normName = st.nama.trim().replace(/\s+/g, ' ').toLowerCase();
+      if (!byName.has(normName)) byName.set(normName, st);
+    }
+  });
+
+  // Helper to read named metadata cell
+  const colIndexFor = (candidates: string[]): number =>
+    normalizedHeaders.findIndex((h) => candidates.includes(h));
+
+  const nisnCol = colIndexFor(['nisn']);
+  const nisCol = colIndexFor(['nis']);
+  const noPesCol = colIndexFor(['nomorpeserta', 'nopeserta']);
+  const usernameCol = colIndexFor(['username', 'akun']);
+  const namaCol = colIndexFor(['namasiswa', 'namalengkap', 'nama']);
+
+  const parsedRows: ParsedStudentAnswerRow[] = [];
+  const seenStudentIds = new Map<string, number>();
+
+  const dataMatrix = rawMatrix.slice(1);
+  let nonEmptyCount = 0;
+  let emptyAnswerRows = 0;
+
+  dataMatrix.forEach((rawRow, idx) => {
+    const rowNumber = idx + 2;
+    const cells = Array.isArray(rawRow) ? rawRow : [];
+    const hasAnyValue = cells.some((c) => String(c ?? '').trim() !== '');
+    if (!hasAnyValue) return;
+    nonEmptyCount++;
+
+    const getCell = (colIdx: number) => (colIdx >= 0 ? String(cells[colIdx] ?? '').trim() : '');
+    const rawNisn = getCell(nisnCol);
+    const rawNis = getCell(nisCol);
+    const rawNoPes = getCell(noPesCol);
+    const rawUsername = getCell(usernameCol);
+    const rawNama = getCell(namaCol);
+
+    const student =
+      (rawNisn && byNisn.get(rawNisn.toLowerCase())) ||
+      (rawNis && byNis.get(rawNis.toLowerCase())) ||
+      (rawNoPes && byNoPes.get(rawNoPes.toLowerCase())) ||
+      (rawUsername && byUsername.get(rawUsername.toLowerCase())) ||
+      (rawNama && byName.get(rawNama.replace(/\s+/g, ' ').toLowerCase())) ||
+      undefined;
+
+    const identifierLabel = rawNisn || rawNis || rawNoPes || rawUsername || rawNama || `Baris ${rowNumber}`;
+
+    if (!student) {
+      errors.push({
+        rowNumber,
+        field: 'Identitas Siswa',
+        message: `Siswa "${identifierLabel}" tidak ditemukan di data siswa madrasah.`
+      });
+      return;
+    }
+
+    if (seenStudentIds.has(student.id)) {
+      errors.push({
+        rowNumber,
+        field: 'Duplikat',
+        message: `Siswa "${student.nama}" (${student.nisn}) muncul ganda dengan baris ${seenStudentIds.get(student.id)}.`
+      });
+      return;
+    }
+    seenStudentIds.set(student.id, rowNumber);
+
+    const answersByNumber: Record<number, unknown> = {};
+    let answeredCount = 0;
+
+    questionColMap.forEach((qNum, colIdx) => {
+      const val = cells[colIdx];
+      const strVal = val === null || val === undefined ? '' : String(val).trim();
+      if (strVal !== '' && strVal !== '-') {
+        answersByNumber[qNum] = val;
+        if (qNum <= targetQuestions.length) {
+          answeredCount++;
+        }
+      }
+    });
+
+    if (answeredCount === 0) {
+      emptyAnswerRows++;
+    }
+
+    parsedRows.push({
+      rowNumber,
+      studentId: student.id,
+      nisn: student.nisn,
+      nis: student.nis,
+      nomorPeserta: student.nomorPeserta,
+      username: student.username,
+      nama: student.nama,
+      namaKelas: student.namaKelas,
+      answeredCount,
+      answersByNumber
+    });
+  });
+
+  if (nonEmptyCount === 0) {
+    errors.push({
+      rowNumber: 0,
+      field: 'Data',
+      message: 'Tidak ada baris data siswa pada file.'
+    });
+  }
+
+  if (emptyAnswerRows > 0) {
+    warnings.push(
+      `${emptyAnswerRows} siswa tidak memiliki jawaban terisi pada kolom Soal 1..${targetQuestions.length} (akan dihitung kosong).`
+    );
+  }
+
+  if (detectedQuestionColumns.some((n) => n > targetQuestions.length)) {
+    warnings.push(
+      `File memiliki kolom soal melebihi jumlah soal aktif ujian (${targetQuestions.length} soal); kolom berlebih akan diabaikan.`
+    );
+  }
+
+  return {
+    valid: errors.length === 0 && parsedRows.length > 0,
+    rows: parsedRows,
+    errors,
+    warnings,
+    detectedQuestionColumns,
+    totalRows: nonEmptyCount
+  };
+}
+
+export async function parseAndValidateStudentAnswerFile(
+  file: File,
+  ctx: { exam: Exam; allQuestions: Question[]; students: Student[] }
+): Promise<StudentAnswerImportParseResult> {
+  if (file.size === 0) {
+    return {
+      valid: false,
+      rows: [],
+      errors: [{ rowNumber: 0, field: 'File', message: 'File yang dipilih kosong (0 byte).' }],
+      warnings: [],
+      detectedQuestionColumns: [],
+      totalRows: 0
+    };
+  }
+  if (file.name.toLowerCase().endsWith('.csv')) {
+    const text = await file.text();
+    return parseAndValidateStudentAnswerSheet(text, file.name, ctx);
+  }
+  const buffer = await file.arrayBuffer();
+  return parseAndValidateStudentAnswerSheet(buffer, file.name, ctx);
 }

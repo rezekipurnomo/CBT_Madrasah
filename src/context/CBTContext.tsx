@@ -18,6 +18,7 @@ import type {
   ExamResult,
   StudentAnswer,
   ActivityLog,
+  EmergencyImportAuditLog,
   BackupItem,
   SystemHealthStatus,
   KisiKisi,
@@ -28,25 +29,26 @@ import type {
   ServerRuntimeInfo
 } from '../types';
 import {
-  initialMadrasah,
-  initialAcademicYears,
-  initialSemesters,
-  initialClasses,
-  initialSubjects,
-  initialTeachers,
-  initialStudents,
-  initialUsers,
-  initialQuestionBanks,
-  initialQuestions,
-  initialExams,
-  initialExamSessions,
-  initialExamResults,
-  initialActivityLogs,
-  initialBackups,
-  initialRooms,
-  initialSessionConfigs
-} from '../data/initialData';
+  defaultMadrasah,
+  defaultAcademicYears,
+  defaultSemesters,
+  defaultClasses,
+  defaultSubjects,
+  defaultTeachers,
+  defaultStudents,
+  defaultUsers,
+  defaultQuestionBanks,
+  defaultQuestions,
+  defaultExams,
+  defaultExamSessions,
+  defaultExamResults,
+  defaultActivityLogs,
+  defaultBackups,
+  defaultRooms,
+  defaultSessionConfigs
+} from '../config/systemDefaults';
 import { offlineSyncManager } from '../utils/offlineSyncManager';
+import { validateEmergencyBackupInput } from '../utils/emergencySchemaValidator';
 import { generateKisiKisiFromBank } from '../utils/kisiKisiGenerator';
 
 interface Toast {
@@ -177,7 +179,10 @@ interface CBTContextType {
   ) => Promise<{ violationCount: number; autoFinished: boolean }>;
   finishExamSession: (sessionId: string, autoSubmit?: boolean) => Promise<void>;
   unlockStudentDevice: (sessionId: string) => Promise<{ success: boolean; message: string }>;
-  resetStudentSession: (sessionId: string) => Promise<void>;
+  resetStudentSession: (
+    sessionId: string,
+    options?: { preserveProgress?: boolean }
+  ) => Promise<{ success: boolean; message?: string; session?: ExamSession }>;
   addTimeSession: (sessionId: string, additionalMinutes: number) => void;
   liveViolationAlerts: LiveViolationAlert[];
   unreadViolationCount: number;
@@ -191,7 +196,24 @@ interface CBTContextType {
   cacheExamOffline: (examId: string) => Promise<boolean>;
   restoreSessionFromIndexedDB: (sessionId: string) => Promise<ExamSession | null>;
   exportEmergencySessionBackup: (sessionId: string) => Promise<{ fileName: string; jsonData: string }>;
-  importEmergencySessionBackup: (jsonString: string) => { success: boolean; message: string; studentName?: string };
+  importEmergencySessionBackup: (
+    jsonString: string,
+    options?: {
+      finalizeAndGrade?: boolean;
+      fileName?: string;
+      fileSizeBytes?: number;
+    }
+  ) => Promise<{
+    success: boolean;
+    message: string;
+    studentName?: string;
+    session?: ExamSession;
+    result?: ExamResult;
+    checksumStatus?: 'valid' | 'missing' | 'mismatch';
+    schemaValid?: boolean;
+    createdNew?: boolean;
+    auditLog?: EmergencyImportAuditLog;
+  }>;
 
   // Results
   examResults: ExamResult[];
@@ -199,6 +221,22 @@ interface CBTContextType {
 
   // System & Logs
   activityLogs: ActivityLog[];
+  emergencyImportAuditLogs: EmergencyImportAuditLog[];
+  refreshEmergencyImportAuditLogs: () => Promise<void>;
+  recordFailedEmergencyImportAttempt: (attempt: {
+    fileName: string;
+    fileSizeBytes?: number;
+    sessionId?: string;
+    studentName?: string;
+    nisn?: string;
+    examId?: string;
+    answeredCount?: number;
+    totalQuestions?: number;
+    mode: 'restore_session' | 'finalize_and_grade';
+    checksumStatus: 'valid' | 'mismatch' | 'missing';
+    schemaValid: boolean;
+    message: string;
+  }) => Promise<void>;
   logActivity: (action: string, details: string) => void;
   systemHealth: SystemHealthStatus;
   serverTime: Date;
@@ -242,36 +280,37 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const wsRef = useRef<WebSocket | null>(null);
   const deviceLockIdRef = useRef<string>(getOrCreateDeviceLockId());
 
-  const [madrasah, setMadrasah] = useState<MadrasahProfile>(initialMadrasah);
-  const [academicYears, setAcademicYears] = useState<AcademicYear[]>(initialAcademicYears);
-  const [semesters, setSemesters] = useState<Semester[]>(initialSemesters);
-  const [classes, setClasses] = useState<ClassGroup[]>(initialClasses);
-  const [subjects, setSubjects] = useState<Subject[]>(initialSubjects);
-  const [teachers, setTeachers] = useState<Teacher[]>(initialTeachers);
-  const [students, setStudents] = useState<Student[]>(initialStudents);
-  const [users, setUsers] = useState<User[]>(initialUsers.map(({ password: _p, ...u }) => u));
-  const [rooms, setRooms] = useState<ExamRoom[]>(initialRooms);
-  const [sessionConfigs, setSessionConfigs] = useState<ExamSessionConfig[]>(initialSessionConfigs);
-  const [questionBanks, setQuestionBanks] = useState<QuestionBank[]>(initialQuestionBanks);
-  const [questions, setQuestions] = useState<Question[]>(initialQuestions);
+  const [madrasah, setMadrasah] = useState<MadrasahProfile>(defaultMadrasah);
+  const [academicYears, setAcademicYears] = useState<AcademicYear[]>(defaultAcademicYears);
+  const [semesters, setSemesters] = useState<Semester[]>(defaultSemesters);
+  const [classes, setClasses] = useState<ClassGroup[]>(defaultClasses);
+  const [subjects, setSubjects] = useState<Subject[]>(defaultSubjects);
+  const [teachers, setTeachers] = useState<Teacher[]>(defaultTeachers);
+  const [students, setStudents] = useState<Student[]>(defaultStudents);
+  const [users, setUsers] = useState<User[]>(defaultUsers.map(({ password: _p, ...u }) => u));
+  const [rooms, setRooms] = useState<ExamRoom[]>(defaultRooms);
+  const [sessionConfigs, setSessionConfigs] = useState<ExamSessionConfig[]>(defaultSessionConfigs);
+  const [questionBanks, setQuestionBanks] = useState<QuestionBank[]>(defaultQuestionBanks);
+  const [questions, setQuestions] = useState<Question[]>(defaultQuestions);
   const [kisiKisiList, setKisiKisiList] = useState<KisiKisi[]>(() => {
-    const activeAY = initialAcademicYears.find((a) => a.statusAktif)?.tahunPelajaran || '2025/2026';
-    const activeSem = initialSemesters.find((s) => s.statusAktif)?.semester || 'Genap';
-    return initialQuestionBanks.map((bank) =>
+    const activeAY = defaultAcademicYears.find((a) => a.statusAktif)?.tahunPelajaran || '2025/2026';
+    const activeSem = defaultSemesters.find((s) => s.statusAktif)?.semester || 'Genap';
+    return defaultQuestionBanks.map((bank) =>
       generateKisiKisiFromBank({
         bank,
-        questions: initialQuestions,
+        questions: defaultQuestions,
         tahunPelajaran: activeAY,
         semester: activeSem,
-        relatedExam: initialExams.find((e) => e.bankId === bank.id)
+        relatedExam: defaultExams.find((e) => e.bankId === bank.id)
       })
     );
   });
-  const [exams, setExams] = useState<Exam[]>(initialExams);
-  const [examSessions, setExamSessions] = useState<{ [id: string]: ExamSession }>(initialExamSessions);
-  const [examResults, setExamResults] = useState<ExamResult[]>(initialExamResults);
-  const [activityLogs, setActivityLogs] = useState<ActivityLog[]>(initialActivityLogs);
-  const [backups, setBackups] = useState<BackupItem[]>(initialBackups);
+  const [exams, setExams] = useState<Exam[]>(defaultExams);
+  const [examSessions, setExamSessions] = useState<{ [id: string]: ExamSession }>(defaultExamSessions);
+  const [examResults, setExamResults] = useState<ExamResult[]>(defaultExamResults);
+  const [activityLogs, setActivityLogs] = useState<ActivityLog[]>(defaultActivityLogs);
+  const [emergencyImportAuditLogs, setEmergencyImportAuditLogs] = useState<EmergencyImportAuditLog[]>([]);
+  const [backups, setBackups] = useState<BackupItem[]>(defaultBackups);
 
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [activeExamSessionId, setActiveExamSessionId] = useState<string | null>(null);
@@ -506,6 +545,9 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     if (Array.isArray(data.examResults)) setExamResults(data.examResults);
     if (Array.isArray(data.activityLogs)) setActivityLogs(data.activityLogs);
+    if (Array.isArray(data.emergencyImportAuditLogs)) {
+      setEmergencyImportAuditLogs(data.emergencyImportAuditLogs);
+    }
     if (Array.isArray(data.backups)) setBackups(data.backups);
     if (data.serverInfo) setServerInfo(data.serverInfo);
   }, []);
@@ -543,6 +585,41 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             if (msg.type === 'session:update' && msg.payload) {
               const sess = msg.payload as ExamSession;
               setExamSessions((prev) => ({ ...prev, [sess.id]: sess }));
+            } else if (msg.type === 'result:update' && msg.payload) {
+              const resRecord = msg.payload as ExamResult;
+              setExamResults((prev) => {
+                const idx = prev.findIndex((r) => r.id === resRecord.id);
+                if (idx >= 0) {
+                  const next = [...prev];
+                  next[idx] = resRecord;
+                  return next;
+                }
+                return [resRecord, ...prev];
+              });
+            } else if (msg.type === 'audit:emergency_import' && msg.payload) {
+              const auditEntry = msg.payload as EmergencyImportAuditLog;
+              if (currentUserRef.current?.role === 'super_admin') {
+                setEmergencyImportAuditLogs((prev) => {
+                  const filtered = prev.filter((item) => item.id !== auditEntry.id);
+                  return [auditEntry, ...filtered].slice(0, 300);
+                });
+              }
+            } else if (msg.type === 'session:reset_keep_progress' && msg.payload?.sessionId) {
+              const sid = msg.payload.sessionId as string;
+              const restored = msg.payload.session as ExamSession | undefined;
+              if (restored) {
+                examSessionsRef.current = { ...examSessionsRef.current, [sid]: restored };
+                setExamSessions((prev) => ({ ...prev, [sid]: restored }));
+              }
+              setExamResults((prev) => prev.filter((r) => r.id !== `res-${sid}`));
+              setLiveViolationAlerts((prev) => prev.filter((a) => a.sessionId !== sid));
+              if (currentUserRef.current?.role === 'siswa' && restored) {
+                void offlineSyncManager.reopenSessionOfflineSnapshot(restored);
+                showToast(
+                  'Sesi ujian Anda telah di-reset oleh Super Admin / Operator CBT tanpa menghapus progres. Silakan lanjutkan ujian.',
+                  'info'
+                );
+              }
             } else if (msg.type === 'session:reset' && msg.payload?.sessionId) {
               const sid = msg.payload.sessionId as string;
               setExamSessions((prev) => {
@@ -764,6 +841,7 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setWsConnected(false);
     setCurrentUser(null);
     setLiveViolationAlerts([]);
+    setEmergencyImportAuditLogs([]);
     setActiveExamSessionId(null);
     try {
       localStorage.removeItem('CBT_MADRASAH_CURRENT_VIEW');
@@ -1231,11 +1309,14 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const addQuestion = (q: Question) => {
     const nextQuestions = [...questionsRef.current, q];
+    questionsRef.current = nextQuestions;
     setQuestions(nextQuestions);
     void persistCollection('questions', nextQuestions);
+    const bankQs = nextQuestions.filter((item) => item.bankId === q.bankId);
+    const totalBobot = bankQs.reduce((acc, item) => acc + (Number(item.bobot) || 0), 0);
     setQuestionBanks((prev) => {
       const next = prev.map((b) =>
-        b.id === q.bankId ? { ...b, totalSoal: b.totalSoal + 1, totalBobot: b.totalBobot + q.bobot } : b
+        b.id === q.bankId ? { ...b, totalSoal: bankQs.length, totalBobot } : b
       );
       void persistCollection('questionBanks', next);
       return next;
@@ -1245,19 +1326,32 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
   const updateQuestion = (q: Question) => {
     const nextQuestions = questionsRef.current.map((item) => (item.id === q.id ? q : item));
+    questionsRef.current = nextQuestions;
     setQuestions(nextQuestions);
     void persistCollection('questions', nextQuestions);
+    const bankQs = nextQuestions.filter((item) => item.bankId === q.bankId);
+    const totalBobot = bankQs.reduce((acc, item) => acc + (Number(item.bobot) || 0), 0);
+    setQuestionBanks((prev) => {
+      const next = prev.map((b) =>
+        b.id === q.bankId ? { ...b, totalSoal: bankQs.length, totalBobot } : b
+      );
+      void persistCollection('questionBanks', next);
+      return next;
+    });
     syncKisiKisiWithBankAndQuestions(q.bankId, nextQuestions);
     showToast('Soal berhasil diperbarui & kisi-kisi otomatis disinkronkan!', 'success');
   };
   const deleteQuestion = (id: string) => {
     const target = questionsRef.current.find((q) => q.id === id);
     const nextQuestions = questionsRef.current.filter((item) => item.id !== id);
+    questionsRef.current = nextQuestions;
     if (target) {
+      const bankQs = nextQuestions.filter((item) => item.bankId === target.bankId);
+      const totalBobot = bankQs.reduce((acc, item) => acc + (Number(item.bobot) || 0), 0);
       setQuestionBanks((prev) => {
         const next = prev.map((b) =>
           b.id === target.bankId
-            ? { ...b, totalSoal: Math.max(0, b.totalSoal - 1), totalBobot: Math.max(0, b.totalBobot - target.bobot) }
+            ? { ...b, totalSoal: bankQs.length, totalBobot }
             : b
         );
         void persistCollection('questionBanks', next);
@@ -1276,7 +1370,7 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!target) return;
     const duplicated: Question = {
       ...target,
-      id: 'q-' + Date.now(),
+      id: `q-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       nomorUrut: target.nomorUrut + 1,
       pertanyaan: target.pertanyaan + ' (Salinan)'
     };
@@ -1287,13 +1381,15 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (qList.length === 0) return;
     const bankId = qList[0].bankId;
     const nextQuestions = [...questionsRef.current, ...qList];
+    questionsRef.current = nextQuestions;
     setQuestions(nextQuestions);
     void persistCollection('questions', nextQuestions);
-    const addedWeight = qList.reduce((acc, c) => acc + c.bobot, 0);
+    const bankQs = nextQuestions.filter((item) => item.bankId === bankId);
+    const totalBobot = bankQs.reduce((acc, item) => acc + (Number(item.bobot) || 0), 0);
     setQuestionBanks((prev) => {
       const next = prev.map((b) =>
         b.id === bankId
-          ? { ...b, totalSoal: b.totalSoal + qList.length, totalBobot: b.totalBobot + addedWeight }
+          ? { ...b, totalSoal: bankQs.length, totalBobot }
           : b
       );
       void persistCollection('questionBanks', next);
@@ -1470,6 +1566,7 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const sanitizedQuestions = (data.questions || []) as Question[];
       const sanitizedExam = (data.exam || examsRef.current.find((e) => e.id === examId)) as Exam;
 
+      examSessionsRef.current = { ...examSessionsRef.current, [serverSession.id]: serverSession };
       setExamSessions((prev) => ({ ...prev, [serverSession.id]: serverSession }));
       if (sanitizedQuestions.length > 0) {
         setQuestions((prev) => {
@@ -1486,30 +1583,11 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         connectWebSocket(authTokenRef.current, serverSession.id);
       }
 
-      // Cache student-safe questions & session snapshot in IndexedDB
+      // Cache student-safe questions & reopen/update local session snapshot in IndexedDB
       if (sanitizedExam && sanitizedQuestions.length > 0) {
         void offlineSyncManager.cacheExamAndQuestions(sanitizedExam, sanitizedQuestions);
       }
-      void offlineSyncManager.saveSessionSnapshot({
-        sessionId: serverSession.id,
-        examId: serverSession.examId,
-        studentId: serverSession.studentId,
-        studentName: serverSession.studentName,
-        nisn: serverSession.nisn,
-        namaKelas: serverSession.namaKelas,
-        roomName: serverSession.roomName,
-        tokenUsed: serverSession.tokenUsed,
-        startedAt: serverSession.startedAt,
-        questionOrder: serverSession.questionOrder,
-        optionsOrder: serverSession.optionsOrder,
-        matchingOptionsOrder: serverSession.matchingOptionsOrder,
-        totalQuestions: serverSession.totalQuestions,
-        answers: serverSession.answers,
-        currentIndex: 0,
-        remainingSeconds: serverSession.remainingSeconds,
-        updatedAt: new Date().toISOString(),
-        status: serverSession.status
-      });
+      void offlineSyncManager.reopenSessionOfflineSnapshot(serverSession);
 
       return {
         success: true,
@@ -2071,7 +2149,11 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           answers: mergedAnswers,
           totalAnswered,
           remainingSeconds:
-            snapshot && snapshot.remainingSeconds < existing.remainingSeconds
+            !existing.serverLastTickAt &&
+            snapshot &&
+            snapshot.status === 'sedang_mengerjakan' &&
+            snapshot.remainingSeconds > 0 &&
+            snapshot.remainingSeconds < existing.remainingSeconds
               ? snapshot.remainingSeconds
               : existing.remainingSeconds
         }
@@ -2113,55 +2195,208 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return await offlineSyncManager.exportEmergencyBackup(sessionId, session);
   };
 
-  const importEmergencySessionBackup = (
-    jsonString: string
-  ): { success: boolean; message: string; studentName?: string } => {
+  const appendOrUpdateAuditLogState = useCallback((auditEntry?: EmergencyImportAuditLog) => {
+    if (!auditEntry) return;
+    setEmergencyImportAuditLogs((prev) => {
+      const filtered = prev.filter((item) => item.id !== auditEntry.id);
+      return [auditEntry, ...filtered].slice(0, 300);
+    });
+  }, []);
+
+  const refreshEmergencyImportAuditLogs = useCallback(async () => {
+    if (currentUserRef.current?.role !== 'super_admin' || !authTokenRef.current) return;
     try {
-      const payload = JSON.parse(jsonString);
-      if (!payload || typeof payload !== 'object' || !payload.sessionId || !payload.answers) {
-        return { success: false, message: 'Format berkas cadangan darurat tidak valid.' };
+      const res = await apiFetch('/api/audit/emergency-imports');
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data?.success && Array.isArray(data.logs)) {
+        setEmergencyImportAuditLogs(data.logs);
       }
+    } catch {
+      // ignore transient network error
+    }
+  }, [apiFetch]);
 
-      const sessionId: string = payload.sessionId;
-      const importedAnswers: { [qId: string]: StudentAnswer } = payload.answers;
-      const studentName: string = payload.studentName || 'Peserta';
-
-      if (authTokenRef.current) {
-        void apiFetch(`/api/sessions/${sessionId}/import-emergency`, {
+  const recordFailedEmergencyImportAttempt = useCallback(
+    async (attempt: {
+      fileName: string;
+      fileSizeBytes?: number;
+      sessionId?: string;
+      studentName?: string;
+      nisn?: string;
+      examId?: string;
+      answeredCount?: number;
+      totalQuestions?: number;
+      mode: 'restore_session' | 'finalize_and_grade';
+      checksumStatus: 'valid' | 'mismatch' | 'missing';
+      schemaValid: boolean;
+      message: string;
+    }) => {
+      if (currentUserRef.current?.role !== 'super_admin' || !authTokenRef.current) return;
+      try {
+        const res = await apiFetch('/api/audit/emergency-imports/failed', {
           method: 'POST',
-          body: JSON.stringify({ payload })
-        })
-          .then((r) => r.json())
-          .then((data) => {
-            if (data.success && data.session) {
-              setExamSessions((prev) => ({ ...prev, [sessionId]: data.session }));
-            }
+          body: JSON.stringify(attempt)
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data?.success && data.auditLog) {
+          appendOrUpdateAuditLogState(data.auditLog as EmergencyImportAuditLog);
+        }
+      } catch {
+        // ignore network error
+      }
+    },
+    [apiFetch, appendOrUpdateAuditLogState]
+  );
+
+  const importEmergencySessionBackup = async (
+    jsonString: string,
+    options?: {
+      finalizeAndGrade?: boolean;
+      fileName?: string;
+      fileSizeBytes?: number;
+    }
+  ): Promise<{
+    success: boolean;
+    message: string;
+    studentName?: string;
+    session?: ExamSession;
+    result?: ExamResult;
+    checksumStatus?: 'valid' | 'missing' | 'mismatch';
+    schemaValid?: boolean;
+    createdNew?: boolean;
+    auditLog?: EmergencyImportAuditLog;
+  }> => {
+    if (currentUserRef.current?.role !== 'super_admin') {
+      const denied = 'Akses ditolak: Impor berkas CBT darurat hanya diizinkan untuk Super Admin.';
+      showToast(denied, 'error');
+      return { success: false, message: denied };
+    }
+
+    const mode: 'restore_session' | 'finalize_and_grade' = options?.finalizeAndGrade
+      ? 'finalize_and_grade'
+      : 'restore_session';
+    const fileName = options?.fileName || 'cadangan.cbt';
+    const fileSizeBytes = options?.fileSizeBytes;
+
+    const validation = validateEmergencyBackupInput(jsonString);
+    if (!validation.valid || !validation.payload) {
+      const errMsg = validation.errors[0] || 'Validasi skema atau integritas JSON berkas CBT darurat gagal.';
+      await recordFailedEmergencyImportAttempt({
+        fileName,
+        fileSizeBytes,
+        sessionId: validation.summary.sessionId,
+        studentName: validation.summary.studentName,
+        nisn: validation.summary.nisn,
+        examId: validation.summary.examId,
+        answeredCount: validation.summary.answeredCount,
+        totalQuestions: validation.summary.totalQuestions,
+        mode,
+        checksumStatus: validation.checksumStatus,
+        schemaValid: validation.schemaValid,
+        message: errMsg
+      });
+      return {
+        success: false,
+        message: errMsg,
+        studentName: validation.summary.studentName,
+        checksumStatus: validation.checksumStatus,
+        schemaValid: validation.schemaValid
+      };
+    }
+
+    if (!authTokenRef.current) {
+      return { success: false, message: 'Sesi login Super Admin tidak aktif. Silakan login ulang.' };
+    }
+
+    try {
+      const validPayload = validation.payload;
+      const res = await apiFetch(
+        `/api/sessions/${encodeURIComponent(validPayload.sessionId)}/import-emergency`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            payload: validPayload,
+            rawJson: jsonString,
+            fileName,
+            fileSizeBytes,
+            finalizeAndGrade: Boolean(options?.finalizeAndGrade)
           })
-          .catch(() => {});
+        }
+      );
+      const data = await res.json().catch(() => ({}));
+      if (data?.auditLog) {
+        appendOrUpdateAuditLogState(data.auditLog as EmergencyImportAuditLog);
       }
 
-      setExamSessions((prev) => {
-        const existingSession = prev[sessionId];
-        if (existingSession) {
-          const mergedAnswers = { ...existingSession.answers, ...importedAnswers };
-          const totalAnswered = (Object.values(mergedAnswers) as StudentAnswer[]).filter((a) => a.isAnswered).length;
-          return {
-            ...prev,
-            [sessionId]: {
-              ...existingSession,
-              answers: mergedAnswers,
-              totalAnswered,
-              lastHeartbeat: new Date().toISOString().replace('T', ' ').substring(0, 19)
-            }
-          };
-        }
-        return prev;
-      });
+      if (!res.ok || !data?.success || !data?.session) {
+        const errMsg =
+          (data && typeof data.message === 'string' && data.message) ||
+          `Gagal mengimpor berkas CBT darurat (HTTP ${res.status}).`;
+        return {
+          success: false,
+          message: errMsg,
+          studentName: validPayload.studentName,
+          checksumStatus: data?.checksumStatus || validation.checksumStatus,
+          schemaValid: data?.schemaValid ?? validation.schemaValid,
+          auditLog: data?.auditLog
+        };
+      }
 
-      showToast(`Berhasil memulihkan ${Object.keys(importedAnswers).length} jawaban darurat siswa: ${studentName}!`, 'success');
-      return { success: true, message: 'Cadangan jawaban darurat berhasil diimpor.', studentName };
+      const importedSession = data.session as ExamSession;
+      const importedResult = data.result as ExamResult | undefined;
+
+      setExamSessions((prev) => ({
+        ...prev,
+        [importedSession.id]: importedSession
+      }));
+
+      if (importedResult) {
+        setExamResults((prev) => {
+          const idx = prev.findIndex((r) => r.id === importedResult.id);
+          if (idx >= 0) {
+            const next = [...prev];
+            next[idx] = importedResult;
+            return next;
+          }
+          return [importedResult, ...prev];
+        });
+      }
+
+      return {
+        success: true,
+        message: importedResult
+          ? `Jawaban ${importedSession.studentName} berhasil diimpor, diselesaikan, dan dinilai (${importedResult.nilaiObjektif}).`
+          : `Berhasil mengimpor ${importedSession.totalAnswered} jawaban darurat untuk ${importedSession.studentName}.`,
+        studentName: importedSession.studentName,
+        session: importedSession,
+        result: importedResult,
+        checksumStatus: data.checksumStatus,
+        schemaValid: data.schemaValid,
+        createdNew: Boolean(data.createdNew),
+        auditLog: data.auditLog
+      };
     } catch (err: any) {
-      return { success: false, message: 'Gagal membaca berkas: ' + (err.message || 'Format JSON rusak') };
+      const errMsg = 'Gagal mengirim berkas ke server: ' + (err?.message || 'Koneksi terputus');
+      await recordFailedEmergencyImportAttempt({
+        fileName,
+        fileSizeBytes,
+        sessionId: validation.summary.sessionId,
+        studentName: validation.summary.studentName,
+        nisn: validation.summary.nisn,
+        examId: validation.summary.examId,
+        answeredCount: validation.summary.answeredCount,
+        totalQuestions: validation.summary.totalQuestions,
+        mode,
+        checksumStatus: validation.checksumStatus,
+        schemaValid: validation.schemaValid,
+        message: errMsg
+      });
+      return {
+        success: false,
+        message: errMsg,
+        studentName: validation.summary.studentName
+      };
     }
   };
 
@@ -2323,23 +2558,85 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const resetStudentSession = async (sessionId: string) => {
+  const resetStudentSession = async (
+    sessionId: string,
+    options?: { preserveProgress?: boolean }
+  ): Promise<{ success: boolean; message?: string; session?: ExamSession }> => {
+    const preserveProgress = Boolean(options?.preserveProgress);
+
     if (authTokenRef.current) {
       try {
-        const res = await apiFetch(`/api/sessions/${sessionId}/reset`, { method: 'POST' });
-        if (!res.ok) {
-          const errData = await res.json().catch(() => ({}));
-          showToast(
-            errData.message || 'Hanya Super Admin atau Operator CBT yang dapat mereset sesi ujian.',
-            'error'
-          );
-          return;
+        const res = await apiFetch(`/api/sessions/${sessionId}/reset`, {
+          method: 'POST',
+          body: JSON.stringify({ preserveProgress })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.success) {
+          const errMsg =
+            data.message ||
+            'Hanya Super Admin atau Operator CBT yang dapat mereset sesi ujian.';
+          showToast(errMsg, 'error');
+          return { success: false, message: errMsg };
+        }
+
+        if (preserveProgress && data.session) {
+          const restoredSession = data.session as ExamSession;
+          examSessionsRef.current = { ...examSessionsRef.current, [sessionId]: restoredSession };
+          setExamSessions((prev) => ({ ...prev, [sessionId]: restoredSession }));
+          setExamResults((prev) => prev.filter((r) => r.id !== 'res-' + sessionId));
+          setLiveViolationAlerts((prev) => prev.filter((a) => a.sessionId !== sessionId));
+          void offlineSyncManager.reopenSessionOfflineSnapshot(restoredSession);
+          const okMsg =
+            data.message ||
+            `Sesi ujian ${restoredSession.studentName} berhasil di-reset tanpa menghapus progres jawaban.`;
+          showToast(okMsg, 'success');
+          return { success: true, message: okMsg, session: restoredSession };
         }
       } catch {
-        showToast('Gagal terhubung ke server saat mereset sesi ujian.', 'error');
-        return;
+        const errMsg = 'Gagal terhubung ke server saat mereset sesi ujian.';
+        showToast(errMsg, 'error');
+        return { success: false, message: errMsg };
       }
     }
+
+    if (preserveProgress) {
+      const existing = examSessionsRef.current[sessionId];
+      if (!existing) {
+        const errMsg = 'Sesi ujian tidak ditemukan sehingga progres tidak dapat dipulihkan.';
+        showToast(errMsg, 'error');
+        return { success: false, message: errMsg };
+      }
+      const examObj = examsRef.current.find((e) => e.id === existing.examId);
+      const fallbackSeconds =
+        existing.remainingSeconds > 0
+          ? existing.remainingSeconds
+          : existing.remainingSecondsBeforeFinish && existing.remainingSecondsBeforeFinish > 0
+          ? existing.remainingSecondsBeforeFinish
+          : Math.max(60, (Number(examObj?.durasiMenit) || 60) * 60);
+      const localRestored: ExamSession = {
+        ...existing,
+        status: 'sedang_mengerjakan',
+        finishedAt: undefined,
+        remainingSeconds: fallbackSeconds,
+        remainingSecondsBeforeFinish: undefined,
+        deviceLocked: false,
+        deviceLockId: undefined,
+        terminatedByViolation: false,
+        terminationReason: undefined,
+        scoreTotal: undefined,
+        isPassed: undefined,
+        essayGraded: undefined
+      };
+      examSessionsRef.current = { ...examSessionsRef.current, [sessionId]: localRestored };
+      setExamSessions((prev) => ({ ...prev, [sessionId]: localRestored }));
+      setExamResults((prev) => prev.filter((r) => r.id !== 'res-' + sessionId));
+      setLiveViolationAlerts((prev) => prev.filter((a) => a.sessionId !== sessionId));
+      void offlineSyncManager.reopenSessionOfflineSnapshot(localRestored);
+      const okMsg = 'Sesi ujian berhasil di-reset tanpa menghapus progres.';
+      showToast(okMsg, 'success');
+      return { success: true, message: okMsg, session: localRestored };
+    }
+
     setExamSessions((prev) => {
       const copy = { ...prev };
       delete copy[sessionId];
@@ -2348,7 +2645,9 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setExamResults((prev) => prev.filter((r) => r.id !== 'res-' + sessionId));
     setLiveViolationAlerts((prev) => prev.filter((a) => a.sessionId !== sessionId));
     void offlineSyncManager.deleteSessionOfflineData(sessionId);
-    showToast('Sesi ujian siswa berhasil di-reset. Siswa dapat mengikuti ujian kembali.', 'info');
+    const fullMsg = 'Sesi ujian siswa berhasil di-reset total. Siswa dapat mengikuti ujian dari awal.';
+    showToast(fullMsg, 'info');
+    return { success: true, message: fullMsg };
   };
 
   const addTimeSession = (sessionId: string, additionalMinutes: number) => {
@@ -2533,21 +2832,22 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         })
         .catch(() => {});
     } else {
-      setMadrasah(initialMadrasah);
-      setAcademicYears(initialAcademicYears);
-      setSemesters(initialSemesters);
-      setClasses(initialClasses);
-      setSubjects(initialSubjects);
-      setTeachers(initialTeachers);
-      setStudents(initialStudents);
-      setRooms(initialRooms);
-      setSessionConfigs(initialSessionConfigs);
-      setQuestionBanks(initialQuestionBanks);
-      setQuestions(initialQuestions);
-      setExams(initialExams);
-      setExamSessions(initialExamSessions);
-      setExamResults(initialExamResults);
-      setActivityLogs(initialActivityLogs);
+      setMadrasah(defaultMadrasah);
+      setAcademicYears(defaultAcademicYears);
+      setSemesters(defaultSemesters);
+      setClasses(defaultClasses);
+      setSubjects(defaultSubjects);
+      setTeachers(defaultTeachers);
+      setStudents(defaultStudents);
+      setRooms(defaultRooms);
+      setSessionConfigs(defaultSessionConfigs);
+      setQuestionBanks(defaultQuestionBanks);
+      setQuestions(defaultQuestions);
+      setKisiKisiList([]);
+      setExams(defaultExams);
+      setExamSessions(defaultExamSessions);
+      setExamResults(defaultExamResults);
+      setActivityLogs(defaultActivityLogs);
     }
     showToast('Database SQLite berhasil di-reset ke data default madrasah!', 'info');
   };
@@ -2671,6 +2971,9 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         examResults,
         deleteResult,
         activityLogs,
+        emergencyImportAuditLogs,
+        refreshEmergencyImportAuditLogs,
+        recordFailedEmergencyImportAttempt,
         logActivity,
         systemHealth,
         serverTime,

@@ -326,7 +326,7 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
     }
 
     const questionObj: Question = {
-      id: editingQuestion ? editingQuestion.id : 'q-' + Date.now(),
+      id: editingQuestion ? editingQuestion.id : `q-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       bankId: activeBank.id,
       nomorUrut: nextNomor,
       tipe: qTipe,
@@ -360,32 +360,60 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
     if (!file || !activeBank) return;
     try {
       const rows = await parseExcelFile(file);
-      const batchTs = Date.now();
-      const imported: Question[] = rows.map((r: any, idx: number) => {
-        const rawTipe = String(r['Tipe Soal'] || 'pilihan_ganda').toLowerCase();
-        let tipe: QuestionType = 'pilihan_ganda';
-        if (rawTipe.includes('kompleks')) tipe = 'pilihan_ganda_kompleks';
-        else if (rawTipe.includes('benar') || rawTipe.includes('salah') || rawTipe.includes('true')) tipe = 'benar_salah';
-        else if (rawTipe.includes('jodoh')) tipe = 'menjodohkan';
-        else if (rawTipe.includes('singkat') || rawTipe.includes('isian')) tipe = 'isian_singkat';
-        else if (rawTipe.includes('essay') || rawTipe.includes('uraian')) tipe = 'essay';
+      const getCol = (row: Record<string, any>, aliases: string[]): string => {
+        const entries = Object.entries(row || {});
+        for (const alias of aliases) {
+          const normAlias = alias.toLowerCase().replace(/[^a-z0-9]/g, '');
+          const found = entries.find(
+            ([k]) => k.toLowerCase().replace(/[^a-z0-9]/g, '') === normAlias
+          );
+          if (found !== undefined && found[1] !== undefined && found[1] !== null) {
+            const val = String(found[1]).trim();
+            if (val !== '') return val;
+          }
+        }
+        return '';
+      };
 
-        const letters = ['A', 'B', 'C', 'D', 'E'];
+      const letters = ['A', 'B', 'C', 'D', 'E'];
+      const validRows = rows.filter((r: Record<string, any>) => {
+        const qText = getCol(r, ['Pertanyaan', 'Soal', 'Butir Soal', 'Pertanyaan Soal']);
+        const kunci = getCol(r, ['Kunci Jawaban', 'Kunci', 'Jawaban']);
+        const hasOpt = letters.some(l => getCol(r, [`Opsi ${l}`, `Pilihan ${l}`, `Pernyataan ${l}`]) !== '');
+        return qText !== '' || hasOpt || kunci !== '';
+      });
+
+      if (validRows.length === 0) {
+        showToast('Tidak ditemukan baris soal yang valid pada file Excel/CSV!', 'warning');
+        return;
+      }
+
+      const batchTs = Date.now();
+      const imported: Question[] = validRows.map((r: Record<string, any>, idx: number) => {
+        const rawTipe = getCol(r, ['Tipe Soal', 'Tipe', 'Jenis Soal']).toLowerCase();
+        let tipe: QuestionType = 'pilihan_ganda';
+        if (rawTipe === '2' || rawTipe.includes('kompleks')) tipe = 'pilihan_ganda_kompleks';
+        else if (rawTipe === '3' || rawTipe.includes('benar') || rawTipe.includes('salah') || rawTipe.includes('true')) tipe = 'benar_salah';
+        else if (rawTipe === '4' || rawTipe.includes('jodoh')) tipe = 'menjodohkan';
+        else if (rawTipe === '5' || rawTipe.includes('singkat') || rawTipe.includes('isian')) tipe = 'isian_singkat';
+        else if (rawTipe === '6' || rawTipe.includes('essay') || rawTipe.includes('uraian')) tipe = 'essay';
+
         let options: QuestionOption[] | undefined = undefined;
         let trueFalseStatements: TrueFalseStatement[] | undefined = undefined;
+        let matchingPairs: MatchingPair[] | undefined = undefined;
         let kunciJawabanSingkat: string[] | undefined = undefined;
+
+        const kunciRaw = getCol(r, ['Kunci Jawaban', 'Kunci', 'Jawaban']);
 
         if (tipe === 'benar_salah') {
           const stmtTexts = letters
             .map((letter, sIdx) => ({
               letter,
-              text: String(
-                r[`Opsi ${letter}`] ?? r[`Pernyataan ${sIdx + 1}`] ?? r[`Pernyataan ${letter}`] ?? ''
-              ).trim()
+              text: getCol(r, [`Opsi ${letter}`, `Pernyataan ${sIdx + 1}`, `Pernyataan ${letter}`])
             }))
             .filter(item => item.text.length > 0);
 
-          const rawKunciTokens = String(r['Kunci Jawaban'] || '')
+          const rawKunciTokens = kunciRaw
             .split(/[,;|]/)
             .map(t => t.trim().toUpperCase())
             .filter(Boolean);
@@ -414,24 +442,36 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
               correctValue
             };
           });
+        } else if (tipe === 'menjodohkan') {
+          const parsedPairs: MatchingPair[] = [];
+          letters.forEach((letter, pIdx) => {
+            const cell = getCol(r, [`Opsi ${letter}`, `Pasangan ${pIdx + 1}`, `Premis ${pIdx + 1}`]);
+            if (cell.includes('::') || cell.includes('=>') || cell.includes('|')) {
+              const [premise, match] = cell.split(/::|=>|\|/).map(s => s.trim());
+              if (premise && match) {
+                parsedPairs.push({ id: `m-${batchTs}-${idx}-${pIdx + 1}`, premise, match });
+              }
+            }
+          });
+          if (parsedPairs.length > 0) matchingPairs = parsedPairs;
         } else if (tipe === 'isian_singkat') {
-          const rawShort = String(r['Kunci Jawaban'] || '')
+          const rawShort = kunciRaw
             .split(/[|,]/)
             .map(s => s.trim())
             .filter(Boolean);
           if (rawShort.length > 0) kunciJawabanSingkat = rawShort;
-        } else if (tipe !== 'essay' && tipe !== 'menjodohkan') {
+        } else if (tipe !== 'essay') {
           const parsedOpts: QuestionOption[] = [];
-          const rawKunci = String(r['Kunci Jawaban'] || 'A')
+          const rawKunci = (kunciRaw || 'A')
             .toUpperCase()
-            .split(',')
+            .split(/[,;|]/)
             .map(s => s.trim());
           letters.forEach(letter => {
-            const optText = r[`Opsi ${letter}`];
-            if (optText !== undefined && optText !== null && String(optText).trim() !== '') {
+            const optText = getCol(r, [`Opsi ${letter}`, `Pilihan ${letter}`]);
+            if (optText !== '') {
               parsedOpts.push({
                 id: letter,
-                text: String(optText),
+                text: optText,
                 isCorrect: rawKunci.includes(letter)
               });
             }
@@ -439,19 +479,28 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
           if (parsedOpts.length > 0) options = parsedOpts;
         }
 
+        const rawDiff = getCol(r, ['Tingkat Kesulitan', 'Kesulitan']);
+        const tingkatKesulitan: 'Mudah' | 'Sedang' | 'Sukar' =
+          rawDiff.toLowerCase().includes('mudah')
+            ? 'Mudah'
+            : rawDiff.toLowerCase().includes('sukar') || rawDiff.toLowerCase().includes('sulit')
+            ? 'Sukar'
+            : 'Sedang';
+
         return {
-          id: 'q-imp-' + batchTs + '-' + idx,
+          id: `q-imp-${batchTs}-${idx}`,
           bankId: activeBank.id,
           nomorUrut: bankQuestions.length + idx + 1,
           tipe,
-          pertanyaan: r['Pertanyaan'] || 'Pertanyaan Baru',
-          rumusMath: r['Rumus / LaTeX'] || undefined,
-          bobot: Number(r['Bobot']) || 10,
-          tingkatKesulitan: r['Tingkat Kesulitan'] || 'Sedang',
-          materi: r['Materi'] || activeBank.materi,
-          kompetensi: r['Kompetensi'] || '',
+          pertanyaan: getCol(r, ['Pertanyaan', 'Soal', 'Butir Soal', 'Pertanyaan Soal']) || 'Pertanyaan Baru',
+          rumusMath: getCol(r, ['Rumus / LaTeX', 'Rumus', 'LaTeX']) || undefined,
+          bobot: Number(getCol(r, ['Bobot', 'Skor', 'Poin'])) || 10,
+          tingkatKesulitan,
+          materi: getCol(r, ['Materi', 'Topik']) || activeBank.materi,
+          kompetensi: getCol(r, ['Kompetensi', 'KD', 'Capaian Pembelajaran']) || '',
           options,
           trueFalseStatements,
+          matchingPairs,
           kunciJawabanSingkat
         };
       });

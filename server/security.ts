@@ -224,9 +224,17 @@ export function sanitizeQuestionForStudent(
   };
 }
 
-export function sanitizeExamForStudent(exam: Exam): Exam {
+export function sanitizeExamForStudent(exam: Exam, bankQuestionCount?: number): Exam {
+  const resolvedCount =
+    exam.jumlahSoal && exam.jumlahSoal > 0
+      ? bankQuestionCount && bankQuestionCount > 0
+        ? Math.min(exam.jumlahSoal, bankQuestionCount)
+        : exam.jumlahSoal
+      : bankQuestionCount ?? 0;
+
   return {
     ...exam,
+    jumlahSoal: resolvedCount,
     token: exam.useToken ? 'PROTECTED' : ''
   };
 }
@@ -383,6 +391,10 @@ export function gradeSessionOnServer(
   const finalScore = scoreObjektif;
   const isPassed = finalScore >= exam.nilaiMinimum;
   const finishedTime = new Date().toISOString().replace('T', ' ').substring(0, 19);
+  const remainingBeforeFinish = Math.max(
+    0,
+    computeAuthoritativeRemainingSeconds(session) || Number(session.remainingSeconds) || 0
+  );
 
   const updatedSession: ExamSession = {
     ...session,
@@ -390,6 +402,8 @@ export function gradeSessionOnServer(
     status: autoSubmit ? 'waktu_habis' : 'selesai',
     finishedAt: finishedTime,
     remainingSeconds: 0,
+    remainingSecondsBeforeFinish:
+      remainingBeforeFinish > 0 ? remainingBeforeFinish : session.remainingSecondsBeforeFinish,
     serverLastTickAt: Date.now(),
     deviceLocked: false,
     scoreTotal: finalScore,

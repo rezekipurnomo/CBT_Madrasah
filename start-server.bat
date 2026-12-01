@@ -18,7 +18,7 @@ if %errorlevel% neq 0 (
 if not exist "node_modules" (
   echo [INFO] Memasang dependensi server untuk pertama kali...
   call npm install
-  if %errorlevel% neq 0 (
+  if !errorlevel! neq 0 (
     echo [ERROR] Gagal memasang dependensi.
     pause
     exit /b 1
@@ -28,7 +28,7 @@ if not exist "node_modules" (
 if not exist "dist\index.html" (
   echo [INFO] Membangun antarmuka aplikasi CBT ^(npm run build^)...
   call npm run build
-  if %errorlevel% neq 0 (
+  if !errorlevel! neq 0 (
     echo [ERROR] Gagal membangun aplikasi.
     pause
     exit /b 1

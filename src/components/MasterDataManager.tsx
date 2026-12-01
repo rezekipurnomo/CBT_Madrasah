@@ -375,7 +375,7 @@ export const MasterDataManager: React.FC = () => {
         let sesiNum = parsedSesiDigits ? Number(parsedSesiDigits[0]) : ((imported.length % 4) + 1);
         if (!Number.isFinite(sesiNum) || sesiNum < 1) sesiNum = 1;
         if (validSessionNumbers.size > 0 && !validSessionNumbers.has(sesiNum)) {
-          sesiNum = sessionConfigs[0]?.sesi || 1;
+          sesiNum = sessionConfigs[0]?.nomorSesi || 1;
         }
 
         const rawTempatLahir = String(

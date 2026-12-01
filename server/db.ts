@@ -6,6 +6,7 @@ import type {
   ActivityLog,
   BackupItem,
   ClassGroup,
+  EmergencyImportAuditLog,
   Exam,
   ExamResult,
   ExamRoom,
@@ -23,25 +24,24 @@ import type {
   UserRole
 } from '../src/types.ts';
 import {
-  initialAcademicYears,
-  initialActivityLogs,
-  initialBackups,
-  initialClasses,
-  initialExamResults,
-  initialExamSessions,
-  initialExams,
-  initialMadrasah,
-  initialQuestionBanks,
-  initialQuestions,
-  initialRooms,
-  initialSemesters,
-  initialSessionConfigs,
-  initialStudents,
-  initialSubjects,
-  initialTeachers,
-  initialUsers
-} from '../src/data/initialData.ts';
-import { generateKisiKisiFromBank } from '../src/utils/kisiKisiGenerator.ts';
+  defaultAcademicYears,
+  defaultActivityLogs,
+  defaultBackups,
+  defaultClasses,
+  defaultExamResults,
+  defaultExamSessions,
+  defaultExams,
+  defaultMadrasah,
+  defaultQuestionBanks,
+  defaultQuestions,
+  defaultRooms,
+  defaultSemesters,
+  defaultSessionConfigs,
+  defaultStudents,
+  defaultSubjects,
+  defaultTeachers,
+  defaultUsers
+} from '../src/config/systemDefaults.ts';
 import { hashPassword, verifyPassword } from './security.ts';
 
 export interface StoredUserRow {
@@ -177,6 +177,16 @@ db.exec(`
     data TEXT NOT NULL
   );
 
+  CREATE TABLE IF NOT EXISTS emergency_import_audit_logs (
+    id TEXT PRIMARY KEY,
+    timestamp TEXT NOT NULL,
+    status TEXT NOT NULL,
+    data TEXT NOT NULL
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_emergency_audit_ts
+    ON emergency_import_audit_logs(timestamp DESC);
+
   CREATE TABLE IF NOT EXISTS backups (
     id TEXT PRIMARY KEY,
     created_at TEXT NOT NULL,
@@ -303,100 +313,53 @@ export function upsertUser(user: User, plainPassword?: string): void {
   );
 }
 
+function ensureDefaultAdminAccounts(): void {
+  const row = db.prepare('SELECT COUNT(*) AS cnt FROM users').get() as { cnt: number } | undefined;
+  if (!row || Number(row.cnt) === 0) {
+    for (const u of defaultUsers) {
+      upsertUser(u, u.password || '123456');
+    }
+  }
+}
+
 function seedIfNeeded(): void {
   const seeded = getMeta<boolean>('seeded_v1', false);
-  if (seeded) return;
+  if (seeded) {
+    ensureDefaultAdminAccounts();
+    return;
+  }
 
-  setMeta('madrasah', initialMadrasah);
-  replaceJsonCollection('academic_years', initialAcademicYears);
-  replaceJsonCollection('semesters', initialSemesters);
-  replaceJsonCollection('classes', initialClasses);
-  replaceJsonCollection('subjects', initialSubjects);
-  replaceJsonCollection('teachers', initialTeachers);
-  replaceJsonCollection('students', initialStudents);
-  replaceJsonCollection('rooms', initialRooms);
-  replaceJsonCollection('session_configs', initialSessionConfigs);
-  replaceJsonCollection('question_banks', initialQuestionBanks);
+  setMeta('madrasah', defaultMadrasah);
+  replaceJsonCollection('academic_years', defaultAcademicYears);
+  replaceJsonCollection('semesters', defaultSemesters);
+  replaceJsonCollection('classes', defaultClasses);
+  replaceJsonCollection('subjects', defaultSubjects);
+  replaceJsonCollection('teachers', defaultTeachers);
+  replaceJsonCollection('students', defaultStudents);
+  replaceJsonCollection('rooms', defaultRooms);
+  replaceJsonCollection('session_configs', defaultSessionConfigs);
+  replaceJsonCollection('question_banks', defaultQuestionBanks);
+  replaceJsonCollection('exams', defaultExams);
 
   db.exec('BEGIN IMMEDIATE;');
   try {
     db.exec('DELETE FROM questions;');
     const qStmt = db.prepare('INSERT INTO questions (id, bank_id, data) VALUES (?, ?, ?)');
-    for (const q of initialQuestions) {
+    for (const q of defaultQuestions) {
       qStmt.run(q.id, q.bankId, JSON.stringify(q));
     }
-
-    const activeAY =
-      initialAcademicYears.find((a) => a.statusAktif)?.tahunPelajaran || '2025/2026';
-    const activeSem =
-      initialSemesters.find((s) => s.statusAktif)?.semester || 'Genap';
-
     db.exec('DELETE FROM kisi_kisi;');
-    const kStmt = db.prepare('INSERT INTO kisi_kisi (id, bank_id, data) VALUES (?, ?, ?)');
-    for (const bank of initialQuestionBanks) {
-      const generated = generateKisiKisiFromBank({
-        bank,
-        questions: initialQuestions,
-        tahunPelajaran: activeAY,
-        semester: activeSem,
-        relatedExam: initialExams.find((e) => e.bankId === bank.id)
-      });
-      kStmt.run(generated.id, generated.bankId, JSON.stringify(generated));
-    }
     db.exec('COMMIT;');
   } catch (err) {
     db.exec('ROLLBACK;');
     throw err;
   }
 
-  replaceJsonCollection('exams', initialExams);
-
-  for (const u of initialUsers) {
+  for (const u of defaultUsers) {
     upsertUser(u, u.password || '123456');
   }
 
-  // Ensure every initial student & teacher has a user row
-  for (const s of initialStudents) {
-    const existing = db
-      .prepare('SELECT id FROM users WHERE student_id = ? OR username = ?')
-      .get(s.id, s.username);
-    if (!existing) {
-      upsertUser(
-        {
-          id: s.userId || `usr-${s.id}`,
-          username: s.username,
-          name: s.nama,
-          role: 'siswa',
-          studentId: s.id,
-          status: s.status
-        },
-        s.password || '123456'
-      );
-    }
-  }
-  for (const t of initialTeachers) {
-    const existing = db
-      .prepare('SELECT id FROM users WHERE teacher_id = ? OR username = ?')
-      .get(t.id, t.username);
-    if (!existing) {
-      upsertUser(
-        {
-          id: t.userId || `usr-${t.id}`,
-          username: t.username,
-          email: t.email,
-          name: t.nama,
-          role: 'guru',
-          phone: t.nomorHp,
-          teacherId: t.id,
-          status: t.status
-        },
-        t.password || '123456'
-      );
-    }
-  }
-
-  // Seed exam sessions
-  for (const sess of Object.values(initialExamSessions)) {
+  for (const sess of Object.values(defaultExamSessions)) {
     saveExamSession({
       ...sess,
       violationCount: sess.violationCount ?? 0,
@@ -405,16 +368,14 @@ function seedIfNeeded(): void {
     });
   }
 
-  // Seed exam results
-  for (const res of initialExamResults) {
+  for (const res of defaultExamResults) {
     saveExamResult(res);
   }
 
-  // Seed activity logs & backups
-  for (const log of initialActivityLogs) {
+  for (const log of defaultActivityLogs) {
     saveActivityLog(log);
   }
-  for (const bkp of initialBackups) {
+  for (const bkp of defaultBackups) {
     saveBackup(bkp);
   }
 
@@ -423,7 +384,7 @@ function seedIfNeeded(): void {
 
 // Public data accessors
 export function getMadrasah(): MadrasahProfile {
-  return getMeta<MadrasahProfile>('madrasah', initialMadrasah);
+  return getMeta<MadrasahProfile>('madrasah', defaultMadrasah);
 }
 
 export function setMadrasah(profile: MadrasahProfile): void {
@@ -893,6 +854,34 @@ export function appendActivityLog(
   return entry;
 }
 
+export function getEmergencyImportAuditLogs(limit = 300): EmergencyImportAuditLog[] {
+  const safeLimit = Math.max(1, Math.min(1000, Math.floor(Number(limit) || 300)));
+  const rows = db
+    .prepare('SELECT data FROM emergency_import_audit_logs ORDER BY timestamp DESC LIMIT ?')
+    .all(safeLimit) as Array<{ data: string }>;
+  return rows.map((r) => JSON.parse(r.data) as EmergencyImportAuditLog);
+}
+
+export function saveEmergencyImportAuditLog(entry: EmergencyImportAuditLog): void {
+  db.prepare(
+    `INSERT INTO emergency_import_audit_logs (id, timestamp, status, data)
+     VALUES (?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET timestamp = excluded.timestamp, status = excluded.status, data = excluded.data`
+  ).run(entry.id, entry.timestamp, entry.status, JSON.stringify(entry));
+}
+
+export function appendEmergencyImportAuditLog(
+  entry: Omit<EmergencyImportAuditLog, 'id' | 'timestamp'>
+): EmergencyImportAuditLog {
+  const fullEntry: EmergencyImportAuditLog = {
+    ...entry,
+    id: `imp-audit-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
+    timestamp: new Date().toISOString().replace('T', ' ').substring(0, 19)
+  };
+  saveEmergencyImportAuditLog(fullEntry);
+  return fullEntry;
+}
+
 export function getBackups(): BackupItem[] {
   const rows = db
     .prepare('SELECT data FROM backups ORDER BY created_at DESC LIMIT 30')
@@ -932,7 +921,8 @@ export function exportFullDump(): Record<string, unknown> {
     exams: getExams(),
     examSessions: getExamSessionsMap(),
     examResults: getExamResults(),
-    activityLogs: getActivityLogs()
+    activityLogs: getActivityLogs(),
+    emergencyImportAuditLogs: getEmergencyImportAuditLogs(500)
   };
 }
 
@@ -975,6 +965,12 @@ export function restoreFromDump(data: Record<string, any>): void {
       saveActivityLog(log);
     }
   }
+  if (Array.isArray(data.emergencyImportAuditLogs)) {
+    db.exec('DELETE FROM emergency_import_audit_logs;');
+    for (const log of data.emergencyImportAuditLogs as EmergencyImportAuditLog[]) {
+      saveEmergencyImportAuditLog(log);
+    }
+  }
 }
 
 export function resetDatabaseToFactory(): void {
@@ -996,6 +992,7 @@ export function resetDatabaseToFactory(): void {
     DELETE FROM exam_sessions;
     DELETE FROM exam_results;
     DELETE FROM activity_logs;
+    DELETE FROM emergency_import_audit_logs;
     DELETE FROM backups;
   `);
   seedIfNeeded();

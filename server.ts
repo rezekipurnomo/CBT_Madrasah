@@ -16,6 +16,7 @@ import type {
 } from './src/types.ts';
 import {
   appendActivityLog,
+  appendEmergencyImportAuditLog,
   authenticateUser,
   DB_FILE_PATH,
   deleteExamResultById,
@@ -28,6 +29,7 @@ import {
   getBackups,
   getClasses,
   getDbFileSizeBytes,
+  getEmergencyImportAuditLogs,
   getExamResults,
   getExamSessionById,
   getExamSessionsMap,
@@ -74,6 +76,7 @@ import {
   type AuthenticatedRequest,
   type AuthTokenPayload
 } from './server/security.ts';
+import { validateEmergencyBackupInput } from './src/utils/emergencySchemaValidator.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 const IS_PROD = process.env.NODE_ENV === 'production' || process.argv.includes('--prod');
@@ -132,6 +135,15 @@ function broadcastToProctors(eventType: string, payload: unknown): void {
   }
 }
 
+function broadcastToSuperAdmins(eventType: string, payload: unknown): void {
+  const frame = JSON.stringify({ type: eventType, payload });
+  for (const client of wsClients) {
+    if (client.ws.readyState === WebSocket.OPEN && client.user.role === 'super_admin') {
+      client.ws.send(frame);
+    }
+  }
+}
+
 function sendToSessionClients(
   sessionId: string,
   eventType: string,
@@ -169,7 +181,7 @@ function getRuntimeInfo(): ServerRuntimeInfo {
 
 async function startServer(): Promise<void> {
   const app = express();
-  app.use(express.json({ limit: '15mb' }));
+  app.use(express.json({ limit: '50mb' }));
 
   // Health endpoint
   app.get('/api/health', (_req, res) => {
@@ -323,7 +335,12 @@ async function startServer(): Promise<void> {
         questionBanks: [],
         questions: sanitizedQuestions,
         kisiKisiList: [],
-        exams: allExams.map(sanitizeExamForStudent),
+        exams: allExams.map((ex) =>
+          sanitizeExamForStudent(
+            ex,
+            allQuestions.filter((q) => q.bankId === ex.bankId).length
+          )
+        ),
         examSessions: mySessions,
         examResults: myResults,
         activityLogs: [],
@@ -358,6 +375,8 @@ async function startServer(): Promise<void> {
       examSessions: timedSessions,
       examResults: allResults,
       activityLogs: getActivityLogs(),
+      emergencyImportAuditLogs:
+        authUser.role === 'super_admin' ? getEmergencyImportAuditLogs(300) : [],
       backups: getBackups(),
       serverInfo: getRuntimeInfo()
     });
@@ -586,7 +605,7 @@ async function startServer(): Promise<void> {
         message: 'Sesi ujian Anda berhasil dipulihkan dari komputer server.',
         session: resumedSession,
         questions: sanitizedQuestions,
-        exam: sanitizeExamForStudent(exam)
+        exam: sanitizeExamForStudent(exam, bankQuestions.length)
       });
       return;
     }
@@ -609,7 +628,7 @@ async function startServer(): Promise<void> {
     if (exam.acakSoal) {
       questionIds = shuffleArray(questionIds);
     }
-    if (exam.jumlahSoal && exam.jumlahSoal < questionIds.length) {
+    if (exam.jumlahSoal && exam.jumlahSoal > 0 && exam.jumlahSoal < questionIds.length) {
       questionIds = questionIds.slice(0, exam.jumlahSoal);
     }
 
@@ -701,7 +720,7 @@ async function startServer(): Promise<void> {
       message: 'Selamat mengerjakan ujian!',
       session: newSession,
       questions: sanitizedQuestions,
-      exam: sanitizeExamForStudent(exam)
+      exam: sanitizeExamForStudent(exam, bankQuestions.length)
     });
   });
 
@@ -992,11 +1011,22 @@ async function startServer(): Promise<void> {
         resultRecord = graded.resultRecord;
         saveExamResult(resultRecord);
       } else {
+        const remainingBeforeFinish = Math.max(
+          0,
+          computeAuthoritativeRemainingSeconds(updatedSession) ||
+            Number(updatedSession.remainingSeconds) ||
+            0
+        );
         updatedSession = {
           ...updatedSession,
           status: 'selesai',
           finishedAt: violation.timestamp,
           remainingSeconds: 0,
+          remainingSecondsBeforeFinish:
+            remainingBeforeFinish > 0
+              ? remainingBeforeFinish
+              : updatedSession.remainingSecondsBeforeFinish,
+          deviceLocked: false,
           terminatedByViolation: true,
           terminationReason: cleanMessage
         };
@@ -1198,7 +1228,7 @@ async function startServer(): Promise<void> {
     }
   );
 
-  // SUPER ADMIN / OPERATOR CBT: Reset student session (full clear so student can retake exam)
+  // SUPER ADMIN / OPERATOR CBT: Reset student session (either preserve progress or full wipe)
   app.post(
     '/api/sessions/:sessionId/reset',
     requireAuth,
@@ -1206,7 +1236,96 @@ async function startServer(): Promise<void> {
     (req: AuthenticatedRequest, res) => {
       const authUser = req.authUser!;
       const { sessionId } = req.params;
+      const preserveProgress = Boolean(req.body?.preserveProgress);
       const existingSession = getExamSessionById(sessionId);
+
+      if (preserveProgress) {
+        if (!existingSession) {
+          res.status(404).json({
+            success: false,
+            message: 'Sesi ujian tidak ditemukan sehingga progres tidak dapat dipulihkan.'
+          });
+          return;
+        }
+
+        const exam = getExams().find((e) => e.id === existingSession.examId);
+        const nowMs = Date.now();
+        const examDurationSec = Math.max(60, (Number(exam?.durasiMenit) || 60) * 60);
+
+        let restoredRemaining = 0;
+        if (existingSession.status === 'sedang_mengerjakan') {
+          restoredRemaining = computeAuthoritativeRemainingSeconds(existingSession, nowMs);
+        } else if (
+          Number.isFinite(existingSession.remainingSecondsBeforeFinish) &&
+          (existingSession.remainingSecondsBeforeFinish || 0) > 0
+        ) {
+          restoredRemaining = Math.floor(existingSession.remainingSecondsBeforeFinish!);
+        } else if (existingSession.remainingSeconds > 0) {
+          restoredRemaining = Math.floor(existingSession.remainingSeconds);
+        } else {
+          const startedMs = existingSession.startedAt
+            ? Date.parse(existingSession.startedAt.replace(' ', 'T') + 'Z')
+            : NaN;
+          const finishedMs = existingSession.finishedAt
+            ? Date.parse(existingSession.finishedAt.replace(' ', 'T') + 'Z')
+            : nowMs;
+          if (Number.isFinite(startedMs) && Number.isFinite(finishedMs) && finishedMs >= startedMs) {
+            const elapsed = Math.floor((finishedMs - startedMs) / 1000);
+            restoredRemaining = Math.max(300, examDurationSec - elapsed);
+          } else {
+            restoredRemaining = examDurationSec;
+          }
+        }
+
+        const restoredSession: ExamSession = {
+          ...existingSession,
+          status: 'sedang_mengerjakan',
+          finishedAt: undefined,
+          remainingSeconds: Math.max(60, restoredRemaining),
+          remainingSecondsBeforeFinish: undefined,
+          serverLastTickAt: nowMs,
+          lastHeartbeat: new Date(nowMs).toISOString().replace('T', ' ').substring(0, 19),
+          deviceLocked: false,
+          deviceLockId: undefined,
+          terminatedByViolation: false,
+          terminationReason: undefined,
+          scoreTotal: undefined,
+          isPassed: undefined,
+          essayGraded: undefined
+        };
+
+        saveExamSession(restoredSession);
+        deleteExamResultBySessionId(sessionId);
+
+        appendActivityLog(
+          authUser.userId,
+          authUser.username,
+          authUser.role,
+          'RESET_SESSION_KEEP_PROGRESS',
+          `Super Admin / Operator CBT (${authUser.username}) mereset ulang sesi ${existingSession.studentName} tanpa menghapus progres (${restoredSession.totalAnswered}/${restoredSession.totalQuestions} jawaban & sisa waktu ${Math.ceil(restoredSession.remainingSeconds / 60)} menit dipertahankan)`,
+          getClientIp(req)
+        );
+
+        sendToSessionClients(
+          sessionId,
+          'session:reset_keep_progress',
+          { sessionId, session: restoredSession },
+          existingSession.studentId
+        );
+        broadcastToProctors('session:reset_keep_progress', {
+          sessionId,
+          session: restoredSession
+        });
+
+        res.json({
+          success: true,
+          preserveProgress: true,
+          session: restoredSession,
+          message: `Sesi ujian ${existingSession.studentName} berhasil di-reset tanpa menghapus progres jawaban (${restoredSession.totalAnswered}/${restoredSession.totalQuestions} terjawab).`
+        });
+        return;
+      }
+
       deleteExamSessionById(sessionId);
       deleteExamResultBySessionId(sessionId);
 
@@ -1227,7 +1346,7 @@ async function startServer(): Promise<void> {
       );
       broadcastToProctors('session:reset', { sessionId });
 
-      res.json({ success: true });
+      res.json({ success: true, preserveProgress: false });
     }
   );
 
@@ -1282,68 +1401,323 @@ async function startServer(): Promise<void> {
     }
   );
 
-  // PROCTOR: Import emergency .cbt backup JSON into SQLite
+  // SUPER ADMIN ONLY: Read dedicated emergency .cbt import audit log
+  app.get(
+    '/api/audit/emergency-imports',
+    requireAuth,
+    requireRole(['super_admin']),
+    (_req: AuthenticatedRequest, res) => {
+      res.json({
+        success: true,
+        logs: getEmergencyImportAuditLogs(300)
+      });
+    }
+  );
+
+  // SUPER ADMIN ONLY: Record client-side failed .cbt parse/validation attempts in audit log
+  app.post(
+    '/api/audit/emergency-imports/failed',
+    requireAuth,
+    requireRole(['super_admin']),
+    (req: AuthenticatedRequest, res) => {
+      const authUser = req.authUser!;
+      const body = req.body || {};
+      const rawFileName = typeof body.fileName === 'string' ? path.basename(body.fileName.trim()) : '';
+      const cleanFileName = (rawFileName || 'berkas-tidak-dikenal.cbt').slice(0, 180);
+      const rawFileSize = Number(body.fileSizeBytes);
+      const fileSizeBytes = Number.isFinite(rawFileSize) && rawFileSize >= 0 ? Math.floor(rawFileSize) : undefined;
+      const mode = body.mode === 'finalize_and_grade' ? 'finalize_and_grade' : 'restore_session';
+      const checksumStatus =
+        body.checksumStatus === 'valid' || body.checksumStatus === 'mismatch'
+          ? body.checksumStatus
+          : 'missing';
+      const schemaValid = Boolean(body.schemaValid);
+      const cleanMessage =
+        typeof body.message === 'string' && body.message.trim()
+          ? body.message.trim().slice(0, 350)
+          : 'Validasi skema atau integritas JSON gagal.';
+
+      const examList = getExams();
+      const rawExamId = typeof body.examId === 'string' ? body.examId.trim().slice(0, 128) : '';
+      const matchedExam = rawExamId ? examList.find((e) => e.id === rawExamId) : undefined;
+
+      const actorDisplayName =
+        getAllUsersSanitized().find((u) => u.id === authUser.userId)?.name || authUser.username;
+      const auditLog = appendEmergencyImportAuditLog({
+        actorUserId: authUser.userId,
+        actorUsername: authUser.username,
+        actorName: actorDisplayName,
+        fileName: cleanFileName,
+        fileSizeBytes,
+        sessionId: typeof body.sessionId === 'string' ? body.sessionId.trim().slice(0, 128) : '',
+        studentName:
+          typeof body.studentName === 'string' && body.studentName.trim()
+            ? body.studentName.trim().slice(0, 120)
+            : '-',
+        nisn: typeof body.nisn === 'string' ? body.nisn.trim().slice(0, 40) : '-',
+        examId: rawExamId,
+        examName: matchedExam ? matchedExam.namaUjian : rawExamId || '-',
+        answeredCount: Number.isFinite(Number(body.answeredCount)) ? Math.max(0, Math.floor(Number(body.answeredCount))) : 0,
+        totalQuestions: Number.isFinite(Number(body.totalQuestions)) ? Math.max(0, Math.floor(Number(body.totalQuestions))) : 0,
+        mode,
+        status: 'gagal',
+        checksumStatus,
+        schemaValid,
+        message: cleanMessage,
+        ipAddress: getClientIp(req)
+      });
+
+      broadcastToSuperAdmins('audit:emergency_import', auditLog);
+      res.json({ success: true, auditLog });
+    }
+  );
+
+  // SUPER ADMIN ONLY: Import emergency .cbt backup JSON downloaded from student account into SQLite
   app.post(
     '/api/sessions/:sessionId/import-emergency',
     requireAuth,
-    requireRole(['super_admin', 'admin', 'guru']),
+    requireRole(['super_admin']),
     (req: AuthenticatedRequest, res) => {
       const authUser = req.authUser!;
-      const { payload } = req.body || {};
-      if (!payload || !payload.sessionId || !payload.answers) {
-        res.status(400).json({ success: false, message: 'Format berkas darurat tidak valid.' });
+      const routeSessionId = String(req.params.sessionId || '').trim();
+      const {
+        payload,
+        rawJson,
+        fileName,
+        fileSizeBytes,
+        finalizeAndGrade = false
+      } = req.body || {};
+
+      const rawCleanName =
+        typeof fileName === 'string' && fileName.trim()
+          ? path.basename(fileName.trim()).slice(0, 180)
+          : `${routeSessionId || 'cadangan'}.cbt`;
+      const cleanSize =
+        Number.isFinite(Number(fileSizeBytes)) && Number(fileSizeBytes) >= 0
+          ? Math.floor(Number(fileSizeBytes))
+          : undefined;
+      const shouldFinalize = Boolean(finalizeAndGrade);
+      const importMode: 'restore_session' | 'finalize_and_grade' = shouldFinalize
+        ? 'finalize_and_grade'
+        : 'restore_session';
+
+      const validation = validateEmergencyBackupInput(
+        typeof rawJson === 'string' ? rawJson : payload
+      );
+      const examList = getExams();
+      const matchedExamForSummary = validation.summary.examId
+        ? examList.find((e) => e.id === validation.summary.examId)
+        : undefined;
+
+      const actorDisplayName =
+        getAllUsersSanitized().find((u) => u.id === authUser.userId)?.name || authUser.username;
+
+      const recordFailedAudit = (
+        msg: string,
+        overrideChecksumStatus?: 'valid' | 'mismatch' | 'missing',
+        overrideSchemaValid?: boolean
+      ) => {
+        const auditLog = appendEmergencyImportAuditLog({
+          actorUserId: authUser.userId,
+          actorUsername: authUser.username,
+          actorName: actorDisplayName,
+          fileName: rawCleanName,
+          fileSizeBytes: cleanSize,
+          sessionId: validation.summary.sessionId || routeSessionId,
+          studentName: validation.summary.studentName || '-',
+          nisn: validation.summary.nisn || '-',
+          examId: validation.summary.examId || '',
+          examName: matchedExamForSummary?.namaUjian || validation.summary.examId || '-',
+          answeredCount: validation.summary.answeredCount,
+          totalQuestions: validation.summary.totalQuestions,
+          mode: importMode,
+          status: 'gagal',
+          checksumStatus: overrideChecksumStatus ?? validation.checksumStatus,
+          schemaValid: overrideSchemaValid ?? validation.schemaValid,
+          message: msg.slice(0, 350),
+          ipAddress: getClientIp(req)
+        });
+        broadcastToSuperAdmins('audit:emergency_import', auditLog);
+        appendActivityLog(
+          authUser.userId,
+          authUser.username,
+          authUser.role,
+          'IMPORT_EMERGENCY_BACKUP_FAILED',
+          `Super Admin (${authUser.username}) gagal mengimpor berkas CBT darurat (${rawCleanName}): ${msg}`,
+          getClientIp(req)
+        );
+        return auditLog;
+      };
+
+      if (!validation.valid || !validation.payload) {
+        const errMessage = validation.errors[0] || 'Validasi skema atau integritas JSON berkas CBT darurat gagal.';
+        const auditLog = recordFailedAudit(errMessage);
+        res.status(400).json({
+          success: false,
+          message: errMessage,
+          errors: validation.errors,
+          checksumStatus: validation.checksumStatus,
+          schemaValid: validation.schemaValid,
+          auditLog
+        });
         return;
       }
 
-      const existing = getExamSessionById(payload.sessionId);
-      const nowStr = new Date().toISOString().replace('T', ' ').substring(0, 19);
-      const mergedAnswers = existing
-        ? { ...existing.answers, ...payload.answers }
-        : payload.answers;
-      const totalAnswered = Object.values(mergedAnswers).filter(
-        (a: any) => a && a.isAnswered
-      ).length;
+      const validPayload = validation.payload;
+      const targetSessionId = validPayload.sessionId;
+      if (routeSessionId !== targetSessionId) {
+        const errMessage = 'ID sesi pada URL dan isi berkas CBT darurat tidak cocok.';
+        const auditLog = recordFailedAudit(errMessage);
+        res.status(400).json({
+          success: false,
+          message: errMessage,
+          errors: [errMessage],
+          checksumStatus: validation.checksumStatus,
+          schemaValid: validation.schemaValid,
+          auditLog
+        });
+        return;
+      }
 
-      const updatedSession: ExamSession = existing
+      const nowStr = new Date().toISOString().replace('T', ' ').substring(0, 19);
+      const existing = getExamSessionById(targetSessionId);
+      const studentList = getStudents();
+      const matchedStudent =
+        studentList.find((s) => s.id === (existing?.studentId || validPayload.studentId)) ||
+        (validPayload.nisn
+          ? studentList.find((s) => s.nisn === validPayload.nisn)
+          : undefined);
+      const resolvedExamId = existing?.examId || validPayload.examId;
+      const matchedExam = examList.find((e) => e.id === resolvedExamId);
+
+      if (shouldFinalize && !matchedExam) {
+        const errMessage =
+          'Jadwal ujian pada berkas ini tidak ditemukan di server sehingga nilai belum dapat dihitung otomatis. Gunakan opsi Pulihkan ke Sesi.';
+        const auditLog = recordFailedAudit(errMessage, 'valid', true);
+        res.status(400).json({
+          success: false,
+          message: errMessage,
+          errors: [errMessage],
+          checksumStatus: 'valid',
+          schemaValid: true,
+          auditLog
+        });
+        return;
+      }
+
+      const mergedAnswers: Record<string, StudentAnswer> = existing
+        ? { ...existing.answers, ...validPayload.answers }
+        : validPayload.answers;
+      const totalAnswered = Object.values(mergedAnswers).filter((a) => Boolean(a && a.isAnswered)).length;
+      const baseOrder = Array.isArray(existing?.questionOrder) ? existing.questionOrder : [];
+      const orderSet = new Set(baseOrder);
+      for (const k of Object.keys(mergedAnswers)) {
+        if (!orderSet.has(k)) orderSet.add(k);
+      }
+      const mergedQuestionOrder = Array.from(orderSet);
+
+      const resolvedTotalQuestions = existing
+        ? Math.max(existing.totalQuestions || 0, mergedQuestionOrder.length)
+        : Math.max(
+            validPayload.totalQuestions,
+            mergedQuestionOrder.length,
+            matchedExam?.jumlahSoal || 0
+          );
+
+      const baseSession: ExamSession = existing
         ? {
             ...existing,
             answers: mergedAnswers,
+            questionOrder: mergedQuestionOrder,
             totalAnswered,
+            totalQuestions: resolvedTotalQuestions,
             lastHeartbeat: nowStr
           }
         : {
-            id: payload.sessionId,
-            examId: payload.examId || '',
-            studentId: payload.studentId || '',
-            studentName: payload.studentName || 'Siswa',
-            nisn: payload.nisn || '',
-            namaKelas: payload.namaKelas || '',
-            roomName: 'LAB-RECOVERY',
-            tokenUsed: payload.tokenUsed || '',
+            id: targetSessionId,
+            examId: resolvedExamId,
+            studentId: matchedStudent?.id || validPayload.studentId,
+            studentName: matchedStudent?.nama || validPayload.studentName || 'Siswa',
+            nisn: matchedStudent?.nisn || validPayload.nisn || '',
+            namaKelas: matchedStudent?.namaKelas || validPayload.namaKelas || '',
+            roomName:
+              (matchedStudent?.ruangId
+                ? getRooms().find((r) => r.id === matchedStudent.ruangId)?.namaRuang
+                : undefined) || 'LAB-RECOVERY',
+            tokenUsed: validPayload.tokenUsed || '',
             status: 'sedang_mengerjakan',
-            startedAt: payload.exportedAt || nowStr,
+            startedAt: validPayload.exportedAt
+              ? validPayload.exportedAt.replace('T', ' ').substring(0, 19)
+              : nowStr,
             lastHeartbeat: nowStr,
             ipAddress: getClientIp(req),
-            deviceInfo: 'Imported Emergency Backup',
-            remainingSeconds: 0,
+            deviceInfo: 'Imported Emergency Backup (.cbt)',
+            remainingSeconds: matchedExam ? matchedExam.durasiMenit * 60 : 0,
             answers: mergedAnswers,
-            questionOrder: Object.keys(mergedAnswers),
+            questionOrder: mergedQuestionOrder,
             totalAnswered,
-            totalQuestions: payload.totalQuestions || Object.keys(mergedAnswers).length
+            totalQuestions: resolvedTotalQuestions
           };
 
-      saveExamSession(updatedSession);
+      let finalSession: ExamSession = baseSession;
+      let resultRecord: ReturnType<typeof gradeSessionOnServer>['resultRecord'] | undefined;
+
+      if (shouldFinalize && matchedExam) {
+        const graded = gradeSessionOnServer(baseSession, matchedExam, getQuestions(), false);
+        finalSession = graded.updatedSession;
+        resultRecord = graded.resultRecord;
+        saveExamSession(finalSession);
+        saveExamResult(resultRecord);
+        broadcastToProctors('result:update', resultRecord);
+      } else {
+        saveExamSession(finalSession);
+      }
+
+      const successMessage = resultRecord
+        ? `Impor & penilaian berhasil (${totalAnswered}/${finalSession.totalQuestions} terjawab, nilai objektif: ${resultRecord.nilaiObjektif})`
+        : `Pemulihan jawaban ke sesi berhasil (${totalAnswered}/${finalSession.totalQuestions} terjawab)`;
+
+      const auditLog = appendEmergencyImportAuditLog({
+        actorUserId: authUser.userId,
+        actorUsername: authUser.username,
+        actorName: actorDisplayName,
+        fileName: rawCleanName,
+        fileSizeBytes: cleanSize,
+        sessionId: finalSession.id,
+        studentName: finalSession.studentName,
+        nisn: finalSession.nisn || '-',
+        examId: resolvedExamId,
+        examName: matchedExam?.namaUjian || resolvedExamId || '-',
+        answeredCount: totalAnswered,
+        totalQuestions: finalSession.totalQuestions,
+        mode: importMode,
+        status: 'berhasil',
+        checksumStatus: 'valid',
+        schemaValid: true,
+        message: successMessage,
+        ipAddress: getClientIp(req)
+      });
+
       appendActivityLog(
         authUser.userId,
         authUser.username,
         authUser.role,
         'IMPORT_EMERGENCY_BACKUP',
-        `Proktor mengimpor cadangan darurat untuk ${updatedSession.studentName}`,
+        `Super Admin (${authUser.username}) mengimpor berkas CBT darurat (${rawCleanName}) untuk ${finalSession.studentName} (${totalAnswered}/${finalSession.totalQuestions} terjawab${resultRecord ? `, langsung selesai & dinilai: ${resultRecord.nilaiObjektif}` : ''})`,
         getClientIp(req)
       );
-      broadcastToProctors('session:update', updatedSession);
+      broadcastToProctors('session:update', finalSession);
+      broadcastToSuperAdmins('audit:emergency_import', auditLog);
 
-      res.json({ success: true, session: updatedSession });
+      res.json({
+        success: true,
+        session: finalSession,
+        result: resultRecord,
+        checksumStatus: 'valid',
+        schemaValid: true,
+        createdNew: !existing,
+        auditLog
+      });
     }
   );
 

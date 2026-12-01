@@ -362,6 +362,7 @@ export interface ExamSession {
   deviceLocked?: boolean;
   serverLastTickAt?: number;
   remainingSeconds: number;
+  remainingSecondsBeforeFinish?: number;
   answers: { [questionId: string]: StudentAnswer };
   questionOrder: string[]; // Array of question IDs in randomized sequence
   optionsOrder?: { [questionId: string]: string[] }; // Randomized option keys
@@ -410,6 +411,29 @@ export interface ActivityLog {
   role: UserRole;
   action: string;
   details: string;
+  ipAddress: string;
+}
+
+export interface EmergencyImportAuditLog {
+  id: string;
+  timestamp: string;
+  actorUserId: string;
+  actorUsername: string;
+  actorName: string;
+  fileName: string;
+  fileSizeBytes?: number;
+  sessionId: string;
+  studentName: string;
+  nisn: string;
+  examId: string;
+  examName: string;
+  answeredCount: number;
+  totalQuestions: number;
+  mode: 'restore_session' | 'finalize_and_grade';
+  status: 'berhasil' | 'gagal';
+  checksumStatus: 'valid' | 'mismatch' | 'missing';
+  schemaValid: boolean;
+  message: string;
   ipAddress: string;
 }
 

@@ -27,9 +27,14 @@ export const PrintCenter: React.FC = () => {
     exams,
     examResults,
     sessionConfigs,
+    academicYears,
+    semesters,
     madrasah,
     showToast
   } = useCBT();
+
+  const activeAcademicYear = academicYears.find(ay => ay.statusAktif) || academicYears[0];
+  const activeSemester = semesters.find(s => s.statusAktif) || semesters[0];
 
   // Filters for Kartu Peserta
   const [selectedClassId, setSelectedClassId] = useState<string>(classes[0]?.id || 'cls-9a');
@@ -88,8 +93,16 @@ export const PrintCenter: React.FC = () => {
   };
 
   const handlePrintBeritaAcara = () => {
-    if (!activeExam) return;
+    if (!activeExam) {
+      showToast('Belum ada jadwal ujian yang tersedia untuk dicetak.', 'warning');
+      return;
+    }
     const roomObj = rooms.find(r => r.nomorRuang === selectedRoomName) || rooms[0];
+    const resolvedTahunPelajaran =
+      activeAcademicYear?.tahunPelajaran ||
+      academicYears.find(ay => ay.id === activeExam.academicYearId)?.tahunPelajaran ||
+      '-';
+    const resolvedSemester = activeSemester?.semester || activeExam.semester || '-';
     generateBeritaAcaraPDF(
       activeExam,
       roomObj,
@@ -98,7 +111,9 @@ export const PrintCenter: React.FC = () => {
       0,
       madrasah,
       namaPengawas,
-      catatanKejadian
+      catatanKejadian,
+      resolvedTahunPelajaran,
+      resolvedSemester
     );
     showToast('PDF Berita Acara Pelaksanaan Ujian berhasil digenerate!', 'success');
   };

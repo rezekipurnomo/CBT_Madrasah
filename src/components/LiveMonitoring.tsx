@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useCBT } from '../context/CBTContext';
 import { ExamSession, StudentAnswer, SessionStatus } from '../types';
+import { EmergencyCbtImportModal } from './EmergencyCbtImportModal';
 import {
   Activity,
   Search,
@@ -16,7 +17,7 @@ import {
   Laptop,
   Eye,
   Send,
-  Upload,
+  HardDriveUpload,
   ShieldCheck,
   HardDrive,
   ShieldAlert,
@@ -40,17 +41,16 @@ export const LiveMonitoring: React.FC = () => {
     resetStudentSession,
     addTimeSession,
     finishExamSession,
-    importEmergencySessionBackup,
     liveViolationAlerts,
     unreadViolationCount,
     markViolationAlertRead,
     markAllViolationAlertsRead,
     dismissViolationAlert,
     clearAllViolationAlerts,
-    wsConnected,
-    showToast
+    wsConnected
   } = useCBT();
 
+  const isSuperAdmin = currentUser?.role === 'super_admin';
   const canResetSession = currentUser?.role === 'super_admin' || currentUser?.role === 'admin';
 
   const [selectedExamId, setSelectedExamId] = useState<string>('all');
@@ -62,6 +62,7 @@ export const LiveMonitoring: React.FC = () => {
     type: 'reset' | 'finish' | 'unlock';
     session: ExamSession;
   } | null>(null);
+  const [resetMode, setResetMode] = useState<'keep_progress' | 'full_reset'>('keep_progress');
   const [actionFeedback, setActionFeedback] = useState<{
     message: string;
     tone: 'success' | 'info' | 'warning';
@@ -69,8 +70,8 @@ export const LiveMonitoring: React.FC = () => {
   const [isAutoRefresh, setIsAutoRefresh] = useState<boolean>(true);
   const [isAlertSoundMuted, setIsAlertSoundMuted] = useState<boolean>(false);
   const [alertFilter, setAlertFilter] = useState<'all' | 'terminated'>('all');
+  const [showEmergencyImportModal, setShowEmergencyImportModal] = useState<boolean>(false);
   const prevAlertIdsRef = useRef<Set<string>>(new Set(liveViolationAlerts.map(a => a.id)));
-  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const playViolationAlertSound = () => {
     if (isAlertSoundMuted) return;
@@ -122,27 +123,6 @@ export const LiveMonitoring: React.FC = () => {
     const timer = setTimeout(() => setActionFeedback(null), 4000);
     return () => clearTimeout(timer);
   }, [actionFeedback]);
-
-  const handleImportEmergencyFile = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = event => {
-      const content = event.target?.result as string;
-      if (content) {
-        const result = importEmergencySessionBackup(content);
-        if (result.success) {
-          showToast(`Berhasil memulihkan berkas jawaban darurat siswa: ${result.studentName || 'Peserta'}`, 'success');
-        } else {
-          showToast(`Gagal memulihkan berkas: ${result.message}`, 'error');
-        }
-      }
-    };
-    reader.readAsText(file);
-    if (fileInputRef.current) {
-      fileInputRef.current.value = '';
-    }
-  };
 
   // Auto-refresh pulse
   const [ticker, setTicker] = useState<number>(0);
@@ -296,22 +276,18 @@ export const LiveMonitoring: React.FC = () => {
             <span>{wsConnected ? 'WebSocket Live' : 'Polling LAN'}</span>
           </div>
 
-          {/* Emergency Backup File Upload for Proctor */}
-          <input
-            type="file"
-            ref={fileInputRef}
-            onChange={handleImportEmergencyFile}
-            accept=".cbt,.json"
-            className="hidden"
-          />
-          <button
-            onClick={() => fileInputRef.current?.click()}
-            className="flex items-center space-x-1.5 px-3.5 py-2 rounded-xl bg-[var(--cbt-accent-soft)] hover:opacity-90 text-[var(--cbt-accent-text)] border border-[var(--cbt-accent-border)] text-xs font-bold transition-all shadow-xs active:scale-95"
-            title="Impor berkas cadangan jawaban darurat dari HP/Laptop siswa jika jaringan lab terputus"
-          >
-            <Upload className="w-3.5 h-3.5 text-[var(--cbt-accent-text)]" />
-            <span>Impor Jawaban Darurat (.cbt)</span>
-          </button>
+          {/* Super Admin Only: Emergency .cbt Backup Import Modal Trigger */}
+          {isSuperAdmin && (
+            <button
+              type="button"
+              onClick={() => setShowEmergencyImportModal(true)}
+              className="flex items-center space-x-1.5 px-3.5 py-2 rounded-xl bg-[var(--cbt-amber-bg)] hover:opacity-90 text-[var(--cbt-amber-text)] border border-[var(--cbt-amber-border)] text-xs font-bold transition-all shadow-xs active:scale-95 cursor-pointer"
+              title="Khusus Super Admin: Impor berkas CBT darurat (.cbt) yang diunduh dari akun siswa"
+            >
+              <HardDriveUpload className="w-3.5 h-3.5 text-[var(--cbt-amber-text)]" />
+              <span>Impor CBT Darurat (.cbt)</span>
+            </button>
+          )}
 
           <div className="px-4 py-2 bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)] rounded-xl text-center min-w-[90px]">
             <div className="text-lg font-extrabold text-[var(--cbt-accent-text)] font-mono tabular-nums">{activeCount}</div>
@@ -790,7 +766,10 @@ export const LiveMonitoring: React.FC = () => {
                           {canResetSession ? (
                             <button
                               type="button"
-                              onClick={() => setPendingConfirm({ type: 'reset', session: s })}
+                              onClick={() => {
+                                setResetMode('keep_progress');
+                                setPendingConfirm({ type: 'reset', session: s });
+                              }}
                               className={`p-1.5 rounded-lg transition-colors border cursor-pointer ${
                                 s.terminatedByViolation
                                   ? 'bg-[var(--cbt-rose-bg)] text-[var(--cbt-rose-text)] border-[var(--cbt-rose-border)] hover:opacity-90'
@@ -798,8 +777,8 @@ export const LiveMonitoring: React.FC = () => {
                               }`}
                               title={
                                 s.terminatedByViolation
-                                  ? 'Reset Sesi Terkunci agar Siswa Dapat Ujian Kembali (Super Admin / Operator)'
-                                  : 'Reset Ulang Sesi Ujian (Hapus Progres)'
+                                  ? 'Reset Sesi Terkunci agar Siswa Dapat Melanjutkan Tanpa Menghapus Progres (Super Admin / Operator)'
+                                  : 'Reset Ulang Sesi Ujian (Tanpa Hapus Progres / Reset Total)'
                               }
                             >
                               <RotateCcw className="w-4 h-4" />
@@ -1008,7 +987,7 @@ export const LiveMonitoring: React.FC = () => {
                   {pendingConfirm.type === 'unlock'
                     ? 'Izinkan Pindah Perangkat (Buka Kunci)'
                     : pendingConfirm.type === 'reset'
-                    ? 'Konfirmasi Reset Total Sesi Siswa'
+                    ? 'Reset Ulang Sesi Ujian Siswa'
                     : 'Konfirmasi Paksa Kumpulkan Ujian'}
                 </h3>
                 <p className="text-xs text-[var(--cbt-text-secondary)] mt-1 leading-relaxed">
@@ -1020,9 +999,8 @@ export const LiveMonitoring: React.FC = () => {
                     </>
                   ) : pendingConfirm.type === 'reset' ? (
                     <>
-                      Apakah Anda yakin ingin me-reset penuh sesi ujian untuk{' '}
-                      <strong className="text-[var(--cbt-text-primary)]">{pendingConfirm.session.studentName}</strong>?
-                      Seluruh progres jawaban dan kunci pelanggaran/nilai pada sesi ini akan dihapus sehingga siswa dapat <strong>mengikuti ujian kembali</strong> dari awal.
+                      Pilih metode reset sesi ujian untuk{' '}
+                      <strong className="text-[var(--cbt-text-primary)]">{pendingConfirm.session.studentName}</strong>:
                     </>
                   ) : (
                     <>
@@ -1034,6 +1012,64 @@ export const LiveMonitoring: React.FC = () => {
                 </p>
               </div>
             </div>
+
+            {pendingConfirm.type === 'reset' && (
+              <div className="space-y-2">
+                <label
+                  className={`flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer transition-colors ${
+                    resetMode === 'keep_progress'
+                      ? 'bg-[var(--cbt-accent-soft)] border-[var(--cbt-accent-border)]'
+                      : 'bg-[var(--cbt-bg-subtle)] border-[var(--cbt-border)] hover:border-[var(--cbt-border-strong)]'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="proctorResetMode"
+                    value="keep_progress"
+                    checked={resetMode === 'keep_progress'}
+                    onChange={() => setResetMode('keep_progress')}
+                    className="mt-0.5 accent-emerald-600"
+                  />
+                  <div className="space-y-0.5 text-xs">
+                    <div className="font-bold text-[var(--cbt-text-primary)] flex items-center gap-1.5 flex-wrap">
+                      <span>Reset Tanpa Hapus Progres</span>
+                      <span className="px-1.5 py-0.5 text-[9px] font-bold uppercase rounded bg-[var(--cbt-accent)] text-white">
+                        Disarankan
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[var(--cbt-text-secondary)] leading-relaxed">
+                      Membuka kunci pelanggaran, status selesai, dan kunci perangkat agar siswa dapat melanjutkan ujian.{' '}
+                      <strong>Seluruh jawaban tersimpan &amp; sisa waktu tetap aman.</strong>
+                    </p>
+                  </div>
+                </label>
+
+                <label
+                  className={`flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer transition-colors ${
+                    resetMode === 'full_reset'
+                      ? 'bg-[var(--cbt-rose-bg)] border-[var(--cbt-rose-border)]'
+                      : 'bg-[var(--cbt-bg-subtle)] border-[var(--cbt-border)] hover:border-[var(--cbt-border-strong)]'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="proctorResetMode"
+                    value="full_reset"
+                    checked={resetMode === 'full_reset'}
+                    onChange={() => setResetMode('full_reset')}
+                    className="mt-0.5 accent-rose-600"
+                  />
+                  <div className="space-y-0.5 text-xs">
+                    <div className="font-bold text-[var(--cbt-rose-text)]">
+                      Reset Total (Hapus Semua Progres)
+                    </div>
+                    <p className="text-[11px] text-[var(--cbt-text-secondary)] leading-relaxed">
+                      Menghapus seluruh jawaban, urutan soal, dan nilai sementara sehingga siswa mengulang ujian dari awal.
+                    </p>
+                  </div>
+                </label>
+              </div>
+            )}
 
             <div className="p-3 bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)] rounded-xl text-xs space-y-1">
               <div className="flex justify-between">
@@ -1067,6 +1103,7 @@ export const LiveMonitoring: React.FC = () => {
                 onClick={async () => {
                   const target = pendingConfirm.session;
                   const actionType = pendingConfirm.type;
+                  const selectedResetMode = resetMode;
                   setPendingConfirm(null);
                   if (actionType === 'unlock') {
                     const res = await unlockStudentDevice(target.id);
@@ -1077,8 +1114,16 @@ export const LiveMonitoring: React.FC = () => {
                       res.success ? 'info' : 'warning'
                     );
                   } else if (actionType === 'reset') {
-                    await resetStudentSession(target.id);
-                    notifyAction(`Sesi ujian ${target.studentName} telah diproses untuk reset oleh ${currentUser?.role === 'super_admin' ? 'Super Admin' : 'Operator CBT'}.`, 'warning');
+                    const preserveProgress = selectedResetMode === 'keep_progress';
+                    const res = await resetStudentSession(target.id, { preserveProgress });
+                    if (res.success) {
+                      notifyAction(
+                        preserveProgress
+                          ? `Sesi ujian ${target.studentName} berhasil di-reset tanpa menghapus progres (${target.totalAnswered}/${target.totalQuestions} jawaban aman). Siswa dapat langsung melanjutkan ujian.`
+                          : `Sesi ujian ${target.studentName} berhasil di-reset total. Siswa dapat mengikuti ujian kembali dari awal.`,
+                        preserveProgress ? 'success' : 'warning'
+                      );
+                    }
                   } else {
                     await finishExamSession(target.id, false);
                     notifyAction(`Ujian ${target.studentName} berhasil dipaksa selesai & dinilai di server.`, 'success');
@@ -1088,19 +1133,32 @@ export const LiveMonitoring: React.FC = () => {
                   pendingConfirm.type === 'unlock'
                     ? 'bg-sky-600 hover:bg-sky-500'
                     : pendingConfirm.type === 'reset'
-                    ? 'bg-amber-600 hover:bg-amber-500'
+                    ? resetMode === 'keep_progress'
+                      ? 'bg-emerald-600 hover:bg-emerald-500'
+                      : 'bg-amber-600 hover:bg-amber-500'
                     : 'bg-rose-600 hover:bg-rose-500'
                 }`}
               >
                 {pendingConfirm.type === 'unlock'
                   ? 'Ya, Buka Kunci Perangkat'
                   : pendingConfirm.type === 'reset'
-                  ? 'Ya, Reset Total'
+                  ? resetMode === 'keep_progress'
+                    ? 'Ya, Reset Tanpa Hapus Progres'
+                    : 'Ya, Reset Total (Hapus Progres)'
                   : 'Ya, Paksa Kumpulkan'}
               </button>
             </div>
           </div>
         </div>
+      )}
+
+      {/* Super Admin Only: Emergency .cbt Import Modal */}
+      {isSuperAdmin && (
+        <EmergencyCbtImportModal
+          isOpen={showEmergencyImportModal}
+          onClose={() => setShowEmergencyImportModal(false)}
+          onImportedSuccess={(msg) => notifyAction(msg, 'success')}
+        />
       )}
     </div>
   );

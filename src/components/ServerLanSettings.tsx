@@ -2,17 +2,20 @@ import React, { useState } from 'react';
 import { useCBT } from '../context/CBTContext';
 import { QRCodeDisplay } from './QRCodeDisplay';
 import { MobileWifiGuideModal } from './MobileWifiGuideModal';
+import { EmergencyCbtImportModal } from './EmergencyCbtImportModal';
 import {
   Server,
   Database,
   Wifi,
   HardDrive,
+  HardDriveUpload,
   Download,
   Upload,
   RotateCcw,
   ShieldCheck,
   Activity,
   CheckCircle2,
+  XCircle,
   AlertTriangle,
   RefreshCw,
   Cpu,
@@ -23,27 +26,38 @@ import {
   QrCode,
   Copy,
   ExternalLink,
-  Check
+  Check,
+  History,
+  Search
 } from 'lucide-react';
 
 export const ServerLanSettings: React.FC = () => {
   const {
+    currentUser,
     madrasah,
     serverInfo,
     wsConnected,
     refreshServerInfo,
     activityLogs,
+    emergencyImportAuditLogs,
+    refreshEmergencyImportAuditLogs,
     createBackup,
     restoreFromJSON,
     resetToDefaultDatabase,
     showToast
   } = useCBT();
 
+  const isSuperAdmin = currentUser?.role === 'super_admin';
+
   const [pingLatency, setPingLatency] = useState<number>(2);
   const [isPinging, setIsPinging] = useState<boolean>(false);
   const [copiedUrl, setCopiedUrl] = useState<boolean>(false);
   const [showMobileModal, setShowMobileModal] = useState<boolean>(false);
   const [showResetConfirm, setShowResetConfirm] = useState<boolean>(false);
+  const [showEmergencyImportModal, setShowEmergencyImportModal] = useState<boolean>(false);
+  const [auditSearch, setAuditSearch] = useState<string>('');
+  const [auditFilter, setAuditFilter] = useState<'all' | 'berhasil' | 'gagal'>('all');
+  const [isRefreshingAudit, setIsRefreshingAudit] = useState<boolean>(false);
 
   const detectedLanUrl = serverInfo?.lanUrls?.[0];
   const activePort = serverInfo?.port || Number(madrasah.serverPort) || 3000;
@@ -332,7 +346,7 @@ export const ServerLanSettings: React.FC = () => {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className={`grid grid-cols-1 gap-4 ${isSuperAdmin ? 'sm:grid-cols-2 lg:grid-cols-4' : 'sm:grid-cols-3'}`}>
           {/* Backup Action */}
           <div className="p-5 bg-[var(--cbt-bg-subtle)] rounded-2xl border border-[var(--cbt-border)] space-y-3 flex flex-col justify-between">
             <div>
@@ -376,6 +390,34 @@ export const ServerLanSettings: React.FC = () => {
             </label>
           </div>
 
+          {/* Super Admin Only: Import Student Emergency .cbt */}
+          {isSuperAdmin && (
+            <div className="p-5 bg-[var(--cbt-bg-subtle)] rounded-2xl border border-[var(--cbt-amber-border)] space-y-3 flex flex-col justify-between">
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <div className="p-2 w-fit bg-[var(--cbt-amber-bg)] text-[var(--cbt-amber-text)] border border-[var(--cbt-amber-border)] rounded-xl">
+                    <HardDriveUpload className="w-5 h-5" />
+                  </div>
+                  <span className="px-2 py-0.5 rounded text-[9px] font-bold uppercase bg-[var(--cbt-amber-bg)] text-[var(--cbt-amber-text)] border border-[var(--cbt-amber-border)]">
+                    Super Admin
+                  </span>
+                </div>
+                <h3 className="font-bold text-xs text-[var(--cbt-text-primary)]">Impor CBT Darurat (.cbt)</h3>
+                <p className="text-[11px] text-[var(--cbt-text-secondary)] mt-1">
+                  Impor berkas jawaban darurat `.cbt` yang diunduh dari akun siswa untuk dipulihkan atau langsung dinilai.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowEmergencyImportModal(true)}
+                className="w-full py-2 bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold rounded-xl shadow-xs transition-all cursor-pointer"
+              >
+                Impor Berkas .cbt
+              </button>
+            </div>
+          )}
+
           {/* Reset Action */}
           <div className="p-5 bg-[var(--cbt-bg-subtle)] rounded-2xl border border-[var(--cbt-border)] space-y-3 flex flex-col justify-between">
             <div>
@@ -399,6 +441,176 @@ export const ServerLanSettings: React.FC = () => {
         </div>
       </div>
 
+      {/* Super Admin Only: Dedicated Emergency .cbt Import Audit Log */}
+      {isSuperAdmin && (
+        <div className="bg-[var(--cbt-bg-card)] p-6 rounded-3xl border border-[var(--cbt-amber-border)] shadow-xs space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center space-x-2.5">
+              <div className="p-2 rounded-xl bg-[var(--cbt-amber-bg)] text-[var(--cbt-amber-text)] border border-[var(--cbt-amber-border)]">
+                <History className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h2 className="text-base font-bold text-[var(--cbt-text-primary)]">
+                    Log Audit Impor File CBT Darurat
+                  </h2>
+                  <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-[var(--cbt-amber-bg)] text-[var(--cbt-amber-text)] border border-[var(--cbt-amber-border)]">
+                    Khusus Super Admin
+                  </span>
+                </div>
+                <p className="text-xs text-[var(--cbt-text-secondary)]">
+                  Pemantauan riwayat impor berkas cadangan darurat (.cbt) lengkap dengan timestamp, nama file, validasi skema/checksum, dan status keberhasilan.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-[var(--cbt-text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={auditSearch}
+                  onChange={(e) => setAuditSearch(e.target.value)}
+                  placeholder="Cari file / siswa..."
+                  className="pl-8 pr-3 py-1.5 text-xs bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] rounded-xl text-[var(--cbt-text-primary)] placeholder-[var(--cbt-text-muted)] focus:border-[var(--cbt-accent)] focus:outline-none w-44"
+                />
+              </div>
+              <select
+                value={auditFilter}
+                onChange={(e) => setAuditFilter(e.target.value as 'all' | 'berhasil' | 'gagal')}
+                className="px-2.5 py-1.5 text-xs bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] rounded-xl text-[var(--cbt-text-primary)] focus:border-[var(--cbt-accent)] focus:outline-none"
+              >
+                <option value="all">Semua ({emergencyImportAuditLogs.length})</option>
+                <option value="berhasil">Berhasil</option>
+                <option value="gagal">Gagal</option>
+              </select>
+              <button
+                type="button"
+                onClick={async () => {
+                  setIsRefreshingAudit(true);
+                  await refreshEmergencyImportAuditLogs();
+                  setIsRefreshingAudit(false);
+                }}
+                disabled={isRefreshingAudit}
+                className="px-3 py-1.5 bg-[var(--cbt-bg-subtle)] hover:bg-[var(--cbt-bg-elevated)] border border-[var(--cbt-border-strong)] rounded-xl text-xs font-semibold text-[var(--cbt-text-primary)] flex items-center gap-1.5 cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingAudit ? 'animate-spin' : ''}`} />
+                <span>Refresh</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="border border-[var(--cbt-border)] rounded-2xl overflow-hidden max-h-80 overflow-y-auto overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-secondary)] border-b border-[var(--cbt-border)] sticky top-0">
+                <tr>
+                  <th className="p-3 whitespace-nowrap">Timestamp</th>
+                  <th className="p-3">Nama File</th>
+                  <th className="p-3">Peserta / Sesi</th>
+                  <th className="p-3">Skema &amp; Integritas</th>
+                  <th className="p-3 text-center">Status Impor</th>
+                  <th className="p-3">Aktor &amp; Keterangan</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--cbt-border)]">
+                {emergencyImportAuditLogs
+                  .filter((log) => {
+                    if (auditFilter !== 'all' && log.status !== auditFilter) return false;
+                    if (auditSearch.trim()) {
+                      const q = auditSearch.toLowerCase();
+                      return (
+                        log.fileName.toLowerCase().includes(q) ||
+                        log.studentName.toLowerCase().includes(q) ||
+                        log.nisn.toLowerCase().includes(q) ||
+                        log.message.toLowerCase().includes(q)
+                      );
+                    }
+                    return true;
+                  })
+                  .map((log) => (
+                    <tr key={log.id} className="hover:bg-[var(--cbt-bg-subtle)] transition-colors">
+                      <td className="p-3 font-mono text-[11px] text-[var(--cbt-text-muted)] whitespace-nowrap">
+                        {log.timestamp}
+                      </td>
+                      <td className="p-3">
+                        <div className="font-mono font-bold text-[var(--cbt-text-primary)] break-all max-w-[220px]">
+                          {log.fileName}
+                        </div>
+                        <div className="text-[10px] text-[var(--cbt-text-muted)]">
+                          {log.mode === 'finalize_and_grade' ? 'Impor & Hitung Nilai' : 'Pulihkan Sesi'}
+                        </div>
+                      </td>
+                      <td className="p-3">
+                        <div className="font-semibold text-[var(--cbt-text-primary)]">
+                          {log.studentName || '-'}
+                        </div>
+                        <div className="text-[10px] font-mono text-[var(--cbt-text-muted)]">
+                          {log.nisn !== '-' ? `NISN ${log.nisn}` : ''} {log.examName !== '-' ? `• ${log.examName}` : ''}
+                        </div>
+                      </td>
+                      <td className="p-3">
+                        <div className="flex flex-wrap gap-1">
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold border ${
+                              log.schemaValid
+                                ? 'bg-[var(--cbt-blue-bg)] text-[var(--cbt-blue-text)] border-[var(--cbt-blue-border)]'
+                                : 'bg-[var(--cbt-rose-bg)] text-[var(--cbt-rose-text)] border-[var(--cbt-rose-border)]'
+                            }`}
+                          >
+                            {log.schemaValid ? 'Skema OK' : 'Skema Gagal'}
+                          </span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold border ${
+                              log.checksumStatus === 'valid'
+                                ? 'bg-[var(--cbt-accent-soft)] text-[var(--cbt-accent-text)] border-[var(--cbt-accent-border)]'
+                                : 'bg-[var(--cbt-rose-bg)] text-[var(--cbt-rose-text)] border-[var(--cbt-rose-border)]'
+                            }`}
+                          >
+                            {log.checksumStatus === 'valid'
+                              ? 'Checksum Valid'
+                              : log.checksumStatus === 'mismatch'
+                              ? 'Checksum Beda'
+                              : 'Tanpa Checksum'}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="p-3 text-center whitespace-nowrap">
+                        <span
+                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded text-[10px] font-bold border ${
+                            log.status === 'berhasil'
+                              ? 'bg-[var(--cbt-accent-soft)] text-[var(--cbt-accent-text)] border-[var(--cbt-accent-border)]'
+                              : 'bg-[var(--cbt-rose-bg)] text-[var(--cbt-rose-text)] border-[var(--cbt-rose-border)]'
+                          }`}
+                        >
+                          {log.status === 'berhasil' ? (
+                            <CheckCircle2 className="w-3 h-3" />
+                          ) : (
+                            <XCircle className="w-3 h-3" />
+                          )}
+                          <span>{log.status === 'berhasil' ? 'Berhasil' : 'Gagal'}</span>
+                        </span>
+                      </td>
+                      <td className="p-3 text-[11px] text-[var(--cbt-text-secondary)] max-w-[260px]">
+                        <div className="font-semibold text-[var(--cbt-text-primary)]">
+                          {log.actorUsername} <span className="font-mono text-[10px] text-[var(--cbt-text-muted)]">({log.ipAddress})</span>
+                        </div>
+                        <div>{log.message}</div>
+                      </td>
+                    </tr>
+                  ))}
+                {emergencyImportAuditLogs.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="p-6 text-center text-xs text-[var(--cbt-text-muted)]">
+                      Belum ada catatan log audit impor CBT darurat.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
       {/* Activity Logs & Audit Table */}
       <div className="bg-[var(--cbt-bg-card)] p-6 rounded-3xl border border-[var(--cbt-border)] shadow-xs space-y-4">
         <div className="flex items-center justify-between">
@@ -416,7 +628,7 @@ export const ServerLanSettings: React.FC = () => {
                 <th className="p-3">Waktu</th>
                 <th className="p-3">Aktor</th>
                 <th className="p-3">Aktivitas</th>
-                <th className="p-3">Modul</th>
+                <th className="p-3">Detail</th>
                 <th className="p-3">Alamat IP</th>
               </tr>
             </thead>
@@ -424,13 +636,13 @@ export const ServerLanSettings: React.FC = () => {
               {(activityLogs || []).map(log => (
                 <tr key={log.id} className="hover:bg-[var(--cbt-bg-subtle)] transition-colors">
                   <td className="p-3 text-[var(--cbt-text-muted)]">{log.timestamp}</td>
-                  <td className="p-3 font-bold text-[var(--cbt-text-primary)]">{log.actor}</td>
-                  <td className="p-3 text-[var(--cbt-text-body)]">{log.action}</td>
+                  <td className="p-3 font-bold text-[var(--cbt-text-primary)]">{log.userName}</td>
                   <td className="p-3">
                     <span className="px-2 py-0.5 bg-[var(--cbt-accent-soft)] text-[var(--cbt-accent-text)] rounded text-[10px] border border-[var(--cbt-accent-border)] font-bold">
-                      {log.targetModule}
+                      {log.action}
                     </span>
                   </td>
+                  <td className="p-3 text-[var(--cbt-text-body)] font-sans">{log.details}</td>
                   <td className="p-3 text-[var(--cbt-text-muted)]">{log.ipAddress}</td>
                 </tr>
               ))}
@@ -444,6 +656,14 @@ export const ServerLanSettings: React.FC = () => {
         isOpen={showMobileModal}
         onClose={() => setShowMobileModal(false)}
       />
+
+      {/* Super Admin Only: Emergency .cbt Import Modal */}
+      {isSuperAdmin && (
+        <EmergencyCbtImportModal
+          isOpen={showEmergencyImportModal}
+          onClose={() => setShowEmergencyImportModal(false)}
+        />
+      )}
 
       {/* Factory Reset Confirmation Modal */}
       {showResetConfirm && (

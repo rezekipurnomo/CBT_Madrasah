@@ -37,6 +37,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onStartExam 
     currentUser,
     students,
     exams,
+    questions,
     examResults,
     examSessions,
     madrasah,
@@ -767,7 +768,13 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onStartExam 
                       </div>
                       <div>
                         <span className="text-[10px] text-[var(--cbt-text-muted)] block">Alokasi Waktu & Soal</span>
-                        <span className="font-semibold text-[var(--cbt-text-primary)]">{exam.durasiMenit} Menit ({exam.jumlahSoal || 0} Soal)</span>
+                        <span className="font-semibold text-[var(--cbt-text-primary)]">
+                          {exam.durasiMenit} Menit (
+                          {exam.jumlahSoal && exam.jumlahSoal > 0
+                            ? exam.jumlahSoal
+                            : questions.filter(q => q.bankId === exam.bankId).length}{' '}
+                          Soal)
+                        </span>
                       </div>
                     </div>
                   </div>

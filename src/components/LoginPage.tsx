@@ -39,8 +39,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
 
   // Form State
   const [selectedRole, setSelectedRole] = useState<UserRole>('siswa');
-  const [identifier, setIdentifier] = useState<string>('siswa01');
-  const [password, setPassword] = useState<string>('123456');
+  const [identifier, setIdentifier] = useState<string>('');
+  const [password, setPassword] = useState<string>('');
   const [showPassword, setShowPassword] = useState<boolean>(false);
   const [rememberMe, setRememberMe] = useState<boolean>(true);
   const [errorMessage, setErrorMessage] = useState<string>('');
@@ -69,19 +69,15 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
   const handleSelectRoleOption = (role: UserRole) => {
     setSelectedRole(role);
     setErrorMessage('');
-    // Auto-fill sensible default demo account based on chosen role
-    if (role === 'siswa') {
-      setIdentifier('siswa01');
-      setPassword('123456');
-    } else if (role === 'guru') {
-      setIdentifier('guru.fauzi');
-      setPassword('123456');
-    } else if (role === 'admin') {
+    if (role === 'admin') {
       setIdentifier('operator');
       setPassword('123456');
     } else if (role === 'super_admin') {
       setIdentifier('admin');
       setPassword('123456');
+    } else {
+      setIdentifier('');
+      setPassword('');
     }
   };
 
@@ -327,7 +323,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
                     </button>
                   </div>
                   <div className="flex items-center justify-between mt-1 text-[11px] text-[var(--cbt-text-muted)]">
-                    <span>Password bawaan akun demo: <code className="text-[var(--cbt-accent-text)] font-mono font-semibold">123456</code></span>
+                    <span>
+                      {(selectedRole === 'super_admin' || selectedRole === 'admin') ? (
+                        <>Akun bawaan: <code className="text-[var(--cbt-accent-text)] font-mono font-semibold">{selectedRole === 'super_admin' ? 'admin' : 'operator'}</code> · Password: <code className="text-[var(--cbt-accent-text)] font-mono font-semibold">123456</code></>
+                      ) : (
+                        <>Gunakan kredensial akun dari Data Master Madrasah (password standar: <code className="text-[var(--cbt-accent-text)] font-mono font-semibold">123456</code>)</>
+                      )}
+                    </span>
                   </div>
                 </div>
 

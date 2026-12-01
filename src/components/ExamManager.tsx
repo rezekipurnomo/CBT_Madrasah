@@ -36,6 +36,7 @@ export const ExamManager: React.FC = () => {
   const {
     exams,
     questionBanks,
+    questions,
     classes,
     academicYears,
     semesters,
@@ -63,7 +64,8 @@ export const ExamManager: React.FC = () => {
   const [tanggalSelesai, setTanggalSelesai] = useState<string>(new Date().toISOString().split('T')[0]);
   const [jamSelesai, setJamSelesai] = useState<string>('08:30');
   const [durasiMenit, setDurasiMenit] = useState<number>(60);
-  const [jumlahSoal, setJumlahSoal] = useState<number>(10);
+  const [useAllBankQuestions, setUseAllBankQuestions] = useState<boolean>(true);
+  const [jumlahSoal, setJumlahSoal] = useState<number>(50);
   const [nilaiMinimum, setNilaiMinimum] = useState<number>(75);
   const [acakSoal, setAcakSoal] = useState<boolean>(true);
   const [acakJawaban, setAcakJawaban] = useState<boolean>(true);
@@ -72,8 +74,15 @@ export const ExamManager: React.FC = () => {
   const [useToken, setUseToken] = useState<boolean>(true);
   const [statusUjian, setStatusUjian] = useState<Exam['status']>('aktif');
 
+  const getBankQuestionCount = (targetBankId: string) =>
+    questions.filter(q => q.bankId === targetBankId).length;
+
+  const selectedBankQuestionCount = getBankQuestionCount(bankId);
+
   const openModal = (exam?: Exam) => {
     if (exam) {
+      const bankCount = getBankQuestionCount(exam.bankId);
+      const isAllMode = !exam.jumlahSoal || exam.jumlahSoal <= 0;
       setEditingExam(exam);
       setNamaUjian(exam.namaUjian);
       setKodeUjian(exam.kodeUjian);
@@ -85,7 +94,8 @@ export const ExamManager: React.FC = () => {
       setTanggalSelesai(exam.tanggalSelesai);
       setJamSelesai(computeEndTime(exam.jamMulai, exam.durasiMenit));
       setDurasiMenit(exam.durasiMenit);
-      setJumlahSoal(exam.jumlahSoal);
+      setUseAllBankQuestions(isAllMode);
+      setJumlahSoal(isAllMode ? (bankCount > 0 ? bankCount : 50) : exam.jumlahSoal);
       setNilaiMinimum(exam.nilaiMinimum);
       setAcakSoal(exam.acakSoal);
       setAcakJawaban(exam.acakJawaban);
@@ -94,10 +104,12 @@ export const ExamManager: React.FC = () => {
       setUseToken(exam.useToken);
       setStatusUjian(exam.status);
     } else {
+      const initialBankId = questionBanks[0]?.id || '';
+      const bankCount = getBankQuestionCount(initialBankId);
       setEditingExam(null);
       setNamaUjian('');
       setKodeUjian(`EXAM-${Date.now().toString().slice(-4)}`);
-      setBankId(questionBanks[0]?.id || '');
+      setBankId(initialBankId);
       setJenisUjian('Asesmen Madrasah');
       setTargetClassIds(classes.map(c => c.id));
       setTanggalMulai(new Date().toISOString().split('T')[0]);
@@ -105,7 +117,8 @@ export const ExamManager: React.FC = () => {
       setTanggalSelesai(new Date().toISOString().split('T')[0]);
       setJamSelesai(computeEndTime('07:30', 60));
       setDurasiMenit(60);
-      setJumlahSoal(10);
+      setUseAllBankQuestions(true);
+      setJumlahSoal(bankCount > 0 ? bankCount : 50);
       setNilaiMinimum(75);
       setAcakSoal(true);
       setAcakJawaban(true);
@@ -124,8 +137,12 @@ export const ExamManager: React.FC = () => {
       return;
     }
     const bank = questionBanks.find(b => b.id === bankId);
+    const bankCount = getBankQuestionCount(bankId);
     const selectedClassObjs = classes.filter(c => targetClassIds.includes(c.id));
     const targetNames = selectedClassObjs.map(c => c.namaKelas);
+    const resolvedJumlahSoal = useAllBankQuestions
+      ? 0
+      : Math.max(1, Number(jumlahSoal) || bankCount || 1);
 
     const examData: Exam = {
       id: editingExam ? editingExam.id : 'exam-' + Date.now(),
@@ -143,7 +160,7 @@ export const ExamManager: React.FC = () => {
       tanggalSelesai,
       jamSelesai: computeEndTime(jamMulai, Number(durasiMenit) || 60),
       durasiMenit: Number(durasiMenit) || 60,
-      jumlahSoal: Number(jumlahSoal) || 10,
+      jumlahSoal: resolvedJumlahSoal,
       nilaiMinimum: Number(nilaiMinimum) || 75,
       acakSoal,
       acakJawaban,
@@ -163,6 +180,18 @@ export const ExamManager: React.FC = () => {
     }
 
     setShowModal(false);
+  };
+
+  const mismatchedExams = exams.filter(ex => {
+    const bankCount = getBankQuestionCount(ex.bankId);
+    return bankCount > 0 && ex.jumlahSoal > 0 && ex.jumlahSoal < bankCount;
+  });
+
+  const handleSyncAllExamsToBankCount = () => {
+    mismatchedExams.forEach(ex => {
+      updateExam({ ...ex, jumlahSoal: 0 });
+    });
+    showToast(`${mismatchedExams.length} jadwal ujian disinkronkan untuk menampilkan seluruh soal di Bank Soal.`, 'success');
   };
 
   const toggleClassSelect = (clsId: string) => {
@@ -198,10 +227,42 @@ export const ExamManager: React.FC = () => {
         </button>
       </div>
 
+      {/* Banner if existing schedules limit questions below Bank Soal count */}
+      {mismatchedExams.length > 0 && (
+        <div className="bg-[var(--cbt-amber-bg)] border border-[var(--cbt-amber-border)] rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start space-x-3 text-xs text-[var(--cbt-amber-text)]">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <div>
+              <span className="font-bold block">
+                {mismatchedExams.length} jadwal ujian membatasi jumlah soal lebih sedikit dari isi Bank Soal
+              </span>
+              <span className="opacity-90">
+                Sesuaikan agar siswa menerima seluruh butir soal yang sudah diinput di masing-masing Bank Soal.
+              </span>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={handleSyncAllExamsToBankCount}
+            className="px-3.5 py-2 bg-[var(--cbt-accent)] hover:bg-[var(--cbt-accent-hover)] text-white text-xs font-bold rounded-xl shadow-xs whitespace-nowrap shrink-0"
+          >
+            Sesuaikan Semua ke Isi Bank Soal
+          </button>
+        </div>
+      )}
+
       {/* Exams Grid Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
         {exams.map(exam => {
           const isAktif = exam.status === 'aktif';
+          const bankCount = getBankQuestionCount(exam.bankId);
+          const usesAll = !exam.jumlahSoal || exam.jumlahSoal <= 0;
+          const isPartial = bankCount > 0 && !usesAll && exam.jumlahSoal < bankCount;
+          const activeQuestionLabel = usesAll
+            ? `Semua (${bankCount} Butir)`
+            : bankCount > 0
+            ? `${Math.min(exam.jumlahSoal, bankCount)} dari ${bankCount} Butir`
+            : `${exam.jumlahSoal} Butir`;
           return (
             <div
               key={exam.id}
@@ -262,10 +323,19 @@ export const ExamManager: React.FC = () => {
                     </span>
                   </div>
                   <div>
-                    <span className="text-[10px] text-[var(--cbt-text-muted)] block">Durasi & KKM</span>
+                    <span className="text-[10px] text-[var(--cbt-text-muted)] block">Durasi, Soal & KKM</span>
                     <span className="font-semibold text-[var(--cbt-text-primary)]">
-                      {exam.durasiMenit} Menit | KKM: {exam.nilaiMinimum}
+                      {exam.durasiMenit} Menit | {activeQuestionLabel} | KKM {exam.nilaiMinimum}
                     </span>
+                    {isPartial && (
+                      <button
+                        type="button"
+                        onClick={() => updateExam({ ...exam, jumlahSoal: 0 })}
+                        className="mt-1 inline-flex items-center px-2 py-0.5 rounded-md bg-[var(--cbt-amber-bg)] border border-[var(--cbt-amber-border)] text-[var(--cbt-amber-text)] text-[10px] font-bold hover:opacity-90"
+                      >
+                        Pakai Semua ({bankCount} Soal)
+                      </button>
+                    )}
                   </div>
                   <div className="col-span-2">
                     <span className="text-[10px] text-[var(--cbt-text-muted)] block">Rombel Kelas Peserta</span>
@@ -375,12 +445,19 @@ export const ExamManager: React.FC = () => {
                   <label className="block text-xs font-semibold text-[var(--cbt-text-secondary)] mb-1">Bank Soal Sumber</label>
                   <select
                     value={bankId}
-                    onChange={e => setBankId(e.target.value)}
+                    onChange={e => {
+                      const nextBankId = e.target.value;
+                      setBankId(nextBankId);
+                      const nextCount = getBankQuestionCount(nextBankId);
+                      if (useAllBankQuestions && nextCount > 0) {
+                        setJumlahSoal(nextCount);
+                      }
+                    }}
                     className="w-full px-3 py-2 text-xs bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] text-[var(--cbt-text-primary)] rounded-xl focus:border-[var(--cbt-accent)] focus:outline-none"
                   >
                     {questionBanks.map(b => (
                       <option key={b.id} value={b.id}>
-                        {b.kodeBank} - {b.namaBank}
+                        {b.kodeBank} - {b.namaBank} ({getBankQuestionCount(b.id)} soal)
                       </option>
                     ))}
                   </select>
@@ -526,6 +603,57 @@ export const ExamManager: React.FC = () => {
                     className="w-full px-3 py-2 text-xs font-bold bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] text-[var(--cbt-text-primary)] rounded-xl"
                   />
                 </div>
+              </div>
+
+              {/* Jumlah Soal Tampil Config */}
+              <div className="p-3.5 rounded-xl border border-[var(--cbt-border)] bg-[var(--cbt-bg-subtle)] space-y-2.5">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                  <label className="flex items-center space-x-2 text-xs font-semibold text-[var(--cbt-text-primary)] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={useAllBankQuestions}
+                      onChange={e => {
+                        const checked = e.target.checked;
+                        setUseAllBankQuestions(checked);
+                        if (checked && selectedBankQuestionCount > 0) {
+                          setJumlahSoal(selectedBankQuestionCount);
+                        }
+                      }}
+                      className="w-4 h-4 accent-[var(--cbt-accent)] rounded"
+                    />
+                    <span>Ikuti semua soal di Bank Soal (otomatis ikut jumlah terbaru)</span>
+                  </label>
+                  <span className="text-[11px] font-mono font-bold text-[var(--cbt-accent-text)]">
+                    Tersedia di Bank: {selectedBankQuestionCount} soal
+                  </span>
+                </div>
+
+                {!useAllBankQuestions && (
+                  <div className="flex flex-wrap items-center gap-3 pt-1">
+                    <div className="flex items-center space-x-2">
+                      <label className="text-xs font-semibold text-[var(--cbt-text-secondary)]">
+                        Jumlah Soal Tampil:
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={Math.max(500, selectedBankQuestionCount)}
+                        value={jumlahSoal}
+                        onChange={e => setJumlahSoal(Math.max(1, Number(e.target.value) || 1))}
+                        className="w-24 px-3 py-1.5 text-xs font-bold bg-[var(--cbt-bg-card)] border border-[var(--cbt-border-strong)] text-[var(--cbt-text-primary)] rounded-lg"
+                      />
+                    </div>
+                    {selectedBankQuestionCount > 0 && jumlahSoal !== selectedBankQuestionCount && (
+                      <button
+                        type="button"
+                        onClick={() => setJumlahSoal(selectedBankQuestionCount)}
+                        className="text-[11px] font-semibold text-[var(--cbt-accent-text)] hover:underline"
+                      >
+                        Samakan dengan Bank ({selectedBankQuestionCount} soal)
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Switches */}

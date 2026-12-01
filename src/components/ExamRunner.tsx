@@ -107,7 +107,10 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit, o
     status: 'sedang_mengerjakan' as const,
     startedAt: '07:30:00',
     remainingSeconds: (Number(exam?.durasiMenit) || 60) * 60,
-    totalQuestions: Number(exam?.jumlahSoal) || 10,
+    totalQuestions:
+      exam?.jumlahSoal && exam.jumlahSoal > 0
+        ? exam.jumlahSoal
+        : effectiveQuestions.filter(q => !exam?.bankId || q.bankId === exam.bankId).length,
     totalAnswered: 0,
     answers: {},
     questionOrder: effectiveQuestions
@@ -237,13 +240,23 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit, o
         restoreSessionFromIndexedDB(sessionId)
       ]);
       if (!cancelled) {
-        if (snapshot && Number.isFinite(snapshot.remainingSeconds) && snapshot.remainingSeconds > 0) {
+        if (
+          snapshot &&
+          snapshot.status === 'sedang_mengerjakan' &&
+          !sessionRef.current?.serverLastTickAt &&
+          Number.isFinite(snapshot.remainingSeconds) &&
+          snapshot.remainingSeconds > 0
+        ) {
           setTimeLeft(prev => (snapshot.remainingSeconds < prev ? snapshot.remainingSeconds : prev));
         }
         if (snapshot && Number.isFinite(snapshot.currentIndex) && snapshot.currentIndex >= 0) {
           setCurrentIndex(snapshot.currentIndex);
         }
-        if (restored && restored.status === 'selesai') {
+        if (
+          restored &&
+          (restored.status === 'selesai' || restored.status === 'waktu_habis') &&
+          sessionRef.current?.status !== 'sedang_mengerjakan'
+        ) {
           setIsExamFinished(true);
         }
       }
@@ -252,6 +265,17 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit, o
       cancelled = true;
     };
   }, [examId, sessionId]);
+
+  useEffect(() => {
+    if (session && session.status === 'sedang_mengerjakan' && !session.terminatedByViolation) {
+      setTerminationInfo(null);
+      setIsExamFinished(false);
+      isTerminatingRef.current = false;
+      if (Number.isFinite(session.remainingSeconds) && session.remainingSeconds > 0) {
+        setTimeLeft(session.remainingSeconds);
+      }
+    }
+  }, [session?.status, session?.terminatedByViolation, session?.remainingSeconds]);
 
   // Persist snapshot (timer, currentIndex, answers) to IndexedDB every 5s and before leaving page
   const timeLeftRef = useRef(timeLeft);

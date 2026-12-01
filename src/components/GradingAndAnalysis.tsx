@@ -23,6 +23,7 @@ import {
 
 export const GradingAndAnalysis: React.FC = () => {
   const {
+    currentUser,
     exams,
     classes,
     examResults,
@@ -291,7 +292,7 @@ export const GradingAndAnalysis: React.FC = () => {
         </div>
 
         {/* Action Export Buttons */}
-        <div className="flex items-center space-x-2 pb-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 pb-2 shrink-0">
           <button
             onClick={handleExportExcel}
             className="flex items-center space-x-1 px-3 py-1.5 bg-[var(--cbt-bg-card)] hover:bg-[var(--cbt-bg-elevated)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] text-xs font-semibold rounded-xl transition-colors"

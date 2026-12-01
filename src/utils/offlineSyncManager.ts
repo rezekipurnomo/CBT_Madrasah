@@ -1,4 +1,8 @@
 import { Exam, Question, StudentAnswer, ExamSession, ExamResult } from '../types';
+import {
+  computeEmergencyAnswersChecksum,
+  validateEmergencyBackupInput
+} from './emergencySchemaValidator';
 
 const DB_NAME = 'CBT_MADRASAH_OFFLINE_DB';
 const DB_VERSION = 2;
@@ -662,6 +666,64 @@ class OfflineSyncService {
     }
   }
 
+  // Re-open local offline snapshot without deleting saved answers when proctor resets session keeping progress
+  public async reopenSessionOfflineSnapshot(session: ExamSession): Promise<void> {
+    await this.init();
+    const sessionId = session.id;
+    let existingCurrentIndex = 0;
+    try {
+      const existingSnapshot = await this.getSessionSnapshot(sessionId);
+      if (existingSnapshot && Number.isFinite(existingSnapshot.currentIndex)) {
+        existingCurrentIndex = existingSnapshot.currentIndex;
+      }
+    } catch {
+      // Ignored
+    }
+
+    try {
+      const lsRaw = localStorage.getItem('CBT_OFFLINE_SUBMISSIONS');
+      if (lsRaw) {
+        const parsed: OfflineSubmissionRecord[] = JSON.parse(lsRaw);
+        localStorage.setItem(
+          'CBT_OFFLINE_SUBMISSIONS',
+          JSON.stringify(parsed.filter(item => item.sessionId !== sessionId))
+        );
+      }
+    } catch {
+      // Ignored
+    }
+
+    if (this.db) {
+      try {
+        const tx = this.db.transaction(['offline_submissions'], 'readwrite');
+        tx.objectStore('offline_submissions').delete(sessionId);
+      } catch {
+        // Ignored
+      }
+    }
+
+    await this.saveSessionSnapshot({
+      sessionId: session.id,
+      examId: session.examId,
+      studentId: session.studentId,
+      studentName: session.studentName,
+      nisn: session.nisn,
+      namaKelas: session.namaKelas,
+      roomName: session.roomName,
+      tokenUsed: session.tokenUsed,
+      startedAt: session.startedAt,
+      questionOrder: session.questionOrder,
+      optionsOrder: session.optionsOrder,
+      matchingOptionsOrder: session.matchingOptionsOrder,
+      totalQuestions: session.totalQuestions,
+      answers: session.answers || {},
+      currentIndex: existingCurrentIndex,
+      remainingSeconds: session.remainingSeconds,
+      updatedAt: new Date().toISOString(),
+      status: 'sedang_mengerjakan'
+    });
+  }
+
   // Diagnostics summary for UI indicators
   public async getOfflineDiagnostics(): Promise<OfflineDiagnostics> {
     const ready = await this.init();
@@ -733,15 +795,56 @@ class OfflineSyncService {
   }
 
   // Simple integrity hash
-  private computeChecksum(str: string): string {
-    let hash = 0;
-    for (let i = 0; i < str.length; i++) {
-      const char = str.charCodeAt(i);
-      hash = (hash << 5) - hash + char;
-      hash |= 0;
-    }
-    return 'CHK-' + Math.abs(hash).toString(16).toUpperCase();
+  public computeChecksum(str: string): string {
+    return computeEmergencyAnswersChecksum(str);
   }
 }
 
+export interface EmergencyBackupPreview {
+  valid: boolean;
+  schemaValid: boolean;
+  error?: string;
+  errors: string[];
+  warnings: string[];
+  rawJson: string;
+  sessionId: string;
+  studentId: string;
+  studentName: string;
+  nisn: string;
+  namaKelas: string;
+  examId: string;
+  tokenUsed: string;
+  exportedAt: string;
+  totalQuestions: number;
+  answeredCount: number;
+  totalAnswerEntries: number;
+  checksumStatus: 'valid' | 'missing' | 'mismatch';
+  integrityChecksum?: string;
+}
+
 export const offlineSyncManager = new OfflineSyncService();
+
+export function inspectEmergencyBackupJson(jsonString: string): EmergencyBackupPreview {
+  const validation = validateEmergencyBackupInput(jsonString);
+  return {
+    valid: validation.valid,
+    schemaValid: validation.schemaValid,
+    error: validation.errors[0],
+    errors: validation.errors,
+    warnings: validation.warnings,
+    rawJson: jsonString,
+    sessionId: validation.summary.sessionId,
+    studentId: validation.summary.studentId,
+    studentName: validation.summary.studentName,
+    nisn: validation.summary.nisn,
+    namaKelas: validation.summary.namaKelas,
+    examId: validation.summary.examId,
+    tokenUsed: validation.summary.tokenUsed,
+    exportedAt: validation.summary.exportedAt,
+    totalQuestions: validation.summary.totalQuestions,
+    answeredCount: validation.summary.answeredCount,
+    totalAnswerEntries: validation.summary.totalAnswerEntries,
+    checksumStatus: validation.checksumStatus,
+    integrityChecksum: validation.summary.integrityChecksum
+  };
+}

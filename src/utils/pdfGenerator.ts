@@ -129,10 +129,14 @@ export function generateBeritaAcaraPDF(
   tidakHadirCount: number = 0,
   madrasah: MadrasahProfile,
   pengawasName?: string,
-  catatanRuang: string = 'Pelaksanaan ujian berlangsung tertib, lancar, dan tanpa kendala teknis jaringan LAN.'
+  catatanRuang: string = 'Pelaksanaan ujian berlangsung tertib, lancar, dan tanpa kendala teknis jaringan LAN.',
+  tahunPelajaran?: string,
+  semester?: string
 ) {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth();
+  const resolvedTahunPelajaran = (tahunPelajaran || '').trim() || '-';
+  const resolvedSemester = (semester || exam.semester || '').trim() || '-';
 
   // KOP SURAT MADRASAH
   doc.setFont('helvetica', 'bold');
@@ -161,7 +165,7 @@ export function generateBeritaAcaraPDF(
   doc.text('BERITA ACARA PELAKSANAAN UJIAN CBT', pageWidth / 2, 43, { align: 'center' });
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9);
-  doc.text(`Tahun Pelajaran 2025/2026 - Semester Genap`, pageWidth / 2, 48, { align: 'center' });
+  doc.text(`Tahun Pelajaran ${resolvedTahunPelajaran} - Semester ${resolvedSemester}`, pageWidth / 2, 48, { align: 'center' });
 
   // Body introductory paragraph
   doc.setFontSize(9);
