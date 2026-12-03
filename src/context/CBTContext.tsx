@@ -26,7 +26,8 @@ import type {
   ExamViolation,
   ExamViolationType,
   LiveViolationAlert,
-  ServerRuntimeInfo
+  ServerRuntimeInfo,
+  MediaLibraryItem
 } from '../types';
 import {
   defaultMadrasah,
@@ -135,6 +136,12 @@ interface CBTContextType {
   deleteQuestion: (id: string) => void;
   duplicateQuestion: (id: string) => void;
   importQuestionsList: (qList: Question[]) => void;
+
+  // Pustaka Gambar (Media Library)
+  mediaLibrary: MediaLibraryItem[];
+  addMediaLibraryItems: (items: MediaLibraryItem[]) => void;
+  updateMediaLibraryItem: (item: MediaLibraryItem) => void;
+  deleteMediaLibraryItem: (id: string) => void;
 
   // Kisi-Kisi Soal (Auto-generated & Editable)
   kisiKisiList: KisiKisi[];
@@ -298,6 +305,7 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [sessionConfigs, setSessionConfigs] = useState<ExamSessionConfig[]>(defaultSessionConfigs);
   const [questionBanks, setQuestionBanks] = useState<QuestionBank[]>(defaultQuestionBanks);
   const [questions, setQuestions] = useState<Question[]>(defaultQuestions);
+  const [mediaLibrary, setMediaLibrary] = useState<MediaLibraryItem[]>([]);
   const [kisiKisiList, setKisiKisiList] = useState<KisiKisi[]>(() => {
     const activeAY = defaultAcademicYears.find((a) => a.statusAktif)?.tahunPelajaran || '2025/2026';
     const activeSem = defaultSemesters.find((s) => s.statusAktif)?.semester || 'Genap';
@@ -544,6 +552,7 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (Array.isArray(data.users)) setUsers(data.users);
     if (Array.isArray(data.questionBanks)) setQuestionBanks(data.questionBanks);
     if (Array.isArray(data.questions)) setQuestions(data.questions);
+    if (Array.isArray(data.mediaLibrary)) setMediaLibrary(data.mediaLibrary);
     if (Array.isArray(data.kisiKisiList)) setKisiKisiList(data.kisiKisiList);
     if (Array.isArray(data.exams)) setExams(data.exams);
     if (data.examSessions && typeof data.examSessions === 'object') {
@@ -602,6 +611,24 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 }
                 return [resRecord, ...prev];
               });
+            } else if (msg.type === 'user:login' && msg.payload?.user) {
+              const loggedInUser = msg.payload.user as User;
+              const loginLog = msg.payload.log as ActivityLog | undefined;
+              setUsers((prev) => {
+                const idx = prev.findIndex((u) => u.id === loggedInUser.id);
+                if (idx >= 0) {
+                  const next = [...prev];
+                  next[idx] = { ...next[idx], ...loggedInUser };
+                  return next;
+                }
+                return [...prev, loggedInUser];
+              });
+              if (loginLog) {
+                setActivityLogs((prev) => {
+                  const filtered = prev.filter((item) => item.id !== loginLog.id);
+                  return [loginLog, ...filtered].slice(0, 200);
+                });
+              }
             } else if (msg.type === 'audit:emergency_import' && msg.payload) {
               const auditEntry = msg.payload as EmergencyImportAuditLog;
               if (currentUserRef.current?.role === 'super_admin') {
@@ -1404,6 +1431,35 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     syncKisiKisiWithBankAndQuestions(bankId, nextQuestions);
     logActivity('IMPORT_QUESTIONS', `Mengimpor ${qList.length} butir soal ke bank soal dan menyinkronkan kisi-kisi`);
     showToast(`Berhasil mengimpor ${qList.length} soal & meng-generate kisi-kisi otomatis!`, 'success');
+  };
+
+  // Pustaka Gambar (Media Library)
+  const addMediaLibraryItems = (items: MediaLibraryItem[]) => {
+    if (items.length === 0) return;
+    setMediaLibrary((prev) => {
+      const next = [...items, ...prev];
+      void persistCollection('mediaLibrary', next);
+      return next;
+    });
+    logActivity('UPLOAD_MEDIA_LIBRARY', `Mengunggah ${items.length} gambar ke Pustaka Gambar`);
+  };
+
+  const updateMediaLibraryItem = (item: MediaLibraryItem) => {
+    setMediaLibrary((prev) => {
+      const next = prev.map((m) => (m.id === item.id ? item : m));
+      void persistCollection('mediaLibrary', next);
+      return next;
+    });
+    showToast(`Gambar "${item.name}" berhasil diperbarui.`, 'success');
+  };
+
+  const deleteMediaLibraryItem = (id: string) => {
+    setMediaLibrary((prev) => {
+      const next = prev.filter((m) => m.id !== id);
+      void persistCollection('mediaLibrary', next);
+      return next;
+    });
+    showToast('Gambar berhasil dihapus dari Pustaka Gambar.', 'info');
   };
 
   // Kisi-Kisi Operations
@@ -2804,6 +2860,7 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       sessionConfigs,
       questionBanks,
       questions,
+      mediaLibrary,
       kisiKisiList,
       exams,
       examSessions,
@@ -2858,6 +2915,7 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (data.sessionConfigs) setSessionConfigs(data.sessionConfigs);
       if (data.questionBanks) setQuestionBanks(data.questionBanks);
       if (data.questions) setQuestions(data.questions);
+      if (Array.isArray(data.mediaLibrary)) setMediaLibrary(data.mediaLibrary);
       if (data.kisiKisiList) setKisiKisiList(data.kisiKisiList);
       if (data.exams) setExams(data.exams);
       if (data.examSessions) setExamSessions(data.examSessions);
@@ -2900,6 +2958,7 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setSessionConfigs(defaultSessionConfigs);
       setQuestionBanks(defaultQuestionBanks);
       setQuestions(defaultQuestions);
+      setMediaLibrary([]);
       setKisiKisiList([]);
       setExams(defaultExams);
       setExamSessions(defaultExamSessions);
@@ -2988,6 +3047,10 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         deleteQuestion,
         duplicateQuestion,
         importQuestionsList,
+        mediaLibrary,
+        addMediaLibraryItems,
+        updateMediaLibraryItem,
+        deleteMediaLibraryItem,
         kisiKisiList,
         generateKisiKisiForBank,
         updateKisiKisi,

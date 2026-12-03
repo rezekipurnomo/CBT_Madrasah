@@ -1,5 +1,6 @@
 import * as XLSX from 'xlsx';
-import { Student, Teacher, Question, Exam, ExamResult, QuestionOption, KisiKisi, Subject, User } from '../types';
+import { Student, Teacher, Question, Exam, ExamResult, QuestionOption, KisiKisi, Subject, User, MadrasahProfile } from '../types';
+import type { StudentAttendanceInfo } from './attendanceHelper';
 
 export function exportStudentsToExcel(students: Student[], filename = 'Data_Siswa_CBT.xlsx') {
   const data = students.map((s, idx) => ({
@@ -124,6 +125,151 @@ export function exportResultsToExcel(results: ExamResult[], examName: string, cl
       ? '_' + classLabel.trim().replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '')
       : '';
   XLSX.writeFile(workbook, `Hasil_Ujian_${safeExam}${safeClass}.xlsx`);
+}
+
+export function exportDaftarHadirToExcel(params: {
+  exam: Exam;
+  students: Student[];
+  madrasah: MadrasahProfile;
+  sesiLabel: string;
+  classLabel: string;
+  roomLabel: string;
+  pengawasName: string;
+  tahunPelajaran?: string;
+  semester?: string;
+  attendanceMap?: Record<string, StudentAttendanceInfo>;
+}) {
+  const {
+    exam,
+    students,
+    madrasah,
+    sesiLabel,
+    classLabel,
+    roomLabel,
+    pengawasName,
+    tahunPelajaran,
+    semester,
+    attendanceMap = {}
+  } = params;
+
+  let hadirCount = 0;
+  for (const st of students) {
+    if (attendanceMap[st.id]?.isPresent) hadirCount += 1;
+  }
+  const tidakHadirCount = Math.max(0, students.length - hadirCount);
+
+  const headerRows: (string | number)[][] = [
+    ['DAFTAR HADIR & ABSENSI PESERTA UJIAN CBT'],
+    [madrasah.namaMadrasah.toUpperCase()],
+    [
+      'Mata Ujian',
+      `${exam.namaUjian} (${exam.subjectName})`,
+      '',
+      'Tahun Pelajaran',
+      `${tahunPelajaran || '-'} (${semester || '-'})`
+    ],
+    [
+      'Tanggal Ujian',
+      exam.tanggalMulai,
+      '',
+      'Sesi / Kelas',
+      `${sesiLabel} / ${classLabel}`
+    ],
+    [
+      'Ruang Ujian',
+      roomLabel,
+      '',
+      'Pengawas Ruang',
+      pengawasName || '-'
+    ],
+    [],
+    [
+      'No',
+      'No. Peserta',
+      'NIS',
+      'NISN',
+      'Nama Lengkap Peserta',
+      'L/P',
+      'Kelas',
+      'Ruang',
+      'Sesi',
+      'Status Kehadiran',
+      'Waktu Login',
+      'IP Siswa (LAN)',
+      'Tanda Tangan / Paraf',
+      'Keterangan'
+    ]
+  ];
+
+  const dataRows = students.map((st, idx) => {
+    const info = attendanceMap[st.id];
+    return [
+      idx + 1,
+      st.nomorPeserta || '-',
+      st.nis || '-',
+      st.nisn || '-',
+      st.nama,
+      st.jenisKelamin || '-',
+      st.namaKelas || '-',
+      st.ruangId || '-',
+      `Sesi ${st.sesi || 1}`,
+      info ? info.status : 'Tidak Hadir',
+      info?.isPresent ? info.loginTime : '-',
+      info?.isPresent ? info.lanIp : '-',
+      idx % 2 === 0 ? `${idx + 1}.` : `       ${idx + 1}.`,
+      info ? info.activityLabel : 'Belum Login'
+    ];
+  });
+
+  const footerRows: (string | number)[][] = [
+    [],
+    [
+      'Rekapitulasi Kehadiran (Otomatis Login)',
+      `Total Terdaftar: ${students.length} Peserta`,
+      '',
+      `Hadir: ${hadirCount}`,
+      `Tidak Hadir: ${tidakHadirCount}`
+    ],
+    [],
+    ['', '', '', '', '', '', '', '', '', `${madrasah.kabupaten || 'Madrasah'}, ${new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}`],
+    ['', '', '', '', '', '', '', '', '', 'Pengawas Ruang,'],
+    [],
+    [],
+    ['', '', '', '', '', '', '', '', '', pengawasName || '_______________________']
+  ];
+
+  const sheetData = [...headerRows, ...dataRows, ...footerRows];
+  const worksheet = XLSX.utils.aoa_to_sheet(sheetData);
+
+  worksheet['!cols'] = [
+    { wch: 5 },  // No
+    { wch: 16 }, // No. Peserta
+    { wch: 13 }, // NIS
+    { wch: 14 }, // NISN
+    { wch: 28 }, // Nama
+    { wch: 5 },  // L/P
+    { wch: 12 }, // Kelas
+    { wch: 11 }, // Ruang
+    { wch: 9 },  // Sesi
+    { wch: 16 }, // Status Kehadiran
+    { wch: 13 }, // Waktu Login
+    { wch: 17 }, // IP Siswa (LAN)
+    { wch: 20 }, // Tanda Tangan
+    { wch: 22 }  // Keterangan
+  ];
+
+  worksheet['!merges'] = [
+    { s: { r: 0, c: 0 }, e: { r: 0, c: 13 } },
+    { s: { r: 1, c: 0 }, e: { r: 1, c: 13 } }
+  ];
+
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, worksheet, 'Daftar Hadir');
+
+  const safeExam = (exam.kodeUjian || 'UJIAN').replace(/[^a-zA-Z0-9_-]+/g, '_');
+  const safeSesi = sesiLabel.replace(/[^a-zA-Z0-9_-]+/g, '_');
+  const safeClass = classLabel.replace(/[^a-zA-Z0-9_-]+/g, '_');
+  XLSX.writeFile(workbook, `Daftar_Hadir_${safeExam}_${safeSesi}_${safeClass}.xlsx`);
 }
 
 // Generate Templates for download

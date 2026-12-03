@@ -37,6 +37,7 @@ import {
   getExams,
   getKisiKisiList,
   getMadrasah,
+  getMediaLibrary,
   getQuestionBanks,
   getQuestions,
   getRooms,
@@ -55,6 +56,7 @@ import {
   setExams,
   setKisiKisiList,
   setMadrasah,
+  setMediaLibrary,
   setQuestionBanks,
   setQuestions,
   setRooms,
@@ -291,15 +293,15 @@ async function startServer(): Promise<void> {
       return;
     }
 
-    const result = authenticateUser(identifier, password, role);
+    const ip = getClientIp(req);
+    const result = authenticateUser(identifier, password, role, ip);
     if (!result.success || !result.user) {
       res.status(401).json({ success: false, message: result.message });
       return;
     }
 
     const token = signAuthToken(result.user);
-    const ip = getClientIp(req);
-    appendActivityLog(
+    const loginLog = appendActivityLog(
       result.user.id,
       result.user.name,
       result.user.role,
@@ -307,6 +309,10 @@ async function startServer(): Promise<void> {
       `Pengguna ${result.user.name} (${result.user.role}) berhasil login dari ${ip}`,
       ip
     );
+    broadcastToProctors('user:login', {
+      user: result.user,
+      log: loginLog
+    });
 
     res.json({
       success: true,
@@ -395,6 +401,18 @@ async function startServer(): Promise<void> {
           );
         });
 
+      const referencedMediaIds = new Set<string>();
+      for (const q of sanitizedQuestions) {
+        const matches = (q.pertanyaan || '').matchAll(/\[GAMBAR:([^\]|]+)(?:\|[^\]]*)?\]/g);
+        for (const m of matches) {
+          if (m[1]) referencedMediaIds.add(m[1].trim());
+        }
+      }
+      const studentMediaLibrary =
+        referencedMediaIds.size > 0
+          ? getMediaLibrary().filter((item) => referencedMediaIds.has(item.id))
+          : [];
+
       res.json({
         success: true,
         madrasah,
@@ -409,6 +427,7 @@ async function startServer(): Promise<void> {
         users: [],
         questionBanks: [],
         questions: sanitizedQuestions,
+        mediaLibrary: studentMediaLibrary,
         kisiKisiList: [],
         exams: allExams.map((ex) =>
           sanitizeExamForStudent(
@@ -445,6 +464,7 @@ async function startServer(): Promise<void> {
       users: getAllUsersSanitized(),
       questionBanks: getQuestionBanks(),
       questions: allQuestions,
+      mediaLibrary: getMediaLibrary(),
       kisiKisiList: getKisiKisiList(),
       exams: allExams,
       examSessions: timedSessions,
@@ -532,6 +552,9 @@ async function startServer(): Promise<void> {
           break;
         case 'questions':
           setQuestions(payload);
+          break;
+        case 'mediaLibrary':
+          setMediaLibrary(payload);
           break;
         case 'kisiKisiList':
           setKisiKisiList(payload);

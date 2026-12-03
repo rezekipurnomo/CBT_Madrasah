@@ -6,6 +6,11 @@ import {
   generateDaftarHadirPDF,
   generateRekapNilaiPDF
 } from '../utils/pdfGenerator';
+import { exportDaftarHadirToExcel } from '../utils/excelHelper';
+import {
+  computeStudentAttendanceMap,
+  summarizeAttendance
+} from '../utils/attendanceHelper';
 import {
   Printer,
   CreditCard,
@@ -13,23 +18,30 @@ import {
   ClipboardList,
   FileSpreadsheet,
   Download,
-  Calendar,
   Users,
   CheckCircle2,
-  Sparkles
+  XCircle,
+  Eye,
+  Wifi,
+  X,
+  Search
 } from 'lucide-react';
 
 export const PrintCenter: React.FC = () => {
   const {
     students,
+    users,
     classes,
     rooms,
     exams,
+    examSessions,
     examResults,
+    activityLogs,
     sessionConfigs,
     academicYears,
     semesters,
     madrasah,
+    serverInfo,
     showToast
   } = useCBT();
 
@@ -45,12 +57,129 @@ export const PrintCenter: React.FC = () => {
   const [selectedRoomName, setSelectedRoomName] = useState<string>(rooms[0]?.nomorRuang || 'LAB-01');
   const [sesiUjian, setSesiUjian] = useState<number>(1);
   const [namaPengawas, setNamaPengawas] = useState<string>(rooms[0]?.pengawasUtama || 'Drs. H. Ahmad Fauzi, M.Pd');
-  const [catatanKejadian, setCatatanKejadian] = useState<string>('Pelaksanaan ujian berjalan tertib, aman, dan lancar tanpa kendala teknis jaringan LAN.');
+  const [catatanKejadian] = useState<string>('Pelaksanaan ujian berjalan tertib, aman, dan lancar tanpa kendala teknis jaringan LAN.');
+
+  // Dedicated Filters for Daftar Hadir & Absensi Peserta (Sesi, Kelas, Ruang)
+  const [attendanceSesiFilter, setAttendanceSesiFilter] = useState<string>('all');
+  const [attendanceClassFilter, setAttendanceClassFilter] = useState<string>('all');
+  const [attendanceRoomFilter, setAttendanceRoomFilter] = useState<string>('all');
+
+  // Attendance Preview Modal state
+  const [showAttendancePreview, setShowAttendancePreview] = useState<boolean>(false);
+  const [previewStatusFilter, setPreviewStatusFilter] = useState<'all' | 'hadir' | 'tidak_hadir'>('all');
+  const [previewSearchQuery, setPreviewSearchQuery] = useState<string>('');
 
   const targetStudentsForCards = students.filter(s => s.classId === selectedClassId);
   const activeExam = exams.find(e => e.id === selectedExamId) || exams[0];
-  const targetStudentsForRoom = students.filter(s => s.ruangId === selectedRoomName || !s.ruangId);
   const activeExamResults = examResults.filter(r => r.examId === activeExam?.id);
+
+  // Automatic login-based attendance map (updates live via WebSocket user:login & session:update)
+  const attendanceMap = React.useMemo(() => {
+    return computeStudentAttendanceMap({
+      students,
+      users,
+      examSessions,
+      activityLogs,
+      examId: activeExam?.id
+    });
+  }, [students, users, examSessions, activityLogs, activeExam?.id]);
+
+  // Preserve LAN server access URL display for student access
+  const primaryLanUrl = React.useMemo(() => {
+    if (serverInfo?.lanUrls && serverInfo.lanUrls.length > 0) {
+      return serverInfo.lanUrls[0];
+    }
+    const hostIp = madrasah.serverIp || '192.168.1.10';
+    const port = serverInfo?.port || madrasah.serverPort || 3000;
+    return `http://${hostIp}:${port}`;
+  }, [serverInfo, madrasah.serverIp, madrasah.serverPort]);
+
+  const targetStudentsForRoom = React.useMemo(() => {
+    const exactMatch = students.filter(
+      s =>
+        s.status !== 'nonaktif' &&
+        (!s.ruangId || s.ruangId === selectedRoomName) &&
+        Number(s.sesi || 1) === Number(sesiUjian)
+    );
+    if (exactMatch.length > 0) return exactMatch;
+    return students.filter(
+      s => s.status !== 'nonaktif' && (!s.ruangId || s.ruangId === selectedRoomName)
+    );
+  }, [students, selectedRoomName, sesiUjian]);
+
+  const beritaAcaraAttendance = React.useMemo(
+    () => summarizeAttendance(targetStudentsForRoom, attendanceMap),
+    [targetStudentsForRoom, attendanceMap]
+  );
+
+  const attendanceClassOptions = React.useMemo(() => {
+    const map = new Map<string, string>();
+    const add = (name?: string) => {
+      const clean = (name || '').trim();
+      if (!clean) return;
+      const key = clean.toLowerCase();
+      if (!map.has(key)) map.set(key, clean);
+    };
+    classes.forEach(c => add(c.namaKelas));
+    students.forEach(s => add(s.namaKelas));
+    return Array.from(map.values()).sort((a, b) => a.localeCompare(b, 'id'));
+  }, [classes, students]);
+
+  const filteredAttendanceStudents = React.useMemo(() => {
+    return students
+      .filter(s => {
+        if (s.status === 'nonaktif') return false;
+        if (attendanceSesiFilter !== 'all') {
+          if (Number(s.sesi || 1) !== Number(attendanceSesiFilter)) return false;
+        }
+        if (attendanceClassFilter !== 'all') {
+          if ((s.namaKelas || '').trim().toLowerCase() !== attendanceClassFilter.trim().toLowerCase()) {
+            return false;
+          }
+        }
+        if (attendanceRoomFilter !== 'all') {
+          if ((s.ruangId || '').trim().toLowerCase() !== attendanceRoomFilter.trim().toLowerCase()) {
+            return false;
+          }
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        const clsCmp = (a.namaKelas || '').localeCompare(b.namaKelas || '', 'id');
+        if (clsCmp !== 0) return clsCmp;
+        const sesiCmp = Number(a.sesi || 1) - Number(b.sesi || 1);
+        if (sesiCmp !== 0) return sesiCmp;
+        return (a.nomorPeserta || a.nama).localeCompare(b.nomorPeserta || b.nama, 'id');
+      });
+  }, [students, attendanceSesiFilter, attendanceClassFilter, attendanceRoomFilter]);
+
+  const attendanceSummary = React.useMemo(
+    () => summarizeAttendance(filteredAttendanceStudents, attendanceMap),
+    [filteredAttendanceStudents, attendanceMap]
+  );
+
+  const previewAttendanceStudents = React.useMemo(() => {
+    const q = previewSearchQuery.trim().toLowerCase();
+    return filteredAttendanceStudents.filter(st => {
+      const info = attendanceMap[st.id];
+      const isPresent = Boolean(info?.isPresent);
+      if (previewStatusFilter === 'hadir' && !isPresent) return false;
+      if (previewStatusFilter === 'tidak_hadir' && isPresent) return false;
+      if (q) {
+        const matchText = [
+          st.nama,
+          st.nisn,
+          st.nomorPeserta,
+          st.namaKelas,
+          info?.lanIp || ''
+        ]
+          .join(' ')
+          .toLowerCase();
+        if (!matchText.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [filteredAttendanceStudents, attendanceMap, previewStatusFilter, previewSearchQuery]);
 
   const rekapClassOptions = React.useMemo(() => {
     const map = new Map<string, string>();
@@ -107,8 +236,8 @@ export const PrintCenter: React.FC = () => {
       activeExam,
       roomObj,
       sesiUjian,
-      targetStudentsForRoom.length,
-      0,
+      beritaAcaraAttendance.hadirCount,
+      beritaAcaraAttendance.tidakHadirCount,
       madrasah,
       namaPengawas,
       catatanKejadian,
@@ -118,18 +247,120 @@ export const PrintCenter: React.FC = () => {
     showToast('PDF Berita Acara Pelaksanaan Ujian berhasil digenerate!', 'success');
   };
 
+  const resolveAttendanceLabels = () => {
+    const sesiNum = attendanceSesiFilter === 'all' ? 'all' : Number(attendanceSesiFilter);
+    const sesiCfg =
+      sesiNum === 'all' ? undefined : sessionConfigs.find(c => c.nomorSesi === sesiNum);
+    const sesiLabel =
+      sesiNum === 'all'
+        ? 'Semua Sesi'
+        : sesiCfg
+        ? `${sesiCfg.namaSesi} (${sesiCfg.jamMulai}-${sesiCfg.jamSelesai})`
+        : `Sesi ${sesiNum}`;
+    const classLabel =
+      attendanceClassFilter === 'all' ? 'Semua Kelas' : `Kelas ${attendanceClassFilter}`;
+    const roomObj =
+      attendanceRoomFilter === 'all'
+        ? undefined
+        : rooms.find(r => r.nomorRuang === attendanceRoomFilter);
+    const roomLabel =
+      attendanceRoomFilter === 'all'
+        ? 'Semua Ruang'
+        : roomObj
+        ? `${roomObj.namaRuang} (${roomObj.nomorRuang})`
+        : attendanceRoomFilter;
+    const resolvedTahunPelajaran =
+      activeAcademicYear?.tahunPelajaran ||
+      (activeExam
+        ? academicYears.find(ay => ay.id === activeExam.academicYearId)?.tahunPelajaran
+        : undefined) ||
+      '-';
+    const resolvedSemester = activeSemester?.semester || activeExam?.semester || '-';
+    return {
+      sesiNum,
+      sesiLabel,
+      classLabel,
+      roomObj,
+      roomLabel,
+      resolvedTahunPelajaran,
+      resolvedSemester
+    };
+  };
+
   const handlePrintDaftarHadir = () => {
-    if (!activeExam) return;
-    const roomObj = rooms.find(r => r.nomorRuang === selectedRoomName) || rooms[0];
+    if (!activeExam) {
+      showToast('Belum ada jadwal ujian yang tersedia untuk dicetak.', 'warning');
+      return;
+    }
+    if (filteredAttendanceStudents.length === 0) {
+      showToast('Tidak ada peserta yang sesuai dengan filter Sesi dan Kelas terpilih.', 'warning');
+      return;
+    }
+    const {
+      sesiNum,
+      sesiLabel,
+      classLabel,
+      roomObj,
+      roomLabel,
+      resolvedTahunPelajaran,
+      resolvedSemester
+    } = resolveAttendanceLabels();
+
     generateDaftarHadirPDF(
       activeExam,
       roomObj,
-      sesiUjian,
-      targetStudentsForRoom,
+      sesiNum as number | 'all',
+      filteredAttendanceStudents,
       madrasah,
-      namaPengawas
+      namaPengawas,
+      {
+        classLabel,
+        sesiLabel,
+        roomLabel,
+        tahunPelajaran: resolvedTahunPelajaran,
+        semester: resolvedSemester,
+        attendanceMap
+      }
     );
-    showToast('PDF Daftar Hadir Peserta Ujian berhasil digenerate!', 'success');
+    showToast(
+      `PDF Daftar Hadir (${attendanceSummary.hadirCount} Hadir, ${attendanceSummary.tidakHadirCount} Tidak Hadir) berhasil digenerate!`,
+      'success'
+    );
+  };
+
+  const handleExportDaftarHadirExcel = () => {
+    if (!activeExam) {
+      showToast('Belum ada jadwal ujian yang tersedia untuk diekspor.', 'warning');
+      return;
+    }
+    if (filteredAttendanceStudents.length === 0) {
+      showToast('Tidak ada peserta yang sesuai dengan filter Sesi dan Kelas terpilih.', 'warning');
+      return;
+    }
+    const {
+      sesiLabel,
+      classLabel,
+      roomLabel,
+      resolvedTahunPelajaran,
+      resolvedSemester
+    } = resolveAttendanceLabels();
+
+    exportDaftarHadirToExcel({
+      exam: activeExam,
+      students: filteredAttendanceStudents,
+      madrasah,
+      sesiLabel,
+      classLabel,
+      roomLabel,
+      pengawasName: namaPengawas,
+      tahunPelajaran: resolvedTahunPelajaran,
+      semester: resolvedSemester,
+      attendanceMap
+    });
+    showToast(
+      `File Excel Daftar Hadir (${attendanceSummary.hadirCount} Hadir, ${attendanceSummary.tidakHadirCount} Tidak Hadir) berhasil diunduh!`,
+      'success'
+    );
   };
 
   const handlePrintRekapNilai = () => {
@@ -154,8 +385,17 @@ export const PrintCenter: React.FC = () => {
           <div>
             <h1 className="text-xl font-bold text-[var(--cbt-text-primary)] tracking-tight">Pusat Cetak Dokumen & Administrasi CBT</h1>
             <p className="text-xs text-[var(--cbt-text-secondary)]">
-              Cetak instan kartu peserta ber-barcode, berita acara, daftar hadir pengawas, dan rekapitulasi nilai resmi.
+              Cetak instan kartu peserta ber-barcode, berita acara, daftar hadir otomatis berdasarkan login siswa, dan rekapitulasi nilai resmi.
             </p>
+          </div>
+        </div>
+
+        {/* Preserved LAN Access IP Indicator for Student Access */}
+        <div className="px-3.5 py-2 rounded-xl bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)] flex items-center gap-2.5 shrink-0">
+          <Wifi className="w-4 h-4 text-[var(--cbt-accent-text)] shrink-0" />
+          <div className="text-[11px] leading-tight">
+            <div className="font-semibold text-[var(--cbt-text-secondary)]">Akses Siswa LAN</div>
+            <div className="font-mono font-bold text-[var(--cbt-text-primary)]">{primaryLanUrl}</div>
           </div>
         </div>
       </div>
@@ -218,7 +458,7 @@ export const PrintCenter: React.FC = () => {
 
             <h2 className="text-base font-bold text-[var(--cbt-text-primary)]">Berita Acara Pelaksanaan Ujian</h2>
             <p className="text-xs text-[var(--cbt-text-secondary)] leading-relaxed">
-              Dokumen berita acara pertanggungjawaban proktor dan pengawas ruang mengenai jumlah hadir dan catatan jalannya asesmen.
+              Dokumen berita acara pertanggungjawaban proktor dan pengawas ruang dengan jumlah hadir/tidak hadir otomatis dari login peserta.
             </p>
 
             <div className="grid grid-cols-2 gap-2 pt-1 text-xs">
@@ -287,7 +527,9 @@ export const PrintCenter: React.FC = () => {
             className="w-full py-2.5 bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold rounded-xl shadow-xs transition-all flex items-center justify-center space-x-2"
           >
             <Download className="w-4 h-4" />
-            <span>Generate PDF Berita Acara</span>
+            <span>
+              Generate PDF Berita Acara ({beritaAcaraAttendance.hadirCount} Hadir / {beritaAcaraAttendance.tidakHadirCount} Absen)
+            </span>
           </button>
         </div>
 
@@ -299,13 +541,13 @@ export const PrintCenter: React.FC = () => {
                 <ClipboardList className="w-6 h-6" />
               </div>
               <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--cbt-amber-text)] bg-[var(--cbt-amber-bg)] border border-[var(--cbt-amber-border)] px-2 py-0.5 rounded">
-                Daftar Hadir
+                Absensi Otomatis Login
               </span>
             </div>
 
             <h2 className="text-base font-bold text-[var(--cbt-text-primary)]">Daftar Hadir & Absensi Peserta</h2>
             <p className="text-xs text-[var(--cbt-text-secondary)] leading-relaxed">
-              Format lembar presensi resmi per ruang dengan kolom tanda tangan peserta ujian dan pengawas.
+              Status Hadir & Tidak Hadir terisi otomatis saat peserta berhasil login melalui jaringan LAN, lengkap dengan jam login & IP siswa.
             </p>
 
             <div className="grid grid-cols-2 gap-2 pt-1 text-xs">
@@ -325,32 +567,117 @@ export const PrintCenter: React.FC = () => {
               </div>
 
               <div>
-                <label className="block font-semibold text-[var(--cbt-amber-text)] mb-1">Sesi Pelaksanaan</label>
+                <label className="block font-semibold text-[var(--cbt-amber-text)] mb-1">Filter Sesi</label>
                 <select
-                  value={sesiUjian}
-                  onChange={e => setSesiUjian(Number(e.target.value))}
+                  value={attendanceSesiFilter}
+                  onChange={e => setAttendanceSesiFilter(e.target.value)}
                   className="w-full px-2.5 py-1.5 bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] rounded-xl font-medium"
                 >
+                  <option value="all">Semua Sesi</option>
                   {[1, 2, 3, 4].map(sNum => {
                     const cfg = sessionConfigs.find(c => c.nomorSesi === sNum);
                     return (
-                      <option key={sNum} value={sNum}>
+                      <option key={sNum} value={String(sNum)}>
                         {cfg ? `${cfg.namaSesi} (${cfg.jamMulai}-${cfg.jamSelesai})` : `Sesi ${sNum}`}
                       </option>
                     );
                   })}
                 </select>
               </div>
+
+              <div>
+                <label className="block font-semibold text-[var(--cbt-amber-text)] mb-1">Filter Kelas</label>
+                <select
+                  value={attendanceClassFilter}
+                  onChange={e => setAttendanceClassFilter(e.target.value)}
+                  className="w-full px-2.5 py-1.5 bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] rounded-xl font-medium"
+                >
+                  <option value="all">Semua Kelas</option>
+                  {attendanceClassOptions.map(clsName => (
+                    <option key={clsName} value={clsName}>
+                      Kelas {clsName}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-[var(--cbt-text-secondary)] mb-1">Ruang Ujian</label>
+                <select
+                  value={attendanceRoomFilter}
+                  onChange={e => setAttendanceRoomFilter(e.target.value)}
+                  className="w-full px-2.5 py-1.5 bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] rounded-xl"
+                >
+                  <option value="all">Semua Ruang</option>
+                  {rooms.map(r => (
+                    <option key={r.id} value={r.nomorRuang}>
+                      {r.namaRuang} ({r.nomorRuang})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {/* Automatic Attendance Live Summary */}
+            <div className="p-2.5 rounded-xl bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)] space-y-2">
+              <div className="grid grid-cols-3 gap-2 text-center">
+                <div className="px-2 py-1.5 rounded-lg bg-[var(--cbt-bg-card)] border border-[var(--cbt-border)]">
+                  <div className="text-[10px] text-[var(--cbt-text-muted)] font-medium flex items-center justify-center gap-1">
+                    <Users className="w-3 h-3" />
+                    <span>Terdaftar</span>
+                  </div>
+                  <div className="text-sm font-extrabold font-mono text-[var(--cbt-text-primary)]">
+                    {attendanceSummary.total}
+                  </div>
+                </div>
+                <div className="px-2 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30">
+                  <div className="text-[10px] text-emerald-700 dark:text-emerald-300 font-semibold flex items-center justify-center gap-1">
+                    <CheckCircle2 className="w-3 h-3" />
+                    <span>Hadir</span>
+                  </div>
+                  <div className="text-sm font-extrabold font-mono text-emerald-700 dark:text-emerald-300">
+                    {attendanceSummary.hadirCount}
+                  </div>
+                </div>
+                <div className="px-2 py-1.5 rounded-lg bg-rose-500/10 border border-rose-500/30">
+                  <div className="text-[10px] text-rose-700 dark:text-rose-300 font-semibold flex items-center justify-center gap-1">
+                    <XCircle className="w-3 h-3" />
+                    <span>Tidak Hadir</span>
+                  </div>
+                  <div className="text-sm font-extrabold font-mono text-rose-700 dark:text-rose-300">
+                    {attendanceSummary.tidakHadirCount}
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowAttendancePreview(true)}
+                className="w-full py-1.5 px-3 rounded-lg bg-[var(--cbt-bg-card)] hover:bg-[var(--cbt-accent-soft)] border border-[var(--cbt-border-strong)] text-[11px] font-bold text-[var(--cbt-text-primary)] flex items-center justify-center gap-1.5 transition-colors"
+              >
+                <Eye className="w-3.5 h-3.5 text-[var(--cbt-amber-text)]" />
+                <span>Lihat Detail Status Login & IP Siswa ({attendanceSummary.total} Peserta)</span>
+              </button>
             </div>
           </div>
 
-          <button
-            onClick={handlePrintDaftarHadir}
-            className="w-full py-2.5 bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold rounded-xl shadow-xs transition-all flex items-center justify-center space-x-2"
-          >
-            <Download className="w-4 h-4" />
-            <span>Generate PDF Daftar Hadir</span>
-          </button>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <button
+              onClick={handlePrintDaftarHadir}
+              className="w-full py-2.5 px-3 bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold rounded-xl shadow-xs transition-all flex items-center justify-center space-x-1.5"
+            >
+              <Download className="w-4 h-4 shrink-0" />
+              <span>Generate PDF</span>
+            </button>
+
+            <button
+              onClick={handleExportDaftarHadirExcel}
+              className="w-full py-2.5 px-3 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl shadow-xs transition-all flex items-center justify-center space-x-1.5"
+            >
+              <FileSpreadsheet className="w-4 h-4 shrink-0" />
+              <span>Generate Excel (.xlsx)</span>
+            </button>
+          </div>
         </div>
 
         {/* Card 4: Rekapitulasi Nilai Resmi */}
@@ -419,6 +746,179 @@ export const PrintCenter: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* Modal Preview Daftar Hadir & Absensi Otomatis */}
+      {showAttendancePreview && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-[var(--cbt-bg-card)] border border-[var(--cbt-border)] rounded-2xl shadow-2xl w-full max-w-5xl max-h-[88vh] flex flex-col overflow-hidden">
+            {/* Modal Header */}
+            <div className="px-5 py-4 border-b border-[var(--cbt-border)] flex items-center justify-between gap-3">
+              <div>
+                <h3 className="text-base font-bold text-[var(--cbt-text-primary)]">
+                  Preview Daftar Hadir & Absensi Otomatis (Berdasarkan Login)
+                </h3>
+                <p className="text-xs text-[var(--cbt-text-secondary)]">
+                  Ujian: <span className="font-semibold">{activeExam?.namaUjian || '-'}</span> • Akses LAN:{' '}
+                  <span className="font-mono font-semibold text-[var(--cbt-accent-text)]">{primaryLanUrl}</span>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAttendancePreview(false)}
+                className="p-2 rounded-xl hover:bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-secondary)]"
+                aria-label="Tutup preview"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Filter & Summary Bar */}
+            <div className="px-5 py-3 bg-[var(--cbt-bg-subtle)] border-b border-[var(--cbt-border)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setPreviewStatusFilter('all')}
+                  className={`px-3 py-1.5 rounded-lg font-bold border transition-colors ${
+                    previewStatusFilter === 'all'
+                      ? 'bg-[var(--cbt-accent)] text-white border-[var(--cbt-accent)]'
+                      : 'bg-[var(--cbt-bg-card)] text-[var(--cbt-text-secondary)] border-[var(--cbt-border)]'
+                  }`}
+                >
+                  Semua ({attendanceSummary.total})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewStatusFilter('hadir')}
+                  className={`px-3 py-1.5 rounded-lg font-bold border transition-colors ${
+                    previewStatusFilter === 'hadir'
+                      ? 'bg-emerald-600 text-white border-emerald-600'
+                      : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+                  }`}
+                >
+                  Hadir ({attendanceSummary.hadirCount})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewStatusFilter('tidak_hadir')}
+                  className={`px-3 py-1.5 rounded-lg font-bold border transition-colors ${
+                    previewStatusFilter === 'tidak_hadir'
+                      ? 'bg-rose-600 text-white border-rose-600'
+                      : 'bg-rose-500/10 text-rose-700 dark:text-rose-300 border-rose-500/30'
+                  }`}
+                >
+                  Tidak Hadir ({attendanceSummary.tidakHadirCount})
+                </button>
+              </div>
+
+              <div className="relative w-full sm:w-64">
+                <Search className="w-3.5 h-3.5 text-[var(--cbt-text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={previewSearchQuery}
+                  onChange={e => setPreviewSearchQuery(e.target.value)}
+                  placeholder="Cari nama, NISN, atau IP LAN..."
+                  className="w-full pl-8 pr-3 py-1.5 text-xs bg-[var(--cbt-bg-card)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] rounded-lg focus:outline-none focus:border-[var(--cbt-accent)]"
+                />
+              </div>
+            </div>
+
+            {/* Table */}
+            <div className="flex-1 overflow-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="sticky top-0 bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-secondary)] font-bold border-b border-[var(--cbt-border)]">
+                  <tr>
+                    <th className="p-3">No</th>
+                    <th className="p-3">No. Peserta / NISN</th>
+                    <th className="p-3">Nama Peserta</th>
+                    <th className="p-3">Kelas & Sesi</th>
+                    <th className="p-3 text-center">Status Kehadiran</th>
+                    <th className="p-3 text-center">Waktu Login</th>
+                    <th className="p-3">IP Siswa (LAN)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--cbt-border)]">
+                  {previewAttendanceStudents.length > 0 ? (
+                    previewAttendanceStudents.map((st, idx) => {
+                      const info = attendanceMap[st.id];
+                      const isPresent = Boolean(info?.isPresent);
+                      return (
+                        <tr key={st.id} className="hover:bg-[var(--cbt-bg-subtle)]">
+                          <td className="p-3 font-mono text-[var(--cbt-text-muted)]">{idx + 1}</td>
+                          <td className="p-3">
+                            <div className="font-mono font-semibold text-[var(--cbt-text-primary)]">{st.nomorPeserta || '-'}</div>
+                            <div className="font-mono text-[11px] text-[var(--cbt-text-muted)]">{st.nisn || '-'}</div>
+                          </td>
+                          <td className="p-3">
+                            <div className="font-bold text-[var(--cbt-text-primary)]">{st.nama}</div>
+                            <div className="text-[11px] text-[var(--cbt-text-muted)]">{info?.activityLabel || 'Belum Login'}</div>
+                          </td>
+                          <td className="p-3">
+                            <div className="font-semibold text-[var(--cbt-text-primary)]">{st.namaKelas || '-'}</div>
+                            <div className="text-[11px] text-[var(--cbt-text-muted)]">
+                              Sesi {st.sesi || 1} • {st.ruangId || '-'}
+                            </div>
+                          </td>
+                          <td className="p-3 text-center">
+                            {isPresent ? (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                Hadir
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-bold bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/30">
+                                <XCircle className="w-3.5 h-3.5" />
+                                Tidak Hadir
+                              </span>
+                            )}
+                          </td>
+                          <td className="p-3 text-center font-mono text-[var(--cbt-text-primary)]">
+                            {info?.loginTime || '-'}
+                          </td>
+                          <td className="p-3 font-mono text-[var(--cbt-text-secondary)]">
+                            {info?.lanIp || '-'}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  ) : (
+                    <tr>
+                      <td colSpan={7} className="p-8 text-center text-[var(--cbt-text-muted)]">
+                        Tidak ada peserta yang sesuai dengan filter ini.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Modal Footer */}
+            <div className="px-5 py-3 border-t border-[var(--cbt-border)] bg-[var(--cbt-bg-subtle)] flex flex-wrap items-center justify-between gap-3">
+              <div className="text-xs text-[var(--cbt-text-secondary)]">
+                Menampilkan <span className="font-bold text-[var(--cbt-text-primary)]">{previewAttendanceStudents.length}</span> dari{' '}
+                <span className="font-bold text-[var(--cbt-text-primary)]">{attendanceSummary.total}</span> peserta terdaftar
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handlePrintDaftarHadir}
+                  className="px-4 py-2 bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold rounded-xl flex items-center gap-1.5"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Generate PDF</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportDaftarHadirExcel}
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl flex items-center gap-1.5"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5" />
+                  <span>Generate Excel (.xlsx)</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

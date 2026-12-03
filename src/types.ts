@@ -11,6 +11,7 @@ export interface User {
   phone?: string;
   status: 'aktif' | 'nonaktif';
   lastLogin?: string;
+  lastLoginIp?: string;
   studentId?: string;
   teacherId?: string;
 }
@@ -211,6 +212,18 @@ export interface QuestionBank {
   totalBobot: number;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface MediaLibraryItem {
+  id: string;
+  name: string;
+  category: string;
+  dataUrl: string;
+  width?: number;
+  height?: number;
+  sizeBytes: number;
+  uploadedBy: string;
+  createdAt: string;
 }
 
 export type CognitiveLevel = 'L1 (C1-C2)' | 'L2 (C3)' | 'L3 (C4-C6)';

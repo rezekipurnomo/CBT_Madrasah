@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { useCBT } from '../context/CBTContext';
 import {
   QuestionBank,
@@ -6,7 +6,9 @@ import {
   QuestionType,
   QuestionOption,
   MatchingPair,
-  TrueFalseStatement
+  TrueFalseStatement,
+  Subject,
+  MediaLibraryItem
 } from '../types';
 import {
   exportQuestionsToExcel,
@@ -31,8 +33,21 @@ import {
   Filter,
   PlusCircle,
   X,
-  ListChecks
+  ListChecks,
+  Image as ImageIcon,
+  ZoomIn,
+  Loader2,
+  FolderOpen
 } from 'lucide-react';
+import {
+  processQuestionImageFile,
+  processQuestionImageFileWithMeta,
+  sanitizeImageSrc,
+  extractInlineImageTokens
+} from '../utils/imageUploadHelper';
+import { ImageZoomModal } from './ImageZoomModal';
+import { QuestionContentRenderer } from './QuestionContentRenderer';
+import { MediaLibraryModal, type MediaSelectMode } from './MediaLibraryModal';
 
 interface QuestionBankManagerProps {
   onNavigateToKisiKisi?: (bankId: string) => void;
@@ -56,6 +71,10 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
     deleteQuestion,
     duplicateQuestion,
     importQuestionsList,
+    mediaLibrary,
+    addMediaLibraryItems,
+    updateMediaLibraryItem,
+    deleteMediaLibraryItem,
     generateKisiKisiForBank,
     showToast
   } = useCBT();
@@ -72,6 +91,7 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
   }, [selectedBankId]);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [bankSearchQuery, setBankSearchQuery] = useState<string>('');
+  const [bankCategoryFilter, setBankCategoryFilter] = useState<string>('all');
   const [filterType, setFilterType] = useState<string>('all');
 
   // Modals state
@@ -103,6 +123,19 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
   const [qMateri, setQMateri] = useState<string>('');
   const [qKompetensi, setQKompetensi] = useState<string>('');
   const [qMediaUrl, setQMediaUrl] = useState<string>('');
+  const [isUploadingStemImage, setIsUploadingStemImage] = useState<boolean>(false);
+  const [isUploadingInlineImage, setIsUploadingInlineImage] = useState<boolean>(false);
+  const [stemImageError, setStemImageError] = useState<boolean>(false);
+  const [uploadingOptionId, setUploadingOptionId] = useState<string | null>(null);
+  const [lightboxImageUrl, setLightboxImageUrl] = useState<string | null>(null);
+  const [lightboxCaption, setLightboxCaption] = useState<string | undefined>(undefined);
+  const [isDraftPreview, setIsDraftPreview] = useState<boolean>(false);
+  const [mediaPickerState, setMediaPickerState] = useState<{
+    isOpen: boolean;
+    mode: MediaSelectMode;
+    optionId?: string;
+  }>({ isOpen: false, mode: 'manage' });
+  const questionTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   // Options state for PG / PG Kompleks
   const [qOptions, setQOptions] = useState<QuestionOption[]>([
@@ -229,6 +262,7 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
       setQMateri(q.materi || '');
       setQKompetensi(q.kompetensi || '');
       setQMediaUrl(q.mediaUrl || '');
+      setStemImageError(false);
 
       setQOptions(
         q.options && q.options.length > 0 ? q.options.map(o => ({ ...o })) : defaultOpts
@@ -266,6 +300,7 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
       setQMateri(activeBank?.materi || '');
       setQKompetensi('');
       setQMediaUrl('');
+      setStemImageError(false);
 
       setQOptions(defaultOpts);
       setQTFStatements(createDefaultTFStatements());
@@ -274,6 +309,159 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
       setQRubrikEssay('');
     }
     setShowQuestionModal(true);
+  };
+
+  const openZoom = (url: string, caption?: string) => {
+    setLightboxImageUrl(url);
+    setLightboxCaption(caption);
+  };
+
+  const insertTokenAtCursor = (item: MediaLibraryItem) => {
+    const cleanName = item.name.replace(/[\]|]/g, ' ').trim() || 'Gambar';
+    const token = `[GAMBAR:${item.id}|${cleanName}]`;
+    const textarea = questionTextareaRef.current;
+
+    if (textarea) {
+      const start = textarea.selectionStart ?? qPertanyaan.length;
+      const end = textarea.selectionEnd ?? qPertanyaan.length;
+      const prefix = start > 0 && qPertanyaan[start - 1] !== '\n' ? '\n' : '';
+      const suffix = end < qPertanyaan.length && qPertanyaan[end] !== '\n' ? '\n' : '';
+      const insertion = `${prefix}${token}${suffix}`;
+      const nextText = qPertanyaan.slice(0, start) + insertion + qPertanyaan.slice(end);
+      setQPertanyaan(nextText);
+      window.requestAnimationFrame(() => {
+        if (questionTextareaRef.current) {
+          const nextPos = start + insertion.length;
+          questionTextareaRef.current.focus();
+          questionTextareaRef.current.setSelectionRange(nextPos, nextPos);
+        }
+      });
+    } else {
+      setQPertanyaan(prev => (prev.trim() ? `${prev.trimEnd()}\n${token}` : token));
+    }
+  };
+
+  const handleQuickUploadAndInsertText = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setIsUploadingInlineImage(true);
+    try {
+      const meta = await processQuestionImageFileWithMeta(file, { maxDimension: 1200, quality: 0.84 });
+      const baseName = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim() || 'Gambar Soal';
+      const newItem: MediaLibraryItem = {
+        id: `media-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        name: baseName,
+        category: 'Umum',
+        dataUrl: meta.dataUrl,
+        width: meta.width,
+        height: meta.height,
+        sizeBytes: meta.sizeBytes,
+        uploadedBy: currentUser?.name || 'Guru',
+        createdAt: new Date().toISOString().replace('T', ' ').substring(0, 19)
+      };
+      addMediaLibraryItems([newItem]);
+      insertTokenAtCursor(newItem);
+      showToast('Gambar diunggah ke Pustaka Gambar dan disisipkan ke editor teks!', 'success');
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Gagal menyisipkan gambar ke teks soal.';
+      showToast(message, 'error');
+    } finally {
+      setIsUploadingInlineImage(false);
+    }
+  };
+
+  const handleMediaLibrarySelect = (item: MediaLibraryItem) => {
+    if (mediaPickerState.mode === 'insert-text') {
+      insertTokenAtCursor(item);
+      showToast(`Gambar "${item.name}" disisipkan ke teks soal.`, 'success');
+    } else if (mediaPickerState.mode === 'stem') {
+      setQMediaUrl(item.dataUrl);
+      setStemImageError(false);
+      showToast(`Gambar "${item.name}" dipilih sebagai Gambar Utama Soal.`, 'success');
+    } else if (mediaPickerState.mode === 'option' && mediaPickerState.optionId) {
+      const targetOptId = mediaPickerState.optionId;
+      setQOptions(prev => prev.map(o => (o.id === targetOptId ? { ...o, image: item.dataUrl } : o)));
+      showToast(`Gambar "${item.name}" dipilih untuk Opsi ${targetOptId}.`, 'success');
+    }
+    setMediaPickerState({ isOpen: false, mode: 'manage' });
+  };
+
+  const buildDraftQuestionForPreview = (): Question => {
+    const safeMediaUrl = qMediaUrl.trim() ? sanitizeImageSrc(qMediaUrl.trim()) : undefined;
+    return {
+      id: editingQuestion ? editingQuestion.id : 'draft-preview',
+      bankId: activeBank?.id || '',
+      nomorUrut: editingQuestion ? editingQuestion.nomorUrut : bankQuestions.length + 1,
+      tipe: qTipe,
+      pertanyaan: qPertanyaan.trim() || '(Teks pertanyaan belum diisi)',
+      rumusMath: qRumusMath.trim() || undefined,
+      bobot: Number(qBobot) || 10,
+      tingkatKesulitan: qDifficulty,
+      materi: qMateri.trim() || undefined,
+      kompetensi: qKompetensi.trim() || undefined,
+      mediaType: safeMediaUrl ? 'image' : undefined,
+      mediaUrl: safeMediaUrl,
+      options:
+        qTipe === 'pilihan_ganda' || qTipe === 'pilihan_ganda_kompleks'
+          ? qOptions
+              .filter(o => o.text.trim().length > 0 || Boolean(sanitizeImageSrc(o.image)))
+              .map(o => ({ ...o, text: o.text.trim(), image: sanitizeImageSrc(o.image) }))
+          : undefined,
+      trueFalseStatements:
+        qTipe === 'benar_salah'
+          ? qTFStatements.filter(s => s.statement.trim().length > 0)
+          : undefined,
+      matchingPairs:
+        qTipe === 'menjodohkan'
+          ? qMatchingPairs.filter(p => p.premise.trim().length > 0 || p.match.trim().length > 0)
+          : undefined,
+      kunciJawabanSingkat:
+        qTipe === 'isian_singkat'
+          ? qShortAnswers.split(',').map(s => s.trim()).filter(Boolean)
+          : undefined,
+      rubrikEssay: qTipe === 'essay' ? qRubrikEssay : undefined
+    };
+  };
+
+  const openDraftPreview = () => {
+    setIsDraftPreview(true);
+    setPreviewQuestion(buildDraftQuestionForPreview());
+  };
+
+  const handleStemImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setIsUploadingStemImage(true);
+    try {
+      const dataUrl = await processQuestionImageFile(file, { maxDimension: 1200, quality: 0.84 });
+      setQMediaUrl(dataUrl);
+      setStemImageError(false);
+      showToast('Gambar soal berhasil diunggah dan dikompresi!', 'success');
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Gagal mengunggah gambar soal.';
+      showToast(message, 'error');
+    } finally {
+      setIsUploadingStemImage(false);
+    }
+  };
+
+  const handleOptionImageUpload = async (optionId: string, e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploadingOptionId(optionId);
+    try {
+      const dataUrl = await processQuestionImageFile(file, { maxDimension: 600, quality: 0.82 });
+      setQOptions(prev => prev.map(o => (o.id === optionId ? { ...o, image: dataUrl } : o)));
+      showToast(`Gambar opsi ${optionId} berhasil ditambahkan!`, 'success');
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : `Gagal mengunggah gambar opsi ${optionId}.`;
+      showToast(message, 'error');
+    } finally {
+      setUploadingOptionId(null);
+    }
   };
 
   const handleSaveQuestion = (e: React.FormEvent) => {
@@ -287,6 +475,13 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
       return;
     }
 
+    const rawMediaUrl = qMediaUrl.trim();
+    const safeMediaUrl = rawMediaUrl ? sanitizeImageSrc(rawMediaUrl) : undefined;
+    if (rawMediaUrl && !safeMediaUrl) {
+      showToast('URL atau format gambar soal tidak valid. Gunakan unggah berkas atau URL http/https.', 'error');
+      return;
+    }
+
     const nextNomor = editingQuestion ? editingQuestion.nomorUrut : bankQuestions.length + 1;
 
     let finalOptions: QuestionOption[] | undefined = undefined;
@@ -296,9 +491,15 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
     let finalEssayRubrik: string | undefined = undefined;
 
     if (qTipe === 'pilihan_ganda' || qTipe === 'pilihan_ganda_kompleks') {
-      finalOptions = qOptions.filter(o => o.text.trim().length > 0);
+      finalOptions = qOptions
+        .filter(o => o.text.trim().length > 0 || Boolean(sanitizeImageSrc(o.image)))
+        .map(o => ({
+          ...o,
+          text: o.text.trim(),
+          image: sanitizeImageSrc(o.image)
+        }));
       if (finalOptions.length < 2) {
-        showToast('Minimal masukkan 2 pilihan jawaban untuk soal pilihan ganda!', 'error');
+        showToast('Minimal masukkan 2 pilihan jawaban (teks atau gambar) untuk soal pilihan ganda!', 'error');
         return;
       }
     } else if (qTipe === 'benar_salah') {
@@ -337,8 +538,8 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
       tingkatKesulitan: qDifficulty,
       materi: qMateri.trim() || undefined,
       kompetensi: qKompetensi.trim() || undefined,
-      mediaType: qMediaUrl.trim() ? 'image' : undefined,
-      mediaUrl: qMediaUrl.trim() || undefined,
+      mediaType: safeMediaUrl ? 'image' : undefined,
+      mediaUrl: safeMediaUrl,
       options: finalOptions,
       trueFalseStatements: finalTF,
       matchingPairs: finalMatching,
@@ -530,7 +731,16 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
           </div>
         </div>
 
-        <div className="flex items-center space-x-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => setMediaPickerState({ isOpen: true, mode: 'manage' })}
+            className="flex items-center space-x-1.5 px-3.5 py-2 bg-[var(--cbt-bg-subtle)] hover:bg-[var(--cbt-bg-elevated)] text-[var(--cbt-text-body)] border border-[var(--cbt-border-strong)] text-xs font-bold rounded-xl transition-all shadow-xs"
+          >
+            <FolderOpen className="w-4 h-4 text-[var(--cbt-accent-text)]" />
+            <span>Pustaka Gambar ({mediaLibrary.length})</span>
+          </button>
+
           <button
             onClick={() => openBankModal()}
             className="flex items-center space-x-1.5 px-3.5 py-2 bg-[var(--cbt-bg-subtle)] hover:bg-[var(--cbt-bg-elevated)] text-[var(--cbt-text-body)] border border-[var(--cbt-border-strong)] text-xs font-bold rounded-xl transition-all shadow-xs"
@@ -568,109 +778,193 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
               </button>
             </div>
 
-            <div className="relative mt-3">
-              <Search className="w-3.5 h-3.5 text-[var(--cbt-text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                value={bankSearchQuery}
-                onChange={e => setBankSearchQuery(e.target.value)}
-                placeholder="Cari bank soal, kode, atau mapel..."
-                className="w-full pl-8 pr-8 py-2 text-xs bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] rounded-xl text-[var(--cbt-text-primary)] placeholder-[var(--cbt-text-muted)] focus:outline-none focus:border-[var(--cbt-accent)]"
-                aria-label="Cari Bank Soal"
-              />
-              {bankSearchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setBankSearchQuery('')}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-text-primary)]"
-                  title="Bersihkan pencarian"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
+            {(() => {
+              const subjectMap = new Map<string, Subject>(subjects.map(s => [s.id, s]));
+              const kelompokOptions = Array.from(
+                new Set<string>(
+                  questionBanks
+                    .map(b => subjectMap.get(b.subjectId)?.kelompok)
+                    .filter((k): k is 'Umum' | 'Agama' | 'Peminatan' | 'Muatan Lokal' => Boolean(k))
+                )
+              );
+              const tingkatOptions = Array.from(
+                new Set<string>(questionBanks.map(b => String(b.tingkat || '').trim()).filter(Boolean))
+              ).sort((a, b) => Number(a) - Number(b));
+              const subjectNameOptions = Array.from(
+                new Set<string>(questionBanks.map(b => (b.subjectName || '').trim()).filter(Boolean))
+              ).sort((a, b) => a.localeCompare(b, 'id'));
 
-            <div className="space-y-2 mt-3 overflow-y-auto max-h-[520px]">
-              {(() => {
-                const q = bankSearchQuery.trim().toLowerCase();
-                const filteredBanks = q
-                  ? questionBanks.filter(
-                      b =>
-                        b.namaBank.toLowerCase().includes(q) ||
-                        b.kodeBank.toLowerCase().includes(q) ||
-                        b.subjectName.toLowerCase().includes(q) ||
-                        String(b.tingkat).toLowerCase().includes(q) ||
-                        (b.materi || '').toLowerCase().includes(q)
-                    )
-                  : questionBanks;
-
-                if (filteredBanks.length === 0) {
-                  return (
-                    <div className="p-6 text-center text-xs text-[var(--cbt-text-muted)] bg-[var(--cbt-bg-subtle)] rounded-xl border border-[var(--cbt-border)]">
-                      {q ? `Tidak ada bank soal yang cocok dengan "${bankSearchQuery}".` : 'Belum ada bank soal.'}
-                    </div>
-                  );
+              const q = bankSearchQuery.trim().toLowerCase();
+              const filteredBanks = questionBanks.filter(b => {
+                if (bankCategoryFilter !== 'all') {
+                  if (bankCategoryFilter.startsWith('kelompok:')) {
+                    const targetKel = bankCategoryFilter.slice('kelompok:'.length);
+                    const bankKel = subjectMap.get(b.subjectId)?.kelompok;
+                    if (bankKel !== targetKel) return false;
+                  } else if (bankCategoryFilter.startsWith('tingkat:')) {
+                    const targetTingkat = bankCategoryFilter.slice('tingkat:'.length);
+                    if (String(b.tingkat || '').trim() !== targetTingkat) return false;
+                  } else if (bankCategoryFilter.startsWith('mapel:')) {
+                    const targetMapel = bankCategoryFilter.slice('mapel:'.length);
+                    if ((b.subjectName || '').trim() !== targetMapel) return false;
+                  }
                 }
+                if (!q) return true;
+                return (
+                  b.namaBank.toLowerCase().includes(q) ||
+                  b.kodeBank.toLowerCase().includes(q) ||
+                  b.subjectName.toLowerCase().includes(q) ||
+                  String(b.tingkat).toLowerCase().includes(q) ||
+                  (b.materi || '').toLowerCase().includes(q)
+                );
+              });
 
-                return filteredBanks.map(b => {
-                  const isSelected = b.id === activeBank?.id;
-                  const totalQ = questions.filter(qItem => qItem.bankId === b.id).length;
-                  return (
-                    <div
-                      key={b.id}
-                      onClick={() => setSelectedBankId(b.id)}
-                      className={`p-3.5 rounded-xl border cursor-pointer transition-all ${
-                        isSelected
-                          ? 'bg-[var(--cbt-accent-soft)] border-[var(--cbt-accent)] shadow-xs text-[var(--cbt-text-primary)]'
-                          : 'bg-[var(--cbt-bg-subtle)] hover:bg-[var(--cbt-bg-elevated)] border-[var(--cbt-border)] text-[var(--cbt-text-body)]'
-                      }`}
+              return (
+                <>
+                  <div className="flex flex-col sm:flex-row lg:flex-col xl:flex-row items-stretch sm:items-center lg:items-stretch xl:items-center gap-2 mt-3">
+                    <div className="relative flex-1 min-w-0">
+                      <Search className="w-3.5 h-3.5 text-[var(--cbt-text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="text"
+                        value={bankSearchQuery}
+                        onChange={e => setBankSearchQuery(e.target.value)}
+                        placeholder="Cari bank soal, kode, atau mapel..."
+                        className="w-full pl-8 pr-8 py-2 text-xs bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] rounded-xl text-[var(--cbt-text-primary)] placeholder-[var(--cbt-text-muted)] focus:outline-none focus:border-[var(--cbt-accent)]"
+                        aria-label="Cari Bank Soal"
+                      />
+                      {bankSearchQuery && (
+                        <button
+                          type="button"
+                          onClick={() => setBankSearchQuery('')}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-text-primary)]"
+                          title="Bersihkan pencarian"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+
+                    <select
+                      value={bankCategoryFilter}
+                      onChange={e => setBankCategoryFilter(e.target.value)}
+                      className="xl:w-40 sm:w-44 px-2.5 py-2 text-xs font-semibold bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] rounded-xl text-[var(--cbt-text-primary)] focus:outline-none focus:border-[var(--cbt-accent)] shrink-0"
+                      aria-label="Filter Kategori Bank Soal"
                     >
-                      <div className="flex items-center justify-between">
-                        <span className="font-mono text-[10px] font-bold text-[var(--cbt-accent-text)] bg-[var(--cbt-bg-card)] border border-[var(--cbt-accent-border)] px-2 py-0.5 rounded-md">
-                          {b.kodeBank}
-                        </span>
-                        <div className="flex items-center space-x-1">
-                          <button
-                            onClick={e => {
-                              e.stopPropagation();
-                              openBankModal(b);
-                            }}
-                            className="p-1 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-text-primary)]"
-                            title="Edit Bank Soal"
-                          >
-                            <Edit className="w-3.5 h-3.5" />
-                          </button>
+                      <option value="all">Semua Kategori</option>
+                      {kelompokOptions.length > 0 && (
+                        <optgroup label="Kelompok Mapel">
+                          {kelompokOptions.map(k => (
+                            <option key={`kelompok:${k}`} value={`kelompok:${k}`}>
+                              {k}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      {tingkatOptions.length > 0 && (
+                        <optgroup label="Tingkat Kelas">
+                          {tingkatOptions.map(t => (
+                            <option key={`tingkat:${t}`} value={`tingkat:${t}`}>
+                              Kelas {t}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      {subjectNameOptions.length > 0 && (
+                        <optgroup label="Mata Pelajaran">
+                          {subjectNameOptions.map(m => (
+                            <option key={`mapel:${m}`} value={`mapel:${m}`}>
+                              {m}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                    </select>
+                  </div>
+
+                  <div className="space-y-2 mt-3 overflow-y-auto max-h-[520px]">
+                    {filteredBanks.length === 0 ? (
+                      <div className="p-6 text-center text-xs text-[var(--cbt-text-muted)] bg-[var(--cbt-bg-subtle)] rounded-xl border border-[var(--cbt-border)] space-y-2">
+                        <div>
+                          {q || bankCategoryFilter !== 'all'
+                            ? 'Tidak ada bank soal yang cocok dengan filter atau kata kunci pencarian.'
+                            : 'Belum ada bank soal.'}
+                        </div>
+                        {(q || bankCategoryFilter !== 'all') && (
                           <button
                             type="button"
-                            onClick={e => {
-                              e.stopPropagation();
-                              setPendingDelete({
-                                type: 'bank',
-                                id: b.id,
-                                label: `Hapus bank soal "${b.namaBank}" beserta seluruh soal di dalamnya?`
-                              });
+                            onClick={() => {
+                              setBankSearchQuery('');
+                              setBankCategoryFilter('all');
                             }}
-                            className="p-1 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-rose-text)] cursor-pointer"
-                            title="Hapus Bank Soal"
+                            className="text-[11px] font-semibold text-[var(--cbt-accent-text)] hover:underline cursor-pointer"
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            Reset Filter
                           </button>
-                        </div>
+                        )}
                       </div>
+                    ) : (
+                      filteredBanks.map(b => {
+                        const isSelected = b.id === activeBank?.id;
+                        const totalQ = questions.filter(qItem => qItem.bankId === b.id).length;
+                        return (
+                          <div
+                            key={b.id}
+                            onClick={() => setSelectedBankId(b.id)}
+                            className={`p-3.5 rounded-xl border cursor-pointer transition-all ${
+                              isSelected
+                                ? 'bg-[var(--cbt-accent-soft)] border-[var(--cbt-accent)] shadow-xs text-[var(--cbt-text-primary)]'
+                                : 'bg-[var(--cbt-bg-subtle)] hover:bg-[var(--cbt-bg-elevated)] border-[var(--cbt-border)] text-[var(--cbt-text-body)]'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between">
+                              <span className="font-mono text-[10px] font-bold text-[var(--cbt-accent-text)] bg-[var(--cbt-bg-card)] border border-[var(--cbt-accent-border)] px-2 py-0.5 rounded-md">
+                                {b.kodeBank}
+                              </span>
+                              <div className="flex items-center space-x-1">
+                                <button
+                                  onClick={e => {
+                                    e.stopPropagation();
+                                    openBankModal(b);
+                                  }}
+                                  className="p-1 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-text-primary)]"
+                                  title="Edit Bank Soal"
+                                >
+                                  <Edit className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={e => {
+                                    e.stopPropagation();
+                                    setPendingDelete({
+                                      type: 'bank',
+                                      id: b.id,
+                                      label: `Hapus bank soal "${b.namaBank}" beserta seluruh soal di dalamnya?`
+                                    });
+                                  }}
+                                  className="p-1 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-rose-text)] cursor-pointer"
+                                  title="Hapus Bank Soal"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
 
-                      <h3 className="text-xs font-bold text-[var(--cbt-text-primary)] mt-1.5 line-clamp-2">
-                        {b.namaBank}
-                      </h3>
+                            <h3 className="text-xs font-bold text-[var(--cbt-text-primary)] mt-1.5 line-clamp-2">
+                              {b.namaBank}
+                            </h3>
 
-                      <div className="text-[11px] text-[var(--cbt-text-muted)] mt-1 flex items-center justify-between">
-                        <span>{b.subjectName} (Kls {b.tingkat})</span>
-                        <span className="font-bold text-[var(--cbt-text-secondary)] font-mono">{totalQ} Butir Soal</span>
-                      </div>
-                    </div>
-                  );
-                });
-              })()}
-            </div>
+                            <div className="text-[11px] text-[var(--cbt-text-muted)] mt-1 flex items-center justify-between">
+                              <span>{b.subjectName} (Kls {b.tingkat})</span>
+                              <span className="font-bold text-[var(--cbt-text-secondary)] font-mono">{totalQ} Butir Soal</span>
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </>
+              );
+            })()}
           </div>
         </div>
 
@@ -860,10 +1154,39 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
                         </div>
                       </div>
 
-                      {/* Question Text */}
-                      <div className="text-xs sm:text-sm text-[var(--cbt-text-primary)] font-medium whitespace-pre-line leading-relaxed">
-                        {q.pertanyaan}
-                      </div>
+                      {/* Question Text with Inline Pustaka Images */}
+                      <QuestionContentRenderer
+                        text={q.pertanyaan}
+                        mediaLibrary={mediaLibrary}
+                        className="text-xs sm:text-sm text-[var(--cbt-text-primary)] font-medium"
+                        onZoomImage={openZoom}
+                        imageMaxHeightClass="max-h-48"
+                      />
+
+                      {/* Question Image if present */}
+                      {(() => {
+                        const safeStemImg = (!q.mediaType || q.mediaType === 'image') ? sanitizeImageSrc(q.mediaUrl) : undefined;
+                        if (!safeStemImg) return null;
+                        return (
+                          <div className="relative inline-block max-w-sm rounded-xl overflow-hidden border border-[var(--cbt-border-strong)] bg-[var(--cbt-bg-subtle)] group">
+                            <img
+                              src={safeStemImg}
+                              alt={`Gambar soal #${q.nomorUrut}`}
+                              referrerPolicy="no-referrer"
+                              onClick={() => openZoom(safeStemImg, `Gambar Soal #${q.nomorUrut}`)}
+                              className="max-h-48 w-auto max-w-full object-contain cursor-zoom-in"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => openZoom(safeStemImg, `Gambar Soal #${q.nomorUrut}`)}
+                              className="absolute bottom-2 right-2 p-1.5 rounded-lg bg-black/60 text-white opacity-0 group-hover:opacity-100 transition-opacity"
+                              title="Perbesar Gambar"
+                            >
+                              <ZoomIn className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        );
+                      })()}
 
                       {/* Math LaTeX box if present */}
                       {q.rumusMath && (
@@ -875,28 +1198,43 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
                       {/* Options Summary for PG */}
                       {q.options && q.options.length > 0 && (
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-                          {q.options.map(opt => (
-                            <div
-                              key={opt.id}
-                              className={`p-2 rounded-lg text-xs border flex items-center space-x-2 ${
-                                opt.isCorrect
-                                  ? 'bg-[var(--cbt-accent-soft)] border-[var(--cbt-accent)] font-bold text-[var(--cbt-accent-text)]'
-                                  : 'bg-[var(--cbt-bg-subtle)] border-[var(--cbt-border)] text-[var(--cbt-text-body)]'
-                              }`}
-                            >
-                              <span
-                                className={`w-5 h-5 rounded-full border flex items-center justify-center font-bold text-[10px] shrink-0 ${
+                          {q.options.map(opt => {
+                            const safeOptImg = sanitizeImageSrc(opt.image);
+                            return (
+                              <div
+                                key={opt.id}
+                                className={`p-2 rounded-lg text-xs border flex items-start space-x-2 ${
                                   opt.isCorrect
-                                    ? 'bg-[var(--cbt-accent)] text-white border-[var(--cbt-accent)]'
-                                    : 'bg-[var(--cbt-bg-card)] text-[var(--cbt-text-secondary)] border-[var(--cbt-border-strong)]'
+                                    ? 'bg-[var(--cbt-accent-soft)] border-[var(--cbt-accent)] font-bold text-[var(--cbt-accent-text)]'
+                                    : 'bg-[var(--cbt-bg-subtle)] border-[var(--cbt-border)] text-[var(--cbt-text-body)]'
                                 }`}
                               >
-                                {opt.id}
-                              </span>
-                              <span className="truncate">{opt.text}</span>
-                              {opt.isCorrect && <span className="ml-auto text-[var(--cbt-accent-text)] text-[10px]">✓ Kunci</span>}
-                            </div>
-                          ))}
+                                <span
+                                  className={`w-5 h-5 rounded-full border flex items-center justify-center font-bold text-[10px] shrink-0 mt-0.5 ${
+                                    opt.isCorrect
+                                      ? 'bg-[var(--cbt-accent)] text-white border-[var(--cbt-accent)]'
+                                      : 'bg-[var(--cbt-bg-card)] text-[var(--cbt-text-secondary)] border-[var(--cbt-border-strong)]'
+                                  }`}
+                                >
+                                  {opt.id}
+                                </span>
+                                <div className="min-w-0 flex-1 space-y-1">
+                                  {opt.text && <div className="truncate">{opt.text}</div>}
+                                  {safeOptImg && (
+                                    <img
+                                      src={safeOptImg}
+                                      alt={`Gambar opsi ${opt.id}`}
+                                      referrerPolicy="no-referrer"
+                                      onClick={() => openZoom(safeOptImg, `Opsi ${opt.id}`)}
+                                      className="h-14 w-auto max-w-full object-contain rounded-md border border-[var(--cbt-border)] bg-[var(--cbt-bg-card)] cursor-zoom-in"
+                                    />
+                                  )}
+                                  {!opt.text && !safeOptImg && <span className="text-[var(--cbt-text-muted)] italic">(Kosong)</span>}
+                                </div>
+                                {opt.isCorrect && <span className="ml-auto text-[var(--cbt-accent-text)] text-[10px] shrink-0">✓ Kunci</span>}
+                              </div>
+                            );
+                          })}
                         </div>
                       )}
 
@@ -1130,41 +1468,214 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
                 </div>
               </div>
 
-              {/* Question Text */}
-              <div>
-                <label className="block text-xs font-semibold text-[var(--cbt-text-secondary)] mb-1">Teks Pertanyaan</label>
+              {/* Question Text with Inline Image Insertion Toolbar */}
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="block text-xs font-semibold text-[var(--cbt-text-secondary)]">
+                    Teks Pertanyaan
+                  </label>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setMediaPickerState({ isOpen: true, mode: 'insert-text' })}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--cbt-bg-subtle)] hover:bg-[var(--cbt-bg-elevated)] border border-[var(--cbt-border-strong)] text-[11px] font-bold text-[var(--cbt-accent-text)] transition-colors"
+                    >
+                      <FolderOpen className="w-3.5 h-3.5" />
+                      <span>Sisipkan dari Pustaka</span>
+                    </button>
+                    <label
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-bold transition-colors cursor-pointer ${
+                        isUploadingInlineImage
+                          ? 'bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-muted)] border-[var(--cbt-border)] cursor-wait'
+                          : 'bg-[var(--cbt-accent-soft)] hover:bg-[var(--cbt-accent)] hover:text-white text-[var(--cbt-accent-text)] border-[var(--cbt-accent-border)]'
+                      }`}
+                    >
+                      {isUploadingInlineImage ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <ImageIcon className="w-3.5 h-3.5" />
+                      )}
+                      <span>Upload &amp; Sisipkan di Teks</span>
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp,image/gif"
+                        disabled={isUploadingInlineImage}
+                        onChange={handleQuickUploadAndInsertText}
+                        className="hidden"
+                      />
+                    </label>
+                  </div>
+                </div>
                 <textarea
+                  ref={questionTextareaRef}
                   rows={4}
                   required
                   value={qPertanyaan}
                   onChange={e => setQPertanyaan(e.target.value)}
-                  placeholder="Ketik butir soal di sini..."
+                  placeholder="Ketik butir soal di sini... Letakkan kursor lalu klik 'Sisipkan dari Pustaka' untuk menaruh gambar di tengah teks."
                   className="w-full p-3 text-xs sm:text-sm bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] text-[var(--cbt-text-primary)] placeholder-[var(--cbt-text-muted)] rounded-xl focus:border-[var(--cbt-accent)] focus:outline-none"
+                />
+                {(() => {
+                  const embeddedTokens = extractInlineImageTokens(qPertanyaan);
+                  if (embeddedTokens.length === 0) return null;
+                  return (
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      {embeddedTokens.map((tok, idx) => {
+                        const found = mediaLibrary.find(m => m.id === tok.id);
+                        const safeSrc = sanitizeImageSrc(found?.dataUrl);
+                        return (
+                          <div
+                            key={`${tok.id}-${idx}`}
+                            className="inline-flex items-center gap-2 px-2 py-1 rounded-xl bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)] text-[11px]"
+                          >
+                            {safeSrc && (
+                              <img
+                                src={safeSrc}
+                                alt={tok.caption || found?.name}
+                                onClick={() => openZoom(safeSrc, tok.caption || found?.name)}
+                                className="w-7 h-7 object-contain rounded border border-[var(--cbt-border)] bg-[var(--cbt-bg-card)] cursor-zoom-in"
+                              />
+                            )}
+                            <span className="font-semibold text-[var(--cbt-text-primary)] max-w-[140px] truncate">
+                              {tok.caption || found?.name || tok.id}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setQPertanyaan(prev => prev.replace(tok.raw, '').replace(/\n{3,}/g, '\n\n').trim())}
+                              className="text-[var(--cbt-text-muted)] hover:text-[var(--cbt-rose-text)]"
+                              title="Hapus gambar ini dari teks"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
+              </div>
+
+              {/* Formula LaTeX */}
+              <div>
+                <label className="block text-xs font-semibold text-[var(--cbt-text-secondary)] mb-1">Rumus / Formula LaTeX (Opsional)</label>
+                <input
+                  type="text"
+                  value={qRumusMath}
+                  onChange={e => setQRumusMath(e.target.value)}
+                  placeholder="Contoh: \sqrt{a^2 + b^2}"
+                  className="w-full px-3 py-2 text-xs font-mono bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] text-[var(--cbt-accent-text)] placeholder-[var(--cbt-text-muted)] rounded-xl focus:border-[var(--cbt-accent)] focus:outline-none"
                 />
               </div>
 
-              {/* Formula & Media */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-[var(--cbt-text-secondary)] mb-1">Rumus / Formula LaTeX (Opsional)</label>
+              {/* Gambar Soal (Upload Langsung, Pustaka, atau URL) */}
+              <div className="p-3.5 bg-[var(--cbt-bg-subtle)] rounded-2xl border border-[var(--cbt-border)] space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="text-xs font-bold text-[var(--cbt-text-primary)] flex items-center gap-1.5">
+                    <ImageIcon className="w-4 h-4 text-[var(--cbt-accent-text)]" />
+                    <span>Gambar Utama Soal (Opsional)</span>
+                  </label>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setMediaPickerState({ isOpen: true, mode: 'stem' })}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-[var(--cbt-bg-card)] hover:bg-[var(--cbt-bg-elevated)] text-[var(--cbt-accent-text)] border border-[var(--cbt-border-strong)] transition-all"
+                    >
+                      <FolderOpen className="w-3.5 h-3.5" />
+                      <span>Pilih dari Pustaka</span>
+                    </button>
+                    <label
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                        isUploadingStemImage
+                          ? 'bg-[var(--cbt-bg-card)] text-[var(--cbt-text-muted)] border-[var(--cbt-border)] cursor-wait'
+                          : 'bg-[var(--cbt-accent)] hover:bg-[var(--cbt-accent-hover)] text-white border-transparent shadow-xs'
+                      }`}
+                    >
+                      {isUploadingStemImage ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Upload className="w-3.5 h-3.5" />
+                      )}
+                      <span>{qMediaUrl ? 'Ganti Gambar' : 'Upload dari Perangkat'}</span>
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp,image/gif"
+                        disabled={isUploadingStemImage}
+                        onChange={handleStemImageUpload}
+                        className="hidden"
+                      />
+                    </label>
+                    {qMediaUrl && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setQMediaUrl('');
+                          setStemImageError(false);
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold text-[var(--cbt-rose-text)] bg-[var(--cbt-rose-bg)] border border-[var(--cbt-rose-border)] hover:opacity-90"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Hapus</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {qMediaUrl.startsWith('data:image/') ? (
+                  <div className="px-3 py-2 rounded-xl bg-[var(--cbt-bg-card)] border border-[var(--cbt-border)] text-[11px] font-medium text-[var(--cbt-accent-text)] flex items-center justify-between gap-2">
+                    <span>Gambar diunggah dari perangkat (otomatis dioptimalkan untuk mode luring).</span>
+                  </div>
+                ) : (
                   <input
                     type="text"
-                    value={qRumusMath}
-                    onChange={e => setQRumusMath(e.target.value)}
-                    placeholder="Contoh: \sqrt{a^2 + b^2}"
-                    className="w-full px-3 py-2 text-xs font-mono bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] text-[var(--cbt-accent-text)] placeholder-[var(--cbt-text-muted)] rounded-xl focus:border-[var(--cbt-accent)] focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-[var(--cbt-text-secondary)] mb-1">URL Gambar Media (Opsional)</label>
-                  <input
-                    type="url"
                     value={qMediaUrl}
-                    onChange={e => setQMediaUrl(e.target.value)}
-                    placeholder="https://..."
-                    className="w-full px-3 py-2 text-xs bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] text-[var(--cbt-text-primary)] placeholder-[var(--cbt-text-muted)] rounded-xl focus:border-[var(--cbt-accent)] focus:outline-none"
+                    onChange={e => {
+                      setQMediaUrl(e.target.value);
+                      setStemImageError(false);
+                    }}
+                    placeholder="Atau tempel URL gambar (https://...)"
+                    className="w-full px-3 py-2 text-xs bg-[var(--cbt-bg-card)] border border-[var(--cbt-border-strong)] text-[var(--cbt-text-primary)] placeholder-[var(--cbt-text-muted)] rounded-xl focus:border-[var(--cbt-accent)] focus:outline-none"
                   />
-                </div>
+                )}
+
+                {(() => {
+                  const previewSrc = sanitizeImageSrc(qMediaUrl);
+                  if (!qMediaUrl.trim()) return null;
+                  if (!previewSrc) {
+                    return (
+                      <div className="p-2.5 rounded-xl bg-[var(--cbt-rose-bg)] border border-[var(--cbt-rose-border)] text-[11px] font-semibold text-[var(--cbt-rose-text)]">
+                        URL gambar tidak valid. Pastikan memakai URL http/https atau unggah file gambar PNG/JPG/WEBP/GIF.
+                      </div>
+                    );
+                  }
+                  return (
+                    <div className="pt-1">
+                      {stemImageError ? (
+                        <div className="p-2.5 rounded-xl bg-[var(--cbt-amber-bg)] border border-[var(--cbt-amber-border)] text-[11px] font-semibold text-[var(--cbt-amber-text)]">
+                          Gambar tidak dapat dimuat dari tautan tersebut. Coba unggah langsung dari perangkat.
+                        </div>
+                      ) : (
+                        <div className="relative inline-block rounded-xl overflow-hidden border border-[var(--cbt-border-strong)] bg-[var(--cbt-bg-card)] p-1.5 group">
+                          <img
+                            src={previewSrc}
+                            alt="Preview gambar soal"
+                            referrerPolicy="no-referrer"
+                            onError={() => setStemImageError(true)}
+                            onClick={() => openZoom(previewSrc, 'Preview Gambar Utama Soal')}
+                            className="max-h-52 w-auto max-w-full object-contain rounded-lg cursor-zoom-in"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => openZoom(previewSrc, 'Preview Gambar Utama Soal')}
+                            className="absolute bottom-2.5 right-2.5 p-1.5 rounded-lg bg-black/60 text-white opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity"
+                            title="Zoom Gambar"
+                          >
+                            <ZoomIn className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
 
               {/* Materi & Kompetensi untuk Kisi-Kisi Otomatis */}
@@ -1200,43 +1711,115 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
               {/* 1 & 2: Pilihan Ganda & Kompleks */}
               {(qTipe === 'pilihan_ganda' || qTipe === 'pilihan_ganda_kompleks') && (
                 <div className="p-4 bg-[var(--cbt-bg-subtle)] rounded-2xl border border-[var(--cbt-border)] space-y-3">
-                  <div className="text-xs font-bold text-[var(--cbt-text-primary)] flex items-center justify-between">
+                  <div className="text-xs font-bold text-[var(--cbt-text-primary)] flex items-center justify-between gap-2">
                     <span>Pilihan Opsi Jawaban</span>
-                    <span className="text-[11px] text-[var(--cbt-text-muted)]">Centang opsi yang merupakan kunci jawaban</span>
+                    <span className="text-[11px] text-[var(--cbt-text-muted)]">Centang kunci &amp; opsional tambahkan gambar per opsi</span>
                   </div>
 
-                  {qOptions.map((opt) => (
-                    <div key={opt.id} className="flex items-center space-x-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (qTipe === 'pilihan_ganda') {
-                            setQOptions(prev => prev.map(o => ({ ...o, isCorrect: o.id === opt.id })));
-                          } else {
-                            setQOptions(prev => prev.map(o => (o.id === opt.id ? { ...o, isCorrect: !o.isCorrect } : o)));
-                          }
-                        }}
-                        className={`w-8 h-8 rounded-lg font-bold text-xs shrink-0 flex items-center justify-center border transition-all ${
-                          opt.isCorrect
-                            ? 'bg-[var(--cbt-accent)] text-white border-[var(--cbt-accent)] shadow-xs'
-                            : 'bg-[var(--cbt-bg-card)] text-[var(--cbt-text-secondary)] border-[var(--cbt-border-strong)]'
-                        }`}
-                        title="Klik untuk jadikan kunci jawaban"
-                      >
-                        {opt.id}
-                      </button>
-                      <input
-                        type="text"
-                        value={opt.text}
-                        onChange={e => {
-                          const val = e.target.value;
-                          setQOptions(prev => prev.map(o => (o.id === opt.id ? { ...o, text: val } : o)));
-                        }}
-                        placeholder={`Teks Opsi ${opt.id}...`}
-                        className="flex-1 px-3 py-2 text-xs bg-[var(--cbt-bg-card)] border border-[var(--cbt-border-strong)] text-[var(--cbt-text-primary)] placeholder-[var(--cbt-text-muted)] rounded-xl focus:border-[var(--cbt-accent)] focus:outline-none"
-                      />
-                    </div>
-                  ))}
+                  {qOptions.map((opt) => {
+                    const safeOptImg = sanitizeImageSrc(opt.image);
+                    const isUploadingThisOpt = uploadingOptionId === opt.id;
+                    return (
+                      <div key={opt.id} className="space-y-2">
+                        <div className="flex items-center space-x-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (qTipe === 'pilihan_ganda') {
+                                setQOptions(prev => prev.map(o => ({ ...o, isCorrect: o.id === opt.id })));
+                              } else {
+                                setQOptions(prev => prev.map(o => (o.id === opt.id ? { ...o, isCorrect: !o.isCorrect } : o)));
+                              }
+                            }}
+                            className={`w-8 h-8 rounded-lg font-bold text-xs shrink-0 flex items-center justify-center border transition-all ${
+                              opt.isCorrect
+                                ? 'bg-[var(--cbt-accent)] text-white border-[var(--cbt-accent)] shadow-xs'
+                                : 'bg-[var(--cbt-bg-card)] text-[var(--cbt-text-secondary)] border-[var(--cbt-border-strong)]'
+                            }`}
+                            title="Klik untuk jadikan kunci jawaban"
+                          >
+                            {opt.id}
+                          </button>
+                          <input
+                            type="text"
+                            value={opt.text}
+                            onChange={e => {
+                              const val = e.target.value;
+                              setQOptions(prev => prev.map(o => (o.id === opt.id ? { ...o, text: val } : o)));
+                            }}
+                            placeholder={`Teks Opsi ${opt.id} (opsional jika pakai gambar)...`}
+                            className="flex-1 px-3 py-2 text-xs bg-[var(--cbt-bg-card)] border border-[var(--cbt-border-strong)] text-[var(--cbt-text-primary)] placeholder-[var(--cbt-text-muted)] rounded-xl focus:border-[var(--cbt-accent)] focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setMediaPickerState({ isOpen: true, mode: 'option', optionId: opt.id })}
+                            className="p-2 rounded-xl border text-xs font-semibold bg-[var(--cbt-bg-card)] text-[var(--cbt-accent-text)] border-[var(--cbt-border-strong)] hover:bg-[var(--cbt-bg-elevated)] shrink-0"
+                            title={`Pilih gambar opsi ${opt.id} dari Pustaka Gambar`}
+                          >
+                            <FolderOpen className="w-4 h-4" />
+                          </button>
+                          <label
+                            className={`p-2 rounded-xl border text-xs font-semibold cursor-pointer shrink-0 transition-colors ${
+                              safeOptImg
+                                ? 'bg-[var(--cbt-accent-soft)] text-[var(--cbt-accent-text)] border-[var(--cbt-accent-border)]'
+                                : 'bg-[var(--cbt-bg-card)] text-[var(--cbt-text-secondary)] border-[var(--cbt-border-strong)] hover:bg-[var(--cbt-bg-elevated)]'
+                            }`}
+                            title={safeOptImg ? `Ganti gambar opsi ${opt.id}` : `Upload gambar dari perangkat pada opsi ${opt.id}`}
+                          >
+                            {isUploadingThisOpt ? (
+                              <Loader2 className="w-4 h-4 animate-spin" />
+                            ) : (
+                              <ImageIcon className="w-4 h-4" />
+                            )}
+                            <input
+                              type="file"
+                              accept="image/png,image/jpeg,image/webp,image/gif"
+                              disabled={isUploadingThisOpt}
+                              onChange={e => handleOptionImageUpload(opt.id, e)}
+                              className="hidden"
+                            />
+                          </label>
+                        </div>
+
+                        {safeOptImg && (
+                          <div className="ml-10 flex items-start gap-2">
+                            <div className="rounded-xl overflow-hidden border border-[var(--cbt-border-strong)] bg-[var(--cbt-bg-card)] p-1">
+                              <img
+                                src={safeOptImg}
+                                alt={`Preview opsi ${opt.id}`}
+                                referrerPolicy="no-referrer"
+                                onClick={() => openZoom(safeOptImg, `Opsi ${opt.id}`)}
+                                className="h-24 w-auto max-w-full object-contain rounded-lg cursor-zoom-in"
+                              />
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setQOptions(prev => prev.map(o => (o.id === opt.id ? { ...o, image: undefined } : o)))
+                              }
+                              className="p-1.5 rounded-lg text-[var(--cbt-rose-text)] hover:bg-[var(--cbt-rose-bg)] border border-transparent hover:border-[var(--cbt-rose-border)] transition-colors"
+                              title={`Hapus gambar opsi ${opt.id}`}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+
+                  {qOptions.length < 5 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextLetter = String.fromCharCode(65 + qOptions.length);
+                        setQOptions(prev => [...prev, { id: nextLetter, text: '', isCorrect: false }]);
+                      }}
+                      className="text-xs text-[var(--cbt-accent-text)] font-semibold hover:underline"
+                    >
+                      + Tambah Opsi {String.fromCharCode(65 + qOptions.length)}
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -1377,49 +1960,109 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
               )}
             </div>
 
-            <div className="pt-3 border-t border-[var(--cbt-border)] flex justify-end space-x-2">
+            <div className="pt-3 border-t border-[var(--cbt-border)] flex flex-wrap items-center justify-between gap-2">
               <button
                 type="button"
-                onClick={() => setShowQuestionModal(false)}
-                className="px-4 py-2 text-xs font-semibold text-[var(--cbt-text-secondary)] hover:bg-[var(--cbt-bg-elevated)] rounded-xl"
+                onClick={openDraftPreview}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-[var(--cbt-accent-text)] bg-[var(--cbt-accent-soft)] hover:bg-[var(--cbt-bg-elevated)] border border-[var(--cbt-accent-border)] rounded-xl transition-colors"
               >
-                Batal
+                <Eye className="w-4 h-4" />
+                <span>Pratinjau Soal &amp; Zoom Gambar</span>
               </button>
-              <button
-                type="submit"
-                className="px-5 py-2 bg-[var(--cbt-accent)] hover:bg-[var(--cbt-accent-hover)] text-white text-xs font-bold rounded-xl shadow-md transition-all"
-              >
-                Simpan Butir Soal
-              </button>
+
+              <div className="flex items-center space-x-2 ml-auto">
+                <button
+                  type="button"
+                  onClick={() => setShowQuestionModal(false)}
+                  className="px-4 py-2 text-xs font-semibold text-[var(--cbt-text-secondary)] hover:bg-[var(--cbt-bg-elevated)] rounded-xl"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 bg-[var(--cbt-accent)] hover:bg-[var(--cbt-accent-hover)] text-white text-xs font-bold rounded-xl shadow-md transition-all"
+                >
+                  Simpan Butir Soal
+                </button>
+              </div>
             </div>
           </form>
         </div>
       )}
 
-      {/* Modal: Preview Question */}
+      {/* Modal: Preview Question (supports both pre-save Draft Preview and Saved Preview with Zoom) */}
       {previewQuestion && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center z-50 p-4">
-          <div className="bg-[var(--cbt-bg-card)] rounded-2xl shadow-2xl max-w-xl w-full p-6 border border-[var(--cbt-border-strong)] animate-in fade-in zoom-in-95 duration-150 text-[var(--cbt-text-body)]">
+        <div className="fixed inset-0 bg-black/65 backdrop-blur-xs flex items-center justify-center z-[60] p-4">
+          <div className="bg-[var(--cbt-bg-card)] rounded-2xl shadow-2xl max-w-2xl w-full p-6 border border-[var(--cbt-border-strong)] animate-in fade-in zoom-in-95 duration-150 text-[var(--cbt-text-body)]">
             <div className="flex items-center justify-between pb-3 border-b border-[var(--cbt-border)]">
               <div className="flex items-center space-x-2">
                 <Sparkles className="w-5 h-5 text-[var(--cbt-accent-text)]" />
-                <h3 className="font-bold text-sm text-[var(--cbt-text-primary)]">Preview Tampilan Siswa</h3>
+                <h3 className="font-bold text-sm text-[var(--cbt-text-primary)]">
+                  {isDraftPreview ? 'Pratinjau Soal Sebelum Disimpan' : 'Preview Tampilan Siswa'}
+                </h3>
+                {isDraftPreview && (
+                  <span className="px-2 py-0.5 rounded-md bg-[var(--cbt-amber-bg)] border border-[var(--cbt-amber-border)] text-[var(--cbt-amber-text)] text-[10px] font-bold">
+                    DRAF
+                  </span>
+                )}
               </div>
               <button
-                onClick={() => setPreviewQuestion(null)}
+                onClick={() => {
+                  setPreviewQuestion(null);
+                  setIsDraftPreview(false);
+                }}
                 className="p-1 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-text-primary)]"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="py-4 space-y-3">
-              <div className="text-xs font-bold text-[var(--cbt-accent-text)] bg-[var(--cbt-accent-soft)] border border-[var(--cbt-accent-border)] px-2.5 py-1 rounded inline-block uppercase">
-                {previewQuestion.tipe.replace(/_/g, ' ')} • {previewQuestion.bobot} Poin
+            <div className="py-4 space-y-3 max-h-[70vh] overflow-y-auto pr-1">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-bold text-[var(--cbt-accent-text)] bg-[var(--cbt-accent-soft)] border border-[var(--cbt-accent-border)] px-2.5 py-1 rounded inline-block uppercase">
+                  {previewQuestion.tipe.replace(/_/g, ' ')} • {previewQuestion.bobot} Poin
+                </div>
+                <span className="text-[11px] text-[var(--cbt-text-muted)] flex items-center gap-1">
+                  <ZoomIn className="w-3.5 h-3.5" />
+                  <span>Klik gambar apa saja untuk zoom</span>
+                </span>
               </div>
-              <div className="text-sm font-medium text-[var(--cbt-text-primary)] whitespace-pre-line">
-                {previewQuestion.pertanyaan}
-              </div>
+
+              <QuestionContentRenderer
+                text={previewQuestion.pertanyaan}
+                mediaLibrary={mediaLibrary}
+                className="text-sm font-medium text-[var(--cbt-text-primary)]"
+                onZoomImage={openZoom}
+                imageMaxHeightClass="max-h-64"
+              />
+
+              {(() => {
+                const safePreviewImg =
+                  !previewQuestion.mediaType || previewQuestion.mediaType === 'image'
+                    ? sanitizeImageSrc(previewQuestion.mediaUrl)
+                    : undefined;
+                if (!safePreviewImg) return null;
+                return (
+                  <div className="relative rounded-xl overflow-hidden border border-[var(--cbt-border-strong)] bg-[var(--cbt-bg-subtle)] inline-block max-w-full group">
+                    <img
+                      src={safePreviewImg}
+                      alt="Gambar Soal"
+                      referrerPolicy="no-referrer"
+                      onClick={() => openZoom(safePreviewImg, 'Gambar Utama Soal')}
+                      className="max-h-64 w-auto max-w-full object-contain cursor-zoom-in"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => openZoom(safePreviewImg, 'Gambar Utama Soal')}
+                      className="absolute bottom-2 right-2 p-1.5 rounded-lg bg-black/65 text-white flex items-center gap-1 text-[10px] font-semibold"
+                      title="Perbesar Gambar"
+                    >
+                      <ZoomIn className="w-3.5 h-3.5" />
+                      <span>Zoom</span>
+                    </button>
+                  </div>
+                );
+              })()}
 
               {previewQuestion.rumusMath && (
                 <div className="p-3 bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)] rounded-xl font-mono text-xs text-[var(--cbt-accent-text)]">
@@ -1429,28 +2072,52 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
 
               {previewQuestion.options && (
                 <div className="space-y-2 pt-2">
-                  {previewQuestion.options.map(opt => (
-                    <div
-                      key={opt.id}
-                      className={`p-3 rounded-xl border text-xs flex items-center space-x-2.5 ${
-                        opt.isCorrect
-                          ? 'bg-[var(--cbt-accent-soft)] border-[var(--cbt-accent)] font-bold text-[var(--cbt-text-primary)]'
-                          : 'bg-[var(--cbt-bg-subtle)] border-[var(--cbt-border)] text-[var(--cbt-text-body)]'
-                      }`}
-                    >
-                      <span
-                        className={`w-6 h-6 rounded-full border flex items-center justify-center font-bold text-xs ${
+                  {previewQuestion.options.map(opt => {
+                    const safeOptImg = sanitizeImageSrc(opt.image);
+                    return (
+                      <div
+                        key={opt.id}
+                        className={`p-3 rounded-xl border text-xs flex items-start space-x-2.5 ${
                           opt.isCorrect
-                            ? 'bg-[var(--cbt-accent)] text-white border-[var(--cbt-accent)]'
-                            : 'bg-[var(--cbt-bg-card)] text-[var(--cbt-text-secondary)] border-[var(--cbt-border-strong)]'
+                            ? 'bg-[var(--cbt-accent-soft)] border-[var(--cbt-accent)] font-bold text-[var(--cbt-text-primary)]'
+                            : 'bg-[var(--cbt-bg-subtle)] border-[var(--cbt-border)] text-[var(--cbt-text-body)]'
                         }`}
                       >
-                        {opt.id}
-                      </span>
-                      <span>{opt.text}</span>
-                      {opt.isCorrect && <span className="ml-auto text-[10px] text-[var(--cbt-accent-text)] font-bold">KUNCI</span>}
-                    </div>
-                  ))}
+                        <span
+                          className={`w-6 h-6 rounded-full border flex items-center justify-center font-bold text-xs shrink-0 ${
+                            opt.isCorrect
+                              ? 'bg-[var(--cbt-accent)] text-white border-[var(--cbt-accent)]'
+                              : 'bg-[var(--cbt-bg-card)] text-[var(--cbt-text-secondary)] border-[var(--cbt-border-strong)]'
+                          }`}
+                        >
+                          {opt.id}
+                        </span>
+                        <div className="flex-1 min-w-0 space-y-2">
+                          {opt.text && <div>{opt.text}</div>}
+                          {safeOptImg && (
+                            <div className="relative inline-block group">
+                              <img
+                                src={safeOptImg}
+                                alt={`Gambar opsi ${opt.id}`}
+                                referrerPolicy="no-referrer"
+                                onClick={() => openZoom(safeOptImg, `Opsi ${opt.id}`)}
+                                className="max-h-36 w-auto max-w-full object-contain rounded-lg border border-[var(--cbt-border)] bg-[var(--cbt-bg-card)] cursor-zoom-in"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => openZoom(safeOptImg, `Opsi ${opt.id}`)}
+                                className="absolute bottom-1.5 right-1.5 p-1 rounded bg-black/60 text-white opacity-0 group-hover:opacity-100 transition-opacity"
+                                title="Perbesar Gambar"
+                              >
+                                <ZoomIn className="w-3 h-3" />
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                        {opt.isCorrect && <span className="ml-auto text-[10px] text-[var(--cbt-accent-text)] font-bold shrink-0">KUNCI</span>}
+                      </div>
+                    );
+                  })}
                 </div>
               )}
 
@@ -1508,14 +2175,49 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
                   )}
                 </div>
               )}
+
+              {previewQuestion.tipe === 'menjodohkan' && previewQuestion.matchingPairs && previewQuestion.matchingPairs.length > 0 && (
+                <div className="pt-2 space-y-1.5">
+                  {previewQuestion.matchingPairs.map((pair, idx) => (
+                    <div key={pair.id} className="grid grid-cols-2 gap-2 text-xs">
+                      <div className="p-2.5 rounded-xl bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)]">
+                        {idx + 1}. {pair.premise || '-'}
+                      </div>
+                      <div className="p-2.5 rounded-xl bg-[var(--cbt-accent-soft)] border border-[var(--cbt-accent-border)] font-semibold text-[var(--cbt-accent-text)]">
+                        {pair.match || '-'}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {previewQuestion.tipe === 'isian_singkat' && previewQuestion.kunciJawabanSingkat && (
+                <div className="p-3 rounded-xl bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)] text-xs">
+                  <span className="font-bold text-[var(--cbt-text-secondary)]">Kunci Jawaban: </span>
+                  <span className="font-mono text-[var(--cbt-accent-text)]">
+                    {previewQuestion.kunciJawabanSingkat.join(', ') || '-'}
+                  </span>
+                </div>
+              )}
+
+              {previewQuestion.tipe === 'essay' && previewQuestion.rubrikEssay && (
+                <div className="p-3 rounded-xl bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)] text-xs">
+                  <div className="font-bold text-[var(--cbt-text-secondary)] mb-1">Rubrik Penilaian:</div>
+                  <div className="text-[var(--cbt-text-body)] whitespace-pre-line">{previewQuestion.rubrikEssay}</div>
+                </div>
+              )}
             </div>
 
-            <div className="pt-3 border-t border-[var(--cbt-border)] flex justify-end">
+            <div className="pt-3 border-t border-[var(--cbt-border)] flex justify-end gap-2">
               <button
-                onClick={() => setPreviewQuestion(null)}
+                type="button"
+                onClick={() => {
+                  setPreviewQuestion(null);
+                  setIsDraftPreview(false);
+                }}
                 className="px-4 py-2 bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] text-xs font-semibold rounded-xl hover:bg-[var(--cbt-bg-elevated)]"
               >
-                Tutup Preview
+                {isDraftPreview ? 'Kembali Edit' : 'Tutup Preview'}
               </button>
             </div>
           </div>
@@ -1566,6 +2268,31 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
           </div>
         </div>
       )}
+      {/* Pustaka Gambar (Media Library) Modal */}
+      <MediaLibraryModal
+        isOpen={mediaPickerState.isOpen}
+        mode={mediaPickerState.mode}
+        targetLabel={mediaPickerState.optionId ? `Opsi ${mediaPickerState.optionId}` : undefined}
+        mediaLibrary={mediaLibrary}
+        uploaderName={currentUser?.name || 'Guru'}
+        onAddItems={addMediaLibraryItems}
+        onUpdateItem={updateMediaLibraryItem}
+        onDeleteItem={deleteMediaLibraryItem}
+        onSelectItem={handleMediaLibrarySelect}
+        onZoomImage={openZoom}
+        onToast={showToast}
+        onClose={() => setMediaPickerState({ isOpen: false, mode: 'manage' })}
+      />
+
+      {/* Interactive Image Zoom Modal */}
+      <ImageZoomModal
+        imageUrl={lightboxImageUrl}
+        caption={lightboxCaption}
+        onClose={() => {
+          setLightboxImageUrl(null);
+          setLightboxCaption(undefined);
+        }}
+      />
     </div>
   );
 };

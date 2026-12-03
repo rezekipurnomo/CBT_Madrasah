@@ -4,6 +4,9 @@ import { Exam, ExamSession, Question, StudentAnswer } from '../types';
 import { offlineSyncManager } from '../utils/offlineSyncManager';
 import { useServiceWorkerStatus } from '../hooks/useOnlineStatus';
 import { refreshSwBgSyncStatus, requestSwBgSyncFlush } from '../utils/pwaService';
+import { sanitizeImageSrc } from '../utils/imageUploadHelper';
+import { ImageZoomModal } from './ImageZoomModal';
+import { QuestionContentRenderer } from './QuestionContentRenderer';
 import { QRCodeDisplay } from './QRCodeDisplay';
 import { ThemeSwitcher } from './ThemeSwitcher';
 import confetti from 'canvas-confetti';
@@ -37,7 +40,8 @@ import {
   VolumeX,
   BellRing,
   ShieldAlert,
-  Lock
+  Lock,
+  ZoomIn
 } from 'lucide-react';
 
 interface ExamRunnerProps {
@@ -53,6 +57,7 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit, o
     students,
     exams,
     questions,
+    mediaLibrary,
     examSessions,
     saveStudentAnswer,
     toggleFlagAnswer,
@@ -138,6 +143,7 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit, o
   const [saveTime, setSaveTime] = useState<string>(new Date().toLocaleTimeString('id-ID'));
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState<boolean>(false);
   const [isOnline, setIsOnline] = useState<boolean>(navigator.onLine);
+  const [zoomImageUrl, setZoomImageUrl] = useState<string | null>(null);
 
   // Local countdown
   const [timeLeft, setTimeLeft] = useState<number>(() => {
@@ -1273,10 +1279,14 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit, o
           <div className="flex-1 p-4 sm:p-6 overflow-y-auto space-y-4 sm:space-y-5">
             {currentQuestion ? (
               <>
-                {/* Question Text */}
-                <div className={`text-[var(--cbt-text-primary)] font-medium whitespace-pre-line ${getFontSizeClass()}`}>
-                  {currentQuestion.pertanyaan}
-                </div>
+                {/* Question Text (supports inline Pustaka Gambar tokens) */}
+                <QuestionContentRenderer
+                  text={currentQuestion.pertanyaan}
+                  mediaLibrary={mediaLibrary}
+                  className={`text-[var(--cbt-text-primary)] font-medium ${getFontSizeClass()}`}
+                  onZoomImage={url => setZoomImageUrl(url)}
+                  imageMaxHeightClass="max-h-72"
+                />
 
                 {/* Math / Formula Rendering Box if available */}
                 {currentQuestion.rumusMath && (
@@ -1287,16 +1297,32 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit, o
                 )}
 
                 {/* Media Image if available */}
-                {currentQuestion.mediaUrl && currentQuestion.mediaType === 'image' && (
-                  <div className="my-3 rounded-xl overflow-hidden border border-[var(--cbt-border-strong)] max-w-md bg-[var(--cbt-bg-subtle)]">
-                    <img
-                      src={currentQuestion.mediaUrl}
-                      alt="Gambar Soal"
-                      referrerPolicy="no-referrer"
-                      className="w-full object-cover"
-                    />
-                  </div>
-                )}
+                {(() => {
+                  const safeStemImage =
+                    !currentQuestion.mediaType || currentQuestion.mediaType === 'image'
+                      ? sanitizeImageSrc(currentQuestion.mediaUrl)
+                      : undefined;
+                  if (!safeStemImage) return null;
+                  return (
+                    <div className="my-3 relative inline-block max-w-lg rounded-xl overflow-hidden border border-[var(--cbt-border-strong)] bg-[var(--cbt-bg-subtle)] group">
+                      <img
+                        src={safeStemImage}
+                        alt="Gambar Soal"
+                        referrerPolicy="no-referrer"
+                        onClick={() => setZoomImageUrl(safeStemImage)}
+                        className="max-h-80 w-auto max-w-full object-contain cursor-zoom-in"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setZoomImageUrl(safeStemImage)}
+                        className="absolute bottom-2 right-2 p-1.5 rounded-lg bg-black/60 text-white opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity"
+                        title="Perbesar Gambar"
+                      >
+                        <ZoomIn className="w-4 h-4" />
+                      </button>
+                    </div>
+                  );
+                })()}
 
                 <hr className="border-[var(--cbt-border)] my-3 sm:my-4" />
 
@@ -1308,6 +1334,7 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit, o
                     {displayedOptions.map((opt, idx) => {
                       const isSelected = currentAnswer?.jawaban === opt.id;
                       const displayLetter = exam.acakJawaban ? String.fromCharCode(65 + idx) : opt.id;
+                      const safeOptImg = sanitizeImageSrc(opt.image);
                       return (
                         <button
                           key={opt.id}
@@ -1327,7 +1354,19 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit, o
                           >
                             {displayLetter}
                           </span>
-                          <span className={`pt-0.5 sm:pt-1 ${getFontSizeClass()}`}>{opt.text}</span>
+                          <div className="flex-1 min-w-0 space-y-2">
+                            {opt.text && (
+                              <span className={`block pt-0.5 sm:pt-1 ${getFontSizeClass()}`}>{opt.text}</span>
+                            )}
+                            {safeOptImg && (
+                              <img
+                                src={safeOptImg}
+                                alt={`Pilihan ${displayLetter}`}
+                                referrerPolicy="no-referrer"
+                                className="max-h-44 w-auto max-w-full object-contain rounded-lg border border-[var(--cbt-border)] bg-[var(--cbt-bg-card)]"
+                              />
+                            )}
+                          </div>
                         </button>
                       );
                     })}
@@ -1344,6 +1383,7 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit, o
                       const checkedArr: string[] = Array.isArray(currentAnswer?.jawaban) ? currentAnswer.jawaban : [];
                       const isChecked = checkedArr.includes(opt.id);
                       const displayLetter = exam.acakJawaban ? String.fromCharCode(65 + idx) : opt.id;
+                      const safeOptImg = sanitizeImageSrc(opt.image);
                       return (
                         <button
                           key={opt.id}
@@ -1363,7 +1403,19 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit, o
                           >
                             {isChecked ? <Check className="w-4 h-4" /> : displayLetter}
                           </div>
-                          <span className={`pt-0.5 ${getFontSizeClass()}`}>{opt.text}</span>
+                          <div className="flex-1 min-w-0 space-y-2">
+                            {opt.text && (
+                              <span className={`block pt-0.5 ${getFontSizeClass()}`}>{opt.text}</span>
+                            )}
+                            {safeOptImg && (
+                              <img
+                                src={safeOptImg}
+                                alt={`Pilihan ${displayLetter}`}
+                                referrerPolicy="no-referrer"
+                                className="max-h-44 w-auto max-w-full object-contain rounded-lg border border-[var(--cbt-border)] bg-[var(--cbt-bg-card)]"
+                              />
+                            )}
+                          </div>
                         </button>
                       );
                     })}
@@ -2052,6 +2104,11 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit, o
           </div>
         </div>
       )}
+      {/* Interactive Image Zoom Lightbox */}
+      <ImageZoomModal
+        imageUrl={zoomImageUrl}
+        onClose={() => setZoomImageUrl(null)}
+      />
     </div>
   );
 };

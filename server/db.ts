@@ -14,6 +14,7 @@ import type {
   ExamSessionConfig,
   KisiKisi,
   MadrasahProfile,
+  MediaLibraryItem,
   Question,
   QuestionBank,
   Semester,
@@ -54,6 +55,7 @@ export interface StoredUserRow {
   phone?: string;
   status: 'aktif' | 'nonaktif';
   lastLogin?: string;
+  lastLoginIp?: string;
   studentId?: string;
   teacherId?: string;
 }
@@ -86,6 +88,7 @@ db.exec(`
     phone TEXT,
     status TEXT NOT NULL DEFAULT 'aktif',
     last_login TEXT,
+    last_login_ip TEXT,
     student_id TEXT,
     teacher_id TEXT
   );
@@ -138,6 +141,11 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS questions (
     id TEXT PRIMARY KEY,
     bank_id TEXT NOT NULL,
+    data TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS media_library (
+    id TEXT PRIMARY KEY,
     data TEXT NOT NULL
   );
 
@@ -194,6 +202,11 @@ db.exec(`
   );
 `);
 
+const userTableColumns = db.prepare('PRAGMA table_info(users)').all() as Array<{ name: string }>;
+if (!userTableColumns.some((col) => col.name === 'last_login_ip')) {
+  db.exec('ALTER TABLE users ADD COLUMN last_login_ip TEXT;');
+}
+
 function getMeta<T>(key: string, fallback: T): T {
   const row = db.prepare('SELECT value FROM meta_kv WHERE key = ?').get(key) as
     | { value: string }
@@ -234,8 +247,8 @@ function replaceJsonCollection<T extends { id: string }>(tableName: string, item
 
 export function upsertUser(user: User, plainPassword?: string): void {
   const existing = db
-    .prepare('SELECT password_hash FROM users WHERE id = ?')
-    .get(user.id) as { password_hash: string } | undefined;
+    .prepare('SELECT password_hash, last_login, last_login_ip FROM users WHERE id = ?')
+    .get(user.id) as { password_hash: string; last_login?: string | null; last_login_ip?: string | null } | undefined;
 
   let targetUsername = (user.username || user.id).trim();
   const owner = db
@@ -284,9 +297,12 @@ export function upsertUser(user: User, plainPassword?: string): void {
       ? hashPassword(user.password)
       : existing?.password_hash || hashPassword('123456');
 
+  const resolvedLastLogin = user.lastLogin ?? existing?.last_login ?? null;
+  const resolvedLastLoginIp = user.lastLoginIp ?? existing?.last_login_ip ?? null;
+
   db.prepare(
-    `INSERT INTO users (id, username, password_hash, name, email, role, phone, status, last_login, student_id, teacher_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO users (id, username, password_hash, name, email, role, phone, status, last_login, last_login_ip, student_id, teacher_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET
        username = excluded.username,
        password_hash = excluded.password_hash,
@@ -296,6 +312,7 @@ export function upsertUser(user: User, plainPassword?: string): void {
        phone = excluded.phone,
        status = excluded.status,
        last_login = excluded.last_login,
+       last_login_ip = excluded.last_login_ip,
        student_id = excluded.student_id,
        teacher_id = excluded.teacher_id`
   ).run(
@@ -307,7 +324,8 @@ export function upsertUser(user: User, plainPassword?: string): void {
     user.role,
     user.phone ?? null,
     user.status,
-    user.lastLogin ?? null,
+    resolvedLastLogin,
+    resolvedLastLoginIp,
     user.studentId ?? null,
     user.teacherId ?? null
   );
@@ -402,6 +420,7 @@ export function getAllUsersSanitized(): User[] {
     phone: r.phone || undefined,
     status: r.status as 'aktif' | 'nonaktif',
     lastLogin: r.last_login || undefined,
+    lastLoginIp: r.last_login_ip || undefined,
     studentId: r.student_id || undefined,
     teacherId: r.teacher_id || undefined
   }));
@@ -421,6 +440,7 @@ export function findUserByIdentifier(identifier: string): StoredUserRow | null {
     phone: r.phone || undefined,
     status: r.status as 'aktif' | 'nonaktif',
     lastLogin: r.last_login || undefined,
+    lastLoginIp: r.last_login_ip || undefined,
     studentId: r.student_id || undefined,
     teacherId: r.teacher_id || undefined
   });
@@ -500,7 +520,8 @@ export function findUserByIdentifier(identifier: string): StoredUserRow | null {
 export function authenticateUser(
   identifier: string,
   plainPass: string,
-  asRole?: UserRole
+  asRole?: UserRole,
+  clientIp?: string
 ): { success: boolean; message: string; user?: User } {
   const row = findUserByIdentifier(identifier);
   if (!row) {
@@ -536,7 +557,12 @@ export function authenticateUser(
   }
 
   const lastLogin = new Date().toISOString().replace('T', ' ').substring(0, 19);
-  db.prepare('UPDATE users SET last_login = ? WHERE id = ?').run(lastLogin, row.id);
+  const lastLoginIp = clientIp && clientIp.trim() ? clientIp.trim() : row.lastLoginIp || undefined;
+  db.prepare('UPDATE users SET last_login = ?, last_login_ip = ? WHERE id = ?').run(
+    lastLogin,
+    lastLoginIp ?? null,
+    row.id
+  );
 
   return {
     success: true,
@@ -550,6 +576,7 @@ export function authenticateUser(
       phone: row.phone,
       status: row.status,
       lastLogin,
+      lastLoginIp,
       studentId: row.studentId,
       teacherId: row.teacherId
     }
@@ -705,6 +732,13 @@ export function setQuestionBanks(items: QuestionBank[]): void {
 
 export function getQuestions(): Question[] {
   return readJsonTable<Question>('questions');
+}
+
+export function getMediaLibrary(): MediaLibraryItem[] {
+  return readJsonTable<MediaLibraryItem>('media_library');
+}
+export function setMediaLibrary(items: MediaLibraryItem[]): void {
+  replaceJsonCollection('media_library', items);
 }
 export function setQuestions(items: Question[]): void {
   db.exec('BEGIN IMMEDIATE;');
@@ -917,6 +951,7 @@ export function exportFullDump(): Record<string, unknown> {
     sessionConfigs: getSessionConfigs(),
     questionBanks: getQuestionBanks(),
     questions: getQuestions(),
+    mediaLibrary: getMediaLibrary(),
     kisiKisiList: getKisiKisiList(),
     exams: getExams(),
     examSessions: getExamSessionsMap(),
@@ -936,6 +971,7 @@ export function restoreFromDump(data: Record<string, any>): void {
   if (Array.isArray(data.sessionConfigs)) setSessionConfigs(data.sessionConfigs);
   if (Array.isArray(data.questionBanks)) setQuestionBanks(data.questionBanks);
   if (Array.isArray(data.questions)) setQuestions(data.questions);
+  if (Array.isArray(data.mediaLibrary)) setMediaLibrary(data.mediaLibrary);
   if (Array.isArray(data.kisiKisiList)) setKisiKisiList(data.kisiKisiList);
   if (Array.isArray(data.exams)) setExams(data.exams);
 
@@ -987,6 +1023,7 @@ export function resetDatabaseToFactory(): void {
     DELETE FROM session_configs;
     DELETE FROM question_banks;
     DELETE FROM questions;
+    DELETE FROM media_library;
     DELETE FROM kisi_kisi;
     DELETE FROM exams;
     DELETE FROM exam_sessions;

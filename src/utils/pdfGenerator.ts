@@ -10,6 +10,7 @@ import {
   RoomSeatAssignment,
   KisiKisi
 } from '../types';
+import type { StudentAttendanceInfo } from './attendanceHelper';
 
 export function generateKartuPesertaPDF(
   students: Student[],
@@ -241,80 +242,160 @@ export function generateBeritaAcaraPDF(
 export function generateDaftarHadirPDF(
   exam: Exam,
   room: ExamRoom | any,
-  sesi: number = 1,
+  sesi: number | 'all' = 1,
   students: Student[],
   madrasah: MadrasahProfile,
-  pengawasName?: string
+  pengawasName?: string,
+  options?: {
+    classLabel?: string;
+    sesiLabel?: string;
+    roomLabel?: string;
+    tahunPelajaran?: string;
+    semester?: string;
+    attendanceMap?: Record<string, StudentAttendanceInfo>;
+  }
 ) {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth();
+
+  const resolvedClassLabel = options?.classLabel || 'Semua Kelas';
+  const resolvedSesiLabel =
+    options?.sesiLabel || (sesi === 'all' ? 'Semua Sesi' : `Sesi ${sesi}`);
+  const resolvedRoomLabel =
+    options?.roomLabel || (room?.namaRuang ? `${room.namaRuang} (${room.nomorRuang || '-'})` : 'Semua Ruang');
+  const attendanceMap = options?.attendanceMap || {};
+
+  let hadirCount = 0;
+  for (const st of students) {
+    if (attendanceMap[st.id]?.isPresent) hadirCount += 1;
+  }
+  const tidakHadirCount = Math.max(0, students.length - hadirCount);
 
   // Header
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11);
   doc.setTextColor(15, 23, 42);
-  doc.text('DAFTAR HADIR PESERTA UJIAN CBT', pageWidth / 2, 16, { align: 'center' });
+  doc.text('DAFTAR HADIR & ABSENSI PESERTA UJIAN CBT', pageWidth / 2, 15, { align: 'center' });
   doc.setFontSize(12);
-  doc.text(madrasah.namaMadrasah.toUpperCase(), pageWidth / 2, 22, { align: 'center' });
+  doc.text(madrasah.namaMadrasah.toUpperCase(), pageWidth / 2, 21, { align: 'center' });
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
   doc.setTextColor(71, 85, 105);
-  doc.text(`Mata Ujian: ${exam.namaUjian} | Ruang: ${room?.namaRuang || 'LAB-01'} (Sesi ${sesi}) | Tanggal: ${exam.tanggalMulai}`, pageWidth / 2, 27, { align: 'center' });
+  const yearSemText =
+    options?.tahunPelajaran || options?.semester
+      ? ` | TP ${options?.tahunPelajaran || '-'} (${options?.semester || '-'})`
+      : '';
+  doc.text(
+    `Mata Ujian: ${exam.namaUjian} | Tanggal: ${exam.tanggalMulai}${yearSemText}`,
+    pageWidth / 2,
+    26,
+    { align: 'center' }
+  );
+  doc.text(
+    `Sesi: ${resolvedSesiLabel} | Kelas: ${resolvedClassLabel} | Ruang: ${resolvedRoomLabel}`,
+    pageWidth / 2,
+    30.5,
+    { align: 'center' }
+  );
+  doc.setFont('helvetica', 'bold');
+  doc.setTextColor(15, 23, 42);
+  doc.text(
+    `Total: ${students.length} Peserta  |  Hadir (Login): ${hadirCount}  |  Tidak Hadir: ${tidakHadirCount}`,
+    pageWidth / 2,
+    35,
+    { align: 'center' }
+  );
 
   // Table Data
-  const tableData = students.map((st, i) => [
-    (i + 1).toString(),
-    st.nomorPeserta,
-    st.nisn,
-    st.nama,
-    st.namaKelas,
-    i % 2 === 0 ? `${i + 1}. ..................` : '',
-    i % 2 === 1 ? `${i + 1}. ..................` : ''
-  ]);
+  const tableData = students.map((st, i) => {
+    const info = attendanceMap[st.id];
+    const statusText = info ? (info.isPresent ? 'HADIR' : 'TIDAK HADIR') : '-';
+    const timeIpText = info?.isPresent
+      ? `${info.loginTime}${info.lanIp && info.lanIp !== '-' ? `\nIP: ${info.lanIp}` : ''}`
+      : '-';
+    return [
+      (i + 1).toString(),
+      st.nomorPeserta || '-',
+      `${st.nama}\nNISN: ${st.nisn || '-'}`,
+      st.namaKelas || '-',
+      `Sesi ${st.sesi || 1}`,
+      statusText,
+      timeIpText,
+      `${i + 1}. ..........`
+    ];
+  });
 
   autoTable(doc, {
-    startY: 32,
-    head: [['No', 'No. Peserta', 'NISN', 'Nama Peserta', 'Kelas', 'Tanda Tangan (Ganjil)', 'Tanda Tangan (Genap)']],
+    startY: 39,
+    head: [['No', 'No. Peserta', 'Nama Peserta', 'Kelas', 'Sesi', 'Status', 'Waktu Login / IP LAN', 'Paraf']],
     body: tableData,
     theme: 'grid',
     headStyles: {
       fillColor: [6, 95, 70],
       textColor: [255, 255, 255],
       fontStyle: 'bold',
-      halign: 'center'
+      halign: 'center',
+      fontSize: 7.5
     },
     styles: {
-      fontSize: 8,
-      cellPadding: 2.5
+      fontSize: 7.3,
+      cellPadding: 2,
+      valign: 'middle'
     },
     columnStyles: {
-      0: { halign: 'center', cellWidth: 10 },
-      1: { halign: 'center', cellWidth: 26 },
-      2: { halign: 'center', cellWidth: 24 },
-      3: { halign: 'left' },
-      4: { halign: 'center', cellWidth: 20 },
-      5: { halign: 'left', cellWidth: 32 },
-      6: { halign: 'left', cellWidth: 32 }
+      0: { halign: 'center', cellWidth: 9 },
+      1: { halign: 'center', cellWidth: 23 },
+      2: { halign: 'left' },
+      3: { halign: 'center', cellWidth: 16 },
+      4: { halign: 'center', cellWidth: 13 },
+      5: { halign: 'center', cellWidth: 21, fontStyle: 'bold' },
+      6: { halign: 'center', cellWidth: 33 },
+      7: { halign: 'left', cellWidth: 20 }
+    },
+    didParseCell: (data) => {
+      if (data.section === 'body' && data.column.index === 5) {
+        const val = String(data.cell.raw || '');
+        if (val === 'HADIR') {
+          data.cell.styles.textColor = [5, 122, 85];
+          data.cell.styles.fillColor = [236, 253, 245];
+        } else if (val === 'TIDAK HADIR') {
+          data.cell.styles.textColor = [190, 18, 60];
+          data.cell.styles.fillColor = [255, 241, 242];
+        }
+      }
     }
   });
 
-  const finalY = (doc as any).lastAutoTable.finalY + 12;
+  const finalY = (doc as any).lastAutoTable.finalY + 9;
+  doc.setFontSize(8.5);
+  doc.setFont('helvetica', 'bold');
+  doc.setTextColor(15, 23, 42);
+  doc.text(
+    `Rekapitulasi Kehadiran Otomatis (Berdasarkan Login): Hadir ${hadirCount} / Tidak Hadir ${tidakHadirCount} (Total ${students.length} Peserta)`,
+    15,
+    finalY
+  );
+
+  const signY = finalY + 9;
   const colRight = pageWidth - 70;
 
   doc.setFontSize(9);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(30, 41, 59);
-  doc.text(`${madrasah.kabupaten}, ${new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}`, colRight, finalY);
-  doc.text(`Pengawas Ruang,`, colRight, finalY + 5);
+  doc.text(`${madrasah.kabupaten}, ${new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}`, colRight, signY);
+  doc.text(`Pengawas Ruang,`, colRight, signY + 5);
 
   doc.setFont('helvetica', 'bold');
-  doc.text(pengawasName || room?.pengawasUtama || 'Pengawas Ruang', colRight, finalY + 24);
+  doc.text(pengawasName || room?.pengawasUtama || 'Pengawas Ruang', colRight, signY + 24);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
-  doc.text(`NIP. 198205142008011012`, colRight, finalY + 28);
+  doc.text(`NIP. ........................................`, colRight, signY + 28);
 
-  doc.save(`Daftar_Hadir_${exam.kodeUjian}_${room?.nomorRuang || 'LAB'}.pdf`);
+  const safeExam = (exam.kodeUjian || 'UJIAN').replace(/[^a-zA-Z0-9_-]+/g, '_');
+  const safeSesi = sesi === 'all' ? 'Semua_Sesi' : `Sesi_${sesi}`;
+  const safeClass = resolvedClassLabel.replace(/[^a-zA-Z0-9_-]+/g, '_');
+  doc.save(`Daftar_Hadir_${safeExam}_${safeSesi}_${safeClass}.pdf`);
 }
 
 export function generateRekapNilaiPDF(
