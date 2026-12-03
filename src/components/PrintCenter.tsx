@@ -69,11 +69,13 @@ export const PrintCenter: React.FC = () => {
   const [previewStatusFilter, setPreviewStatusFilter] = useState<'all' | 'hadir' | 'tidak_hadir'>('all');
   const [previewSearchQuery, setPreviewSearchQuery] = useState<string>('');
 
-  const targetStudentsForCards = students.filter(s => s.classId === selectedClassId);
+  const targetStudentsForCards = students.filter(
+    s => s.classId === selectedClassId && s.status !== 'nonaktif'
+  );
   const activeExam = exams.find(e => e.id === selectedExamId) || exams[0];
   const activeExamResults = examResults.filter(r => r.examId === activeExam?.id);
 
-  // Automatic login-based attendance map (updates live via WebSocket user:login & session:update)
+  // Automatic attendance map derived from student login history & exam sessions
   const attendanceMap = React.useMemo(() => {
     return computeStudentAttendanceMap({
       students,
@@ -158,6 +160,11 @@ export const PrintCenter: React.FC = () => {
     [filteredAttendanceStudents, attendanceMap]
   );
 
+  const excludedInactiveCount = React.useMemo(
+    () => students.filter(s => s.status === 'nonaktif').length,
+    [students]
+  );
+
   const previewAttendanceStudents = React.useMemo(() => {
     const q = previewSearchQuery.trim().toLowerCase();
     return filteredAttendanceStudents.filter(st => {
@@ -213,7 +220,7 @@ export const PrintCenter: React.FC = () => {
 
   const handlePrintKartu = () => {
     if (targetStudentsForCards.length === 0) {
-      showToast('Tidak ada siswa pada rombel kelas terpilih!', 'error');
+      showToast('Tidak ada siswa berstatus aktif pada rombel kelas terpilih!', 'error');
       return;
     }
     const currentClass = classes.find(c => c.id === selectedClassId);
@@ -293,7 +300,7 @@ export const PrintCenter: React.FC = () => {
       return;
     }
     if (filteredAttendanceStudents.length === 0) {
-      showToast('Tidak ada peserta yang sesuai dengan filter Sesi dan Kelas terpilih.', 'warning');
+      showToast('Tidak ada peserta aktif yang sesuai dengan filter Sesi dan Kelas terpilih.', 'warning');
       return;
     }
     const {
@@ -334,7 +341,7 @@ export const PrintCenter: React.FC = () => {
       return;
     }
     if (filteredAttendanceStudents.length === 0) {
-      showToast('Tidak ada peserta yang sesuai dengan filter Sesi dan Kelas terpilih.', 'warning');
+      showToast('Tidak ada peserta aktif yang sesuai dengan filter Sesi dan Kelas terpilih.', 'warning');
       return;
     }
     const {
@@ -385,7 +392,7 @@ export const PrintCenter: React.FC = () => {
           <div>
             <h1 className="text-xl font-bold text-[var(--cbt-text-primary)] tracking-tight">Pusat Cetak Dokumen & Administrasi CBT</h1>
             <p className="text-xs text-[var(--cbt-text-secondary)]">
-              Cetak instan kartu peserta ber-barcode, berita acara, daftar hadir otomatis berdasarkan login siswa, dan rekapitulasi nilai resmi.
+              Cetak instan kartu peserta ber-barcode, berita acara, daftar hadir otomatis berdasarkan riwayat login siswa, dan rekapitulasi nilai resmi.
             </p>
           </div>
         </div>
@@ -416,7 +423,7 @@ export const PrintCenter: React.FC = () => {
 
             <h2 className="text-base font-bold text-[var(--cbt-text-primary)]">Kartu Peserta Ujian CBT</h2>
             <p className="text-xs text-[var(--cbt-text-secondary)] leading-relaxed">
-              Cetak kartu peserta resmi lengkap dengan nomor peserta, NISN, username login CBT, dan barcode tanda tangan Kepala Madrasah.
+              Cetak kartu peserta resmi bagi siswa berstatus aktif lengkap dengan nomor peserta, NISN, username login CBT, dan barcode Kepala Madrasah.
             </p>
 
             <div className="pt-2">
@@ -440,7 +447,7 @@ export const PrintCenter: React.FC = () => {
             className="w-full py-2.5 bg-[var(--cbt-accent)] hover:bg-[var(--cbt-accent-hover)] text-white text-xs font-bold rounded-xl shadow-xs transition-all flex items-center justify-center space-x-2"
           >
             <Download className="w-4 h-4" />
-            <span>Generate PDF Kartu ({targetStudentsForCards.length} Siswa)</span>
+            <span>Generate PDF Kartu ({targetStudentsForCards.length} Siswa Aktif)</span>
           </button>
         </div>
 
@@ -458,7 +465,7 @@ export const PrintCenter: React.FC = () => {
 
             <h2 className="text-base font-bold text-[var(--cbt-text-primary)]">Berita Acara Pelaksanaan Ujian</h2>
             <p className="text-xs text-[var(--cbt-text-secondary)] leading-relaxed">
-              Dokumen berita acara pertanggungjawaban proktor dan pengawas ruang dengan jumlah hadir/tidak hadir otomatis dari login peserta.
+              Dokumen berita acara pertanggungjawaban proktor dan pengawas ruang dengan jumlah hadir/tidak hadir otomatis dari riwayat login peserta.
             </p>
 
             <div className="grid grid-cols-2 gap-2 pt-1 text-xs">
@@ -541,13 +548,13 @@ export const PrintCenter: React.FC = () => {
                 <ClipboardList className="w-6 h-6" />
               </div>
               <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--cbt-amber-text)] bg-[var(--cbt-amber-bg)] border border-[var(--cbt-amber-border)] px-2 py-0.5 rounded">
-                Absensi Otomatis Login
+                Absensi Riwayat Login
               </span>
             </div>
 
             <h2 className="text-base font-bold text-[var(--cbt-text-primary)]">Daftar Hadir & Absensi Peserta</h2>
             <p className="text-xs text-[var(--cbt-text-secondary)] leading-relaxed">
-              Status Hadir & Tidak Hadir terisi otomatis saat peserta berhasil login melalui jaringan LAN, lengkap dengan jam login & IP siswa.
+              Status Hadir & Tidak Hadir peserta didik aktif terisi otomatis berdasarkan riwayat login siswa lengkap dengan waktu login dan IP LAN.
             </p>
 
             <div className="grid grid-cols-2 gap-2 pt-1 text-xs">
@@ -624,7 +631,7 @@ export const PrintCenter: React.FC = () => {
                 <div className="px-2 py-1.5 rounded-lg bg-[var(--cbt-bg-card)] border border-[var(--cbt-border)]">
                   <div className="text-[10px] text-[var(--cbt-text-muted)] font-medium flex items-center justify-center gap-1">
                     <Users className="w-3 h-3" />
-                    <span>Terdaftar</span>
+                    <span>Peserta Aktif</span>
                   </div>
                   <div className="text-sm font-extrabold font-mono text-[var(--cbt-text-primary)]">
                     {attendanceSummary.total}
@@ -650,13 +657,19 @@ export const PrintCenter: React.FC = () => {
                 </div>
               </div>
 
+              {excludedInactiveCount > 0 && (
+                <div className="text-[10px] text-center text-[var(--cbt-text-muted)]">
+                  {excludedInactiveCount} siswa berstatus nonaktif dikecualikan dari daftar hadir ujian.
+                </div>
+              )}
+
               <button
                 type="button"
                 onClick={() => setShowAttendancePreview(true)}
                 className="w-full py-1.5 px-3 rounded-lg bg-[var(--cbt-bg-card)] hover:bg-[var(--cbt-accent-soft)] border border-[var(--cbt-border-strong)] text-[11px] font-bold text-[var(--cbt-text-primary)] flex items-center justify-center gap-1.5 transition-colors"
               >
                 <Eye className="w-3.5 h-3.5 text-[var(--cbt-amber-text)]" />
-                <span>Lihat Detail Status Login & IP Siswa ({attendanceSummary.total} Peserta)</span>
+                <span>Lihat Detail Absensi & Riwayat Login ({attendanceSummary.total} Peserta)</span>
               </button>
             </div>
           </div>
@@ -755,7 +768,7 @@ export const PrintCenter: React.FC = () => {
             <div className="px-5 py-4 border-b border-[var(--cbt-border)] flex items-center justify-between gap-3">
               <div>
                 <h3 className="text-base font-bold text-[var(--cbt-text-primary)]">
-                  Preview Daftar Hadir & Absensi Otomatis (Berdasarkan Login)
+                  Preview Daftar Hadir & Absensi Peserta (Berdasarkan Riwayat Login)
                 </h3>
                 <p className="text-xs text-[var(--cbt-text-secondary)]">
                   Ujian: <span className="font-semibold">{activeExam?.namaUjian || '-'}</span> • Akses LAN:{' '}
@@ -832,7 +845,7 @@ export const PrintCenter: React.FC = () => {
                     <th className="p-3">Nama Peserta</th>
                     <th className="p-3">Kelas & Sesi</th>
                     <th className="p-3 text-center">Status Kehadiran</th>
-                    <th className="p-3 text-center">Waktu Login</th>
+                    <th className="p-3 text-center">Riwayat Login</th>
                     <th className="p-3">IP Siswa (LAN)</th>
                   </tr>
                 </thead>
@@ -872,7 +885,7 @@ export const PrintCenter: React.FC = () => {
                             )}
                           </td>
                           <td className="p-3 text-center font-mono text-[var(--cbt-text-primary)]">
-                            {info?.loginTime || '-'}
+                            {info?.loginDateTime || '-'}
                           </td>
                           <td className="p-3 font-mono text-[var(--cbt-text-secondary)]">
                             {info?.lanIp || '-'}
@@ -895,7 +908,7 @@ export const PrintCenter: React.FC = () => {
             <div className="px-5 py-3 border-t border-[var(--cbt-border)] bg-[var(--cbt-bg-subtle)] flex flex-wrap items-center justify-between gap-3">
               <div className="text-xs text-[var(--cbt-text-secondary)]">
                 Menampilkan <span className="font-bold text-[var(--cbt-text-primary)]">{previewAttendanceStudents.length}</span> dari{' '}
-                <span className="font-bold text-[var(--cbt-text-primary)]">{attendanceSummary.total}</span> peserta terdaftar
+                <span className="font-bold text-[var(--cbt-text-primary)]">{attendanceSummary.total}</span> peserta aktif terdaftar
               </div>
               <div className="flex items-center gap-2">
                 <button

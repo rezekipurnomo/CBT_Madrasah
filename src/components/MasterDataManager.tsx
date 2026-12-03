@@ -59,6 +59,8 @@ export const MasterDataManager: React.FC = () => {
     students,
     addStudent,
     updateStudent,
+    toggleStudentStatus,
+    bulkSetStudentStatus,
     deleteStudent,
     deleteStudentsBulk,
     importStudentsList,
@@ -109,6 +111,7 @@ export const MasterDataManager: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [filterClass, setFilterClass] = useState<string>('all');
   const [filterSesi, setFilterSesi] = useState<string>('all');
+  const [filterStudentStatus, setFilterStudentStatus] = useState<'all' | 'aktif' | 'nonaktif'>('all');
   const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>([]);
   const [massSessionTarget, setMassSessionTarget] = useState<number>(1);
   const [pendingDeleteConfirm, setPendingDeleteConfirm] = useState<{
@@ -142,6 +145,7 @@ export const MasterDataManager: React.FC = () => {
   const [stdPassword, setStdPassword] = useState<string>('123456');
   const [stdRuangId, setStdRuangId] = useState<string>(rooms[0]?.nomorRuang || 'LAB-01');
   const [stdSesi, setStdSesi] = useState<number>(1);
+  const [stdStatus, setStdStatus] = useState<'aktif' | 'nonaktif'>('aktif');
   const [visiblePasswords, setVisiblePasswords] = useState<Record<string, boolean>>({});
 
   // Session Config Form Modal State (Maksimal 4 Sesi)
@@ -216,6 +220,7 @@ export const MasterDataManager: React.FC = () => {
       setStdPassword(st.password || '123456');
       setStdRuangId(st.ruangId || 'LAB-01');
       setStdSesi(st.sesi || defaultSesi);
+      setStdStatus(st.status || 'aktif');
     } else {
       setEditingStudent(null);
       setStdNIS(`232407${(students.length + 1).toString().padStart(3, '0')}`);
@@ -230,6 +235,7 @@ export const MasterDataManager: React.FC = () => {
       setStdPassword('123456');
       setStdRuangId(rooms[0]?.nomorRuang || 'LAB-01');
       setStdSesi(defaultSesi);
+      setStdStatus('aktif');
     }
     setShowStudentModal(true);
   };
@@ -257,7 +263,7 @@ export const MasterDataManager: React.FC = () => {
       sesi: Number(stdSesi) || 1,
       username: stdUsername,
       password: stdPassword.trim() || '123456',
-      status: 'aktif'
+      status: stdStatus
     };
 
     if (editingStudent) {
@@ -305,7 +311,7 @@ export const MasterDataManager: React.FC = () => {
         ...users.map((u) => (u.username || '').trim().toLowerCase()),
         ...students.map((s) => (s.username || '').trim().toLowerCase())
       ]);
-      const validSessionNumbers = new Set(sessionConfigs.map((sc) => sc.sesi));
+      const validSessionNumbers = new Set(sessionConfigs.map((sc) => sc.nomorSesi));
       const imported: Student[] = [];
       let renamedCount = 0;
 
@@ -764,10 +770,23 @@ export const MasterDataManager: React.FC = () => {
     setShowAutoAssignModal(false);
   };
 
+  const handleBulkApplyStatus = (targetStatus: 'aktif' | 'nonaktif') => {
+    if (selectedStudentIds.length === 0) {
+      showToast('Pilih siswa terlebih dahulu!', 'warning');
+      return;
+    }
+    bulkSetStudentStatus(selectedStudentIds, targetStatus);
+    setSelectedStudentIds([]);
+  };
+
   // Filtered lists
+  const activeStudentsCount = students.filter(s => s.status === 'aktif').length;
+  const inactiveStudentsCount = students.length - activeStudentsCount;
+
   const filteredStudents = students.filter(s => {
     if (filterClass !== 'all' && s.classId !== filterClass) return false;
     if (filterSesi !== 'all' && (s.sesi || 1) !== Number(filterSesi)) return false;
+    if (filterStudentStatus !== 'all' && s.status !== filterStudentStatus) return false;
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
       return (
@@ -1031,13 +1050,18 @@ export const MasterDataManager: React.FC = () => {
         <div className="bg-[var(--cbt-bg-card)] p-6 rounded-2xl shadow-sm border border-[var(--cbt-border)] space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[var(--cbt-border)]">
             <div>
-              <div className="flex items-center space-x-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-base font-bold text-[var(--cbt-text-primary)]">Daftar Siswa Peserta CBT</h2>
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--cbt-accent-soft)] text-[var(--cbt-accent-text)] border border-[var(--cbt-accent-border)]">
-                  {students.length} Siswa Terdaftar
+                  {activeStudentsCount} Aktif
                 </span>
+                {inactiveStudentsCount > 0 && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--cbt-rose-bg)] text-[var(--cbt-rose-text)] border border-[var(--cbt-rose-border)]">
+                    {inactiveStudentsCount} Nonaktif
+                  </span>
+                )}
               </div>
-              <p className="text-xs text-[var(--cbt-text-muted)]">Kelola akun, nomor peserta, rombongan belajar, dan penempatan sesi ujian (maks. 4 sesi).</p>
+              <p className="text-xs text-[var(--cbt-text-muted)]">Kelola akun, syarat status aktif ujian, rombongan belajar, dan penempatan sesi ujian (maks. 4 sesi).</p>
             </div>
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -1089,7 +1113,7 @@ export const MasterDataManager: React.FC = () => {
 
           {/* Search & Filters */}
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-            <div className="sm:col-span-6 relative">
+            <div className="sm:col-span-5 relative">
               <Search className="w-3.5 h-3.5 text-[var(--cbt-text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
@@ -1113,17 +1137,28 @@ export const MasterDataManager: React.FC = () => {
                 ))}
               </select>
             </div>
-            <div className="sm:col-span-3">
+            <div className="sm:col-span-2">
               <select
                 value={filterSesi}
                 onChange={e => setFilterSesi(e.target.value)}
                 className="w-full px-3 py-2 text-xs bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-amber-border)] rounded-xl text-[var(--cbt-amber-text)] font-semibold focus:outline-none focus:border-amber-500"
               >
-                <option value="all">Semua Sesi Ujian (1-4)</option>
+                <option value="all">Semua Sesi (1-4)</option>
                 <option value="1">Sesi 1 (Pagi)</option>
                 <option value="2">Sesi 2 (Siang)</option>
                 <option value="3">Sesi 3 (Sore)</option>
                 <option value="4">Sesi 4 (Petang)</option>
+              </select>
+            </div>
+            <div className="sm:col-span-2">
+              <select
+                value={filterStudentStatus}
+                onChange={e => setFilterStudentStatus(e.target.value as 'all' | 'aktif' | 'nonaktif')}
+                className="w-full px-3 py-2 text-xs bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] rounded-xl text-[var(--cbt-text-primary)] font-semibold focus:outline-none focus:border-[var(--cbt-accent)]"
+              >
+                <option value="all">Semua Status</option>
+                <option value="aktif">Aktif (Bisa Ujian)</option>
+                <option value="nonaktif">Nonaktif (Diblokir)</option>
               </select>
             </div>
           </div>
@@ -1135,8 +1170,8 @@ export const MasterDataManager: React.FC = () => {
                 <CheckSquare className="w-4 h-4 text-[var(--cbt-amber-text)]" />
                 <span>{selectedStudentIds.length} Siswa Terpilih</span>
               </div>
-              <div className="flex items-center space-x-2">
-                <span className="text-[var(--cbt-text-secondary)] text-xs">Terapkan ke Sesi:</span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[var(--cbt-text-secondary)] text-xs">Sesi:</span>
                 <div className="flex items-center space-x-1">
                   {[1, 2, 3, 4].map(sNum => (
                     <button
@@ -1148,6 +1183,21 @@ export const MasterDataManager: React.FC = () => {
                     </button>
                   ))}
                 </div>
+                <span className="text-[var(--cbt-text-secondary)] text-xs ml-1">Status Ujian:</span>
+                <button
+                  type="button"
+                  onClick={() => handleBulkApplyStatus('aktif')}
+                  className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold transition-colors cursor-pointer"
+                >
+                  Aktifkan
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleBulkApplyStatus('nonaktif')}
+                  className="px-2.5 py-1 bg-amber-600 hover:bg-amber-500 text-white rounded-lg text-xs font-bold transition-colors cursor-pointer"
+                >
+                  Nonaktifkan
+                </button>
                 <button
                   type="button"
                   onClick={() =>
@@ -1158,7 +1208,7 @@ export const MasterDataManager: React.FC = () => {
                       description: `Sebanyak ${selectedStudentIds.length} peserta CBT terpilih akan dihapus permanen dari daftar siswa dan akun loginnya.`
                     })
                   }
-                  className="px-2.5 py-1 bg-rose-600 hover:bg-rose-500 text-white rounded-lg text-xs font-bold flex items-center gap-1 transition-colors ml-2 cursor-pointer"
+                  className="px-2.5 py-1 bg-rose-600 hover:bg-rose-500 text-white rounded-lg text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                   <span>Hapus Terpilih</span>
@@ -1166,7 +1216,7 @@ export const MasterDataManager: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setSelectedStudentIds([])}
-                  className="px-2.5 py-1 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-text-primary)] text-xs ml-1"
+                  className="px-2.5 py-1 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-text-primary)] text-xs"
                 >
                   Batal
                 </button>
@@ -1212,7 +1262,12 @@ export const MasterDataManager: React.FC = () => {
                       'bg-violet-500/15 text-[var(--cbt-text-primary)] border-violet-500/40';
 
                     return (
-                      <tr key={st.id} className={`hover:bg-[var(--cbt-bg-elevated)] transition-colors ${isSelected ? 'bg-[var(--cbt-amber-bg)]/40' : ''}`}>
+                      <tr
+                        key={st.id}
+                        className={`hover:bg-[var(--cbt-bg-elevated)] transition-colors ${
+                          isSelected ? 'bg-[var(--cbt-amber-bg)]/40' : ''
+                        } ${st.status === 'nonaktif' ? 'opacity-75' : ''}`}
+                      >
                         <td className="p-3 text-center">
                           <input
                             type="checkbox"
@@ -1251,9 +1306,22 @@ export const MasterDataManager: React.FC = () => {
                         </td>
                         <td className="p-3 text-[var(--cbt-text-muted)]">{st.ruangId || 'LAB-01'}</td>
                         <td className="p-3 text-center">
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--cbt-accent-soft)] text-[var(--cbt-accent-text)] border border-[var(--cbt-accent-border)]">
-                            Aktif
-                          </span>
+                          <button
+                            type="button"
+                            onClick={() => toggleStudentStatus(st.id)}
+                            title={
+                              st.status === 'aktif'
+                                ? 'Status Aktif (Diizinkan Ujian) — Klik untuk Nonaktifkan'
+                                : 'Status Nonaktif (Diblokir Ujian) — Klik untuk Aktifkan'
+                            }
+                            className={`px-2.5 py-1 rounded-full text-[10px] font-bold border transition-all cursor-pointer ${
+                              st.status === 'aktif'
+                                ? 'bg-[var(--cbt-accent-soft)] text-[var(--cbt-accent-text)] border-[var(--cbt-accent-border)] hover:opacity-80'
+                                : 'bg-[var(--cbt-rose-bg)] text-[var(--cbt-rose-text)] border-[var(--cbt-rose-border)] hover:opacity-80'
+                            }`}
+                          >
+                            {st.status === 'aktif' ? 'Aktif' : 'Nonaktif'}
+                          </button>
                         </td>
                         <td className="p-3 text-center">
                           <div className="flex items-center justify-center space-x-1">
@@ -2012,6 +2080,22 @@ export const MasterDataManager: React.FC = () => {
                       {r.namaRuang} ({r.nomorRuang})
                     </option>
                   ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-[var(--cbt-text-secondary)] mb-1">Status Peserta (Syarat Ujian)</label>
+                <select
+                  value={stdStatus}
+                  onChange={e => setStdStatus(e.target.value as 'aktif' | 'nonaktif')}
+                  className={`w-full px-3 py-2 bg-[var(--cbt-bg-subtle)] border rounded-xl font-bold focus:outline-none ${
+                    stdStatus === 'aktif'
+                      ? 'text-[var(--cbt-accent-text)] border-[var(--cbt-accent-border)]'
+                      : 'text-[var(--cbt-rose-text)] border-[var(--cbt-rose-border)]'
+                  }`}
+                >
+                  <option value="aktif">Aktif (Diizinkan Mengikuti Ujian)</option>
+                  <option value="nonaktif">Nonaktif (Diblokir Mengikuti Ujian)</option>
                 </select>
               </div>
             </div>

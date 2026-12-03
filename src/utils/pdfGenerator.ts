@@ -312,7 +312,7 @@ export function generateDaftarHadirPDF(
     const info = attendanceMap[st.id];
     const statusText = info ? (info.isPresent ? 'HADIR' : 'TIDAK HADIR') : '-';
     const timeIpText = info?.isPresent
-      ? `${info.loginTime}${info.lanIp && info.lanIp !== '-' ? `\nIP: ${info.lanIp}` : ''}`
+      ? `${info.loginDateTime}${info.lanIp && info.lanIp !== '-' ? `\nIP: ${info.lanIp}` : ''}`
       : '-';
     return [
       (i + 1).toString(),
@@ -328,7 +328,7 @@ export function generateDaftarHadirPDF(
 
   autoTable(doc, {
     startY: 39,
-    head: [['No', 'No. Peserta', 'Nama Peserta', 'Kelas', 'Sesi', 'Status', 'Waktu Login / IP LAN', 'Paraf']],
+    head: [['No', 'No. Peserta', 'Nama Peserta', 'Kelas', 'Sesi', 'Status', 'Riwayat Login / IP LAN', 'Paraf']],
     body: tableData,
     theme: 'grid',
     headStyles: {
@@ -350,8 +350,8 @@ export function generateDaftarHadirPDF(
       3: { halign: 'center', cellWidth: 16 },
       4: { halign: 'center', cellWidth: 13 },
       5: { halign: 'center', cellWidth: 21, fontStyle: 'bold' },
-      6: { halign: 'center', cellWidth: 33 },
-      7: { halign: 'left', cellWidth: 20 }
+      6: { halign: 'center', cellWidth: 34 },
+      7: { halign: 'left', cellWidth: 19 }
     },
     didParseCell: (data) => {
       if (data.section === 'body' && data.column.index === 5) {
@@ -372,7 +372,7 @@ export function generateDaftarHadirPDF(
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(15, 23, 42);
   doc.text(
-    `Rekapitulasi Kehadiran Otomatis (Berdasarkan Login): Hadir ${hadirCount} / Tidak Hadir ${tidakHadirCount} (Total ${students.length} Peserta)`,
+    `Rekapitulasi Kehadiran (Riwayat Login): Hadir ${hadirCount} / Tidak Hadir ${tidakHadirCount} (Total ${students.length} Peserta)`,
     15,
     finalY
   );

@@ -194,7 +194,7 @@ export function exportDaftarHadirToExcel(params: {
       'Ruang',
       'Sesi',
       'Status Kehadiran',
-      'Waktu Login',
+      'Riwayat Login',
       'IP Siswa (LAN)',
       'Tanda Tangan / Paraf',
       'Keterangan'
@@ -214,7 +214,7 @@ export function exportDaftarHadirToExcel(params: {
       st.ruangId || '-',
       `Sesi ${st.sesi || 1}`,
       info ? info.status : 'Tidak Hadir',
-      info?.isPresent ? info.loginTime : '-',
+      info?.isPresent ? info.loginDateTime : '-',
       info?.isPresent ? info.lanIp : '-',
       idx % 2 === 0 ? `${idx + 1}.` : `       ${idx + 1}.`,
       info ? info.activityLabel : 'Belum Login'
@@ -224,7 +224,7 @@ export function exportDaftarHadirToExcel(params: {
   const footerRows: (string | number)[][] = [
     [],
     [
-      'Rekapitulasi Kehadiran (Otomatis Login)',
+      'Rekapitulasi Kehadiran (Riwayat Login)',
       `Total Terdaftar: ${students.length} Peserta`,
       '',
       `Hadir: ${hadirCount}`,
@@ -252,10 +252,10 @@ export function exportDaftarHadirToExcel(params: {
     { wch: 11 }, // Ruang
     { wch: 9 },  // Sesi
     { wch: 16 }, // Status Kehadiran
-    { wch: 13 }, // Waktu Login
+    { wch: 20 }, // Riwayat Login
     { wch: 17 }, // IP Siswa (LAN)
     { wch: 20 }, // Tanda Tangan
-    { wch: 22 }  // Keterangan
+    { wch: 24 }  // Keterangan
   ];
 
   worksheet['!merges'] = [
@@ -287,7 +287,8 @@ export function downloadStudentTemplate() {
       Ruang: 'LAB-01',
       Sesi: 1,
       Username: 'siswa06',
-      Password: 'password123'
+      Password: 'password123',
+      Status: 'aktif'
     },
     {
       NIS: '232407011',
@@ -301,7 +302,8 @@ export function downloadStudentTemplate() {
       Ruang: 'LAB-01',
       Sesi: 2,
       Username: 'siswa07',
-      Password: 'password123'
+      Password: 'password123',
+      Status: 'aktif'
     }
   ];
 

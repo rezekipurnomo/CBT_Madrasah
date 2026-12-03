@@ -12,6 +12,7 @@ import type {
   ExamViolation,
   ExamViolationType,
   Question,
+  Student,
   StudentAnswer,
   ServerRuntimeInfo
 } from './src/types.ts';
@@ -540,6 +541,24 @@ async function startServer(): Promise<void> {
           break;
         case 'students':
           setStudents(payload);
+          for (const client of wsClients) {
+            if (client.ws.readyState === WebSocket.OPEN && client.user.role === 'siswa') {
+              const matched = (payload as Student[]).find(
+                (st) =>
+                  st.id === client.user.studentId ||
+                  st.userId === client.user.userId ||
+                  st.username.toLowerCase() === client.user.username.toLowerCase()
+              );
+              if (matched) {
+                client.ws.send(
+                  JSON.stringify({
+                    type: 'student:self_status',
+                    payload: { studentId: matched.id, status: matched.status }
+                  })
+                );
+              }
+            }
+          }
           break;
         case 'rooms':
           setRooms(payload);
@@ -593,6 +612,24 @@ async function startServer(): Promise<void> {
     const student = students.find((s) => s.id === targetStudentId);
     if (!student) {
       res.status(404).json({ success: false, message: 'Data siswa tidak valid.' });
+      return;
+    }
+    if (student.status !== 'aktif') {
+      const clientIp = getClientIp(req);
+      appendActivityLog(
+        authUser.userId,
+        student.nama,
+        'siswa',
+        'EXAM_START_BLOCKED_INACTIVE',
+        `Akses ujian ${exam.namaUjian} ditolak karena status siswa ${student.nama} nonaktif (IP ${clientIp})`,
+        clientIp
+      );
+      res.status(403).json({
+        success: false,
+        code: 'STUDENT_INACTIVE',
+        message:
+          'Status peserta Anda sedang NONAKTIF. Hanya siswa berstatus AKTIF yang memenuhi syarat untuk mengikuti ujian. Silakan hubungi Operator Madrasah atau Proktor.'
+      });
       return;
     }
 

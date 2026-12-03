@@ -65,6 +65,8 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onStartExam 
     );
   }, [students, currentUser]);
 
+  const isStudentActive = currentStudent ? currentStudent.status === 'aktif' : true;
+
   // Active exam session being taken right now (if not handled by App.tsx)
   const [activeExamId, setActiveExamId] = useState<string | null>(null);
   const [activeToken, setActiveToken] = useState<string>('');
@@ -190,6 +192,13 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onStartExam 
   const handleStartExamClick = async (exam: Exam) => {
     setDeviceLockAlert('');
     setViolationLockAlert('');
+    if (!isStudentActive) {
+      showToast(
+        'Status peserta Anda sedang NONAKTIF. Hanya siswa berstatus AKTIF yang dapat mengikuti ujian. Silakan hubungi Operator Madrasah atau Proktor.',
+        'error'
+      );
+      return;
+    }
     const existingSession = getExistingSession(exam.id);
 
     if (
@@ -256,6 +265,14 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onStartExam 
   const handleConfirmToken = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedExamForToken) return;
+    if (!isStudentActive) {
+      showToast(
+        'Status peserta Anda sedang NONAKTIF dan tidak memenuhi syarat mengikuti ujian.',
+        'error'
+      );
+      setSelectedExamForToken(null);
+      return;
+    }
     if (!currentStudent) {
       showToast('Profil siswa tidak ditemukan.', 'error');
       return;
@@ -356,9 +373,34 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onStartExam 
               <span className="text-[var(--cbt-text-muted)]">Ruang Ujian:</span>
               <span className="font-bold text-[var(--cbt-accent-text)]">{currentStudent?.ruangId || 'LAB-01'}</span>
             </div>
+            <div className="flex justify-between items-center pt-1 border-t border-[var(--cbt-border)]">
+              <span className="text-[var(--cbt-text-muted)]">Status Ujian:</span>
+              <span
+                className={`px-2 py-0.5 rounded font-bold text-[10px] border ${
+                  isStudentActive
+                    ? 'bg-[var(--cbt-accent-soft)] text-[var(--cbt-accent-text)] border-[var(--cbt-accent-border)]'
+                    : 'bg-[var(--cbt-rose-bg)] text-[var(--cbt-rose-text)] border-[var(--cbt-rose-border)]'
+                }`}
+              >
+                {isStudentActive ? 'AKTIF (Bisa Ujian)' : 'NONAKTIF (Diblokir)'}
+              </span>
+            </div>
           </div>
         </div>
       </div>
+
+      {/* Inactive Student Eligibility Warning */}
+      {!isStudentActive && (
+        <div className="p-4 bg-[var(--cbt-rose-bg)] border border-[var(--cbt-rose-border)] rounded-2xl flex items-start gap-3 text-xs text-[var(--cbt-rose-text)] shadow-xs">
+          <ShieldAlert className="w-5 h-5 shrink-0 mt-0.5" />
+          <div className="space-y-1">
+            <div className="font-bold text-sm">Akun Peserta Berstatus Nonaktif — Tidak Dapat Mengikuti Ujian</div>
+            <p className="leading-relaxed">
+              Syarat mengikuti ujian CBT adalah akun peserta berstatus <strong>AKTIF</strong>. Saat ini status Anda tercatat <strong>NONAKTIF</strong> oleh operator madrasah. Silakan hubungi Proktor atau Operator Madrasah untuk mengaktifkan kembali akun Anda.
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Visual Performance Summary Matrix */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -806,12 +848,22 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onStartExam 
                         )}
                         <button
                           onClick={() => handleStartExamClick(exam)}
-                          disabled={isStartingExam}
-                          className="w-full py-3 bg-[var(--cbt-accent)] hover:bg-[var(--cbt-accent-hover)] disabled:opacity-60 text-white text-xs font-bold rounded-xl shadow-sm flex items-center justify-center space-x-2 transition-all active:scale-98 min-h-[44px]"
+                          disabled={isStartingExam || !isStudentActive}
+                          className={`w-full py-3 text-xs font-bold rounded-xl shadow-sm flex items-center justify-center space-x-2 transition-all min-h-[44px] ${
+                            !isStudentActive
+                              ? 'bg-[var(--cbt-rose-bg)] text-[var(--cbt-rose-text)] border border-[var(--cbt-rose-border)] cursor-not-allowed'
+                              : 'bg-[var(--cbt-accent)] hover:bg-[var(--cbt-accent-hover)] disabled:opacity-60 text-white active:scale-98'
+                          }`}
                         >
-                          <Play className="w-3.5 h-3.5 fill-white" />
+                          {!isStudentActive ? (
+                            <ShieldAlert className="w-3.5 h-3.5" />
+                          ) : (
+                            <Play className="w-3.5 h-3.5 fill-white" />
+                          )}
                           <span>
-                            {isStartingExam
+                            {!isStudentActive
+                              ? 'Tidak Dapat Mengikuti Ujian (Status Nonaktif)'
+                              : isStartingExam
                               ? 'Memverifikasi Server & Kunci Perangkat...'
                               : isInProgress
                               ? 'Lanjutkan Kerjakan Ujian'

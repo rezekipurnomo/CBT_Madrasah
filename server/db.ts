@@ -530,10 +530,27 @@ export function authenticateUser(
       message: 'Identitas akun (Username / NISN / NIP / No. Peserta) tidak ditemukan!'
     };
   }
-  if (row.status !== 'aktif') {
+
+  let effectiveStatus = row.status;
+  if (row.role === 'siswa') {
+    const matchedStudent = getStudents().find(
+      (s) =>
+        (row.studentId && s.id === row.studentId) ||
+        s.userId === row.id ||
+        s.username.toLowerCase() === row.username.toLowerCase()
+    );
+    if (matchedStudent) {
+      effectiveStatus = matchedStudent.status;
+    }
+  }
+
+  if (effectiveStatus !== 'aktif') {
     return {
       success: false,
-      message: 'Akun ini berstatus non-aktif. Silakan hubungi proktor/administrator.'
+      message:
+        row.role === 'siswa'
+          ? 'Status peserta Anda sedang NONAKTIF. Hanya siswa berstatus AKTIF yang dapat masuk dan mengikuti ujian. Hubungi Operator Madrasah / Proktor.'
+          : 'Akun ini berstatus non-aktif. Silakan hubungi proktor/administrator.'
     };
   }
   if (!verifyPassword(plainPass, row.passwordHash)) {
@@ -574,7 +591,7 @@ export function authenticateUser(
       email: row.email,
       role: row.role,
       phone: row.phone,
-      status: row.status,
+      status: effectiveStatus,
       lastLogin,
       lastLoginIp,
       studentId: row.studentId,

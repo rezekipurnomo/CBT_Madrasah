@@ -131,7 +131,7 @@ export function computeStudentAttendanceMap(params: {
     } else if (matchedSession?.status === 'sedang_mengerjakan') {
       activityLabel = 'Login & Sedang Ujian';
     } else if (isPresent) {
-      activityLabel = 'Berhasil Login';
+      activityLabel = 'Riwayat Login Terverifikasi';
     }
 
     result[st.id] = {

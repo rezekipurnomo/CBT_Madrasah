@@ -106,6 +106,8 @@ interface CBTContextType {
   students: Student[];
   addStudent: (s: Student) => void;
   updateStudent: (s: Student) => void;
+  toggleStudentStatus: (id: string) => void;
+  bulkSetStudentStatus: (ids: string[], status: 'aktif' | 'nonaktif') => void;
   deleteStudent: (id: string) => void;
   deleteStudentsBulk: (ids: string[]) => void;
   importStudentsList: (sList: Student[]) => void;
@@ -629,6 +631,30 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                   return [loginLog, ...filtered].slice(0, 200);
                 });
               }
+            } else if (msg.type === 'student:self_status' && msg.payload?.studentId) {
+              const { studentId: sid, status } = msg.payload as {
+                studentId: string;
+                status: 'aktif' | 'nonaktif';
+              };
+              setStudents((prev) =>
+                prev.map((st) => (st.id === sid ? { ...st, status } : st))
+              );
+              setCurrentUser((prev) =>
+                prev && (prev.studentId === sid || prev.role === 'siswa')
+                  ? { ...prev, status }
+                  : prev
+              );
+              if (status === 'nonaktif') {
+                showToast(
+                  'Status peserta Anda diubah menjadi NONAKTIF oleh operator. Anda tidak dapat memulai ujian sampai status diaktifkan kembali.',
+                  'warning'
+                );
+              } else {
+                showToast(
+                  'Status peserta Anda telah DIAKTIFKAN. Anda sekarang memenuhi syarat mengikuti ujian.',
+                  'success'
+                );
+              }
             } else if (msg.type === 'audit:emergency_import' && msg.payload) {
               const auditEntry = msg.payload as EmergencyImportAuditLog;
               if (currentUserRef.current?.role === 'super_admin') {
@@ -1085,6 +1111,55 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       )
     );
     showToast(`Data siswa ${s.nama} berhasil diperbarui!`, 'success');
+  };
+  const toggleStudentStatus = (id: string) => {
+    let targetName = '';
+    let nextStatus: 'aktif' | 'nonaktif' = 'aktif';
+    setStudents((prev) => {
+      const next = prev.map((item) => {
+        if (item.id === id) {
+          targetName = item.nama;
+          nextStatus = item.status === 'aktif' ? 'nonaktif' : 'aktif';
+          return { ...item, status: nextStatus };
+        }
+        return item;
+      });
+      void persistCollection('students', next);
+      return next;
+    });
+    setUsers((prev) =>
+      prev.map((u) => (u.studentId === id ? { ...u, status: nextStatus } : u))
+    );
+    if (targetName) {
+      logActivity(
+        'TOGGLE_STUDENT_STATUS',
+        `Mengubah status siswa ${targetName} menjadi ${nextStatus === 'aktif' ? 'Aktif' : 'Nonaktif'}`
+      );
+      showToast(
+        `Status ${targetName} diubah menjadi ${nextStatus === 'aktif' ? 'AKTIF (Bisa Ujian)' : 'NONAKTIF (Diblokir Ujian)'}.`,
+        nextStatus === 'aktif' ? 'success' : 'warning'
+      );
+    }
+  };
+  const bulkSetStudentStatus = (ids: string[], status: 'aktif' | 'nonaktif') => {
+    if (!ids || ids.length === 0) return;
+    const idSet = new Set(ids);
+    setStudents((prev) => {
+      const next = prev.map((item) => (idSet.has(item.id) ? { ...item, status } : item));
+      void persistCollection('students', next);
+      return next;
+    });
+    setUsers((prev) =>
+      prev.map((u) => (u.studentId && idSet.has(u.studentId) ? { ...u, status } : u))
+    );
+    logActivity(
+      'BULK_STUDENT_STATUS',
+      `Mengubah status ${ids.length} siswa terpilih menjadi ${status === 'aktif' ? 'Aktif' : 'Nonaktif'}`
+    );
+    showToast(
+      `${ids.length} siswa terpilih berhasil diubah menjadi ${status === 'aktif' ? 'AKTIF' : 'NONAKTIF'}.`,
+      status === 'aktif' ? 'success' : 'warning'
+    );
   };
   const deleteStudent = (id: string) => {
     setStudents((prev) => {
@@ -3023,6 +3098,8 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         students,
         addStudent,
         updateStudent,
+        toggleStudentStatus,
+        bulkSetStudentStatus,
         deleteStudent,
         deleteStudentsBulk,
         importStudentsList,
