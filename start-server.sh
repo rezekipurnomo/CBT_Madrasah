@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+cd "$(dirname "$0")"
 
 echo "========================================================"
 echo "  CBT MADRASAH - SERVER LAN PORTABLE (SQLite + Express)"
@@ -32,4 +33,10 @@ echo "       Database tersimpan mandiri di ./data/cbt-madrasah.sqlite"
 echo "       Tekan CTRL+C untuk menghentikan server."
 echo ""
 
-exec node server.ts
+if node -e "process.exit(Number(process.versions.node.split('.')[0]) >= 22 ? 0 : 1)" 2>/dev/null; then
+  exec node server.ts
+elif [ -x "./node_modules/.bin/tsx" ]; then
+  exec ./node_modules/.bin/tsx server.ts
+else
+  exec node server.ts
+fi

@@ -475,10 +475,23 @@ export interface SystemHealthStatus {
   lastBackupDate: string;
 }
 
+export type LanInterfaceKind = 'ethernet' | 'wifi' | 'virtual' | 'other';
+
+export interface LanInterfaceInfo {
+  name: string;
+  address: string;
+  netmask: string;
+  kind: LanInterfaceKind;
+  isPrivateLan: boolean;
+  isLinkLocal: boolean;
+  url: string;
+}
+
 export interface ServerRuntimeInfo {
   port: number;
   lanIps: string[];
   lanUrls: string[];
+  lanInterfaces?: LanInterfaceInfo[];
   dbPath: string;
   dbSizeBytes: number;
   dbEngine: string;

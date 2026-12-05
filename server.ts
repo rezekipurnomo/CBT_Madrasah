@@ -11,6 +11,8 @@ import type {
   ExamSession,
   ExamViolation,
   ExamViolationType,
+  LanInterfaceInfo,
+  LanInterfaceKind,
   Question,
   Student,
   StudentAnswer,
@@ -87,18 +89,135 @@ const PORT = Number(process.env.PORT) || 3000;
 const IS_PROD = process.env.NODE_ENV === 'production' || process.argv.includes('--prod');
 const START_TIME_MS = Date.now();
 
-function getLocalLanIps(): string[] {
+function isPrivateLanIpv4(ip: string): boolean {
+  const parts = ip.split('.').map(Number);
+  if (parts.length !== 4 || parts.some((p) => !Number.isInteger(p) || p < 0 || p > 255)) {
+    return false;
+  }
+  return (
+    parts[0] === 10 ||
+    (parts[0] === 192 && parts[1] === 168) ||
+    (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31)
+  );
+}
+
+function isVirtualOrTunnelIp(ip: string): boolean {
+  const parts = ip.split('.').map(Number);
+  if (parts.length !== 4) return false;
+  // CGNAT / Tailscale / ZeroTier range 100.64.0.0/10
+  if (parts[0] === 100 && parts[1] >= 64 && parts[1] <= 127) return true;
+  return false;
+}
+
+function classifyInterfaceKind(ifaceName: string, ip: string): LanInterfaceKind {
+  const lower = (ifaceName || '').toLowerCase();
+  const virtualKeywords = [
+    'vethernet',
+    'virtual',
+    'vmware',
+    'vbox',
+    'virtualbox',
+    'docker',
+    'wsl',
+    'hyper-v',
+    'br-',
+    'veth',
+    'tun',
+    'tap',
+    'tailscale',
+    'zerotier',
+    'hamachi',
+    'radmin',
+    'utun',
+    'bluetooth',
+    'npcap',
+    'loopback',
+    'wireguard',
+    'cisco',
+    'fortinet',
+    'teredo',
+    'isatap',
+    'vpn'
+  ];
+  if (virtualKeywords.some((kw) => lower.includes(kw)) || isVirtualOrTunnelIp(ip)) {
+    return 'virtual';
+  }
+
+  const wifiKeywords = ['wi-fi', 'wifi', 'wlan', 'wlp', 'wireless', 'airport'];
+  if (wifiKeywords.some((kw) => lower.includes(kw))) {
+    return 'wifi';
+  }
+
+  const ethernetKeywords = [
+    'ethernet',
+    'eth',
+    'enp',
+    'eno',
+    'ens',
+    'em',
+    'lan',
+    'kabel',
+    'local area',
+    'realtek',
+    'gigabit'
+  ];
+  if (ethernetKeywords.some((kw) => lower.includes(kw)) || /^en\d+$/i.test(lower.trim())) {
+    return 'ethernet';
+  }
+
+  return 'other';
+}
+
+function scoreLanInterface(info: LanInterfaceInfo): number {
+  let score = 0;
+  // Non-link-local comes before link-local (169.254.x.x APIPA)
+  if (info.isLinkLocal) score += 1000;
+  // Private RFC1918 LAN comes before non-RFC1918
+  if (!info.isPrivateLan) score += 500;
+  // Physical Ethernet LAN cable first, then other physical, then Wi-Fi, then virtual
+  if (info.kind === 'ethernet') score += 0;
+  else if (info.kind === 'other') score += 20;
+  else if (info.kind === 'wifi') score += 40;
+  else score += 200;
+
+  // Prefer 192.168.x.x or 10.x.x.x over 172.16-31.x.x (frequently used by Docker/WSL bridges)
+  if (info.address.startsWith('172.')) score += 5;
+  return score;
+}
+
+function getLocalLanInterfaces(): LanInterfaceInfo[] {
   const nets = os.networkInterfaces();
-  const ips: string[] = [];
-  for (const ifaceList of Object.values(nets)) {
+  const byIp = new Map<string, LanInterfaceInfo>();
+
+  for (const [ifaceName, ifaceList] of Object.entries(nets)) {
     if (!ifaceList) continue;
     for (const iface of ifaceList) {
-      if (iface.family === 'IPv4' && !iface.internal) {
-        ips.push(iface.address);
+      if (iface.family !== 'IPv4' || iface.internal || !iface.address) continue;
+      const isLinkLocal = iface.address.startsWith('169.254.');
+      const isPrivateLan = isPrivateLanIpv4(iface.address);
+      const kind = classifyInterfaceKind(ifaceName, iface.address);
+      const candidate: LanInterfaceInfo = {
+        name: ifaceName,
+        address: iface.address,
+        netmask: iface.netmask || '255.255.255.0',
+        kind,
+        isPrivateLan,
+        isLinkLocal,
+        url: `http://${iface.address}:${PORT}`
+      };
+
+      const existing = byIp.get(iface.address);
+      if (!existing || scoreLanInterface(candidate) < scoreLanInterface(existing)) {
+        byIp.set(iface.address, candidate);
       }
     }
   }
-  return Array.from(new Set(ips));
+
+  return Array.from(byIp.values()).sort((a, b) => scoreLanInterface(a) - scoreLanInterface(b));
+}
+
+function getLocalLanIps(): string[] {
+  return getLocalLanInterfaces().map((item) => item.address);
 }
 
 function getClientIp(req: express.Request): string {
@@ -237,12 +356,14 @@ function sendToSessionClients(
 }
 
 function getRuntimeInfo(): ServerRuntimeInfo {
-  const lanIps = getLocalLanIps();
-  const lanUrls = lanIps.map((ip) => `http://${ip}:${PORT}`);
+  const lanInterfaces = getLocalLanInterfaces();
+  const lanIps = lanInterfaces.map((item) => item.address);
+  const lanUrls = lanInterfaces.map((item) => item.url);
   return {
     port: PORT,
     lanIps,
     lanUrls: lanUrls.length > 0 ? lanUrls : [`http://localhost:${PORT}`],
+    lanInterfaces,
     dbPath: DB_FILE_PATH,
     dbSizeBytes: getDbFileSizeBytes(),
     dbEngine: 'SQLite 3 (Server LAN Portable)',
@@ -717,6 +838,38 @@ async function startServer(): Promise<void> {
         lastHeartbeat: new Date().toISOString().replace('T', ' ').substring(0, 19)
       };
 
+      const nextMatchingOrder: { [qId: string]: string[] } = {
+        ...(resumedSession.matchingOptionsOrder || {})
+      };
+      let matchingOrderUpdated = false;
+      for (const q of bankQuestions) {
+        if (q.tipe === 'menjodohkan' && q.matchingPairs && q.matchingPairs.length > 0) {
+          const targets = q.matchingPairs.map((p) => String(p.match || '').trim()).filter(Boolean);
+          const existingOrder = nextMatchingOrder[q.id];
+          const isSameMultiset =
+            Array.isArray(existingOrder) &&
+            existingOrder.length === targets.length &&
+            (() => {
+              const counts = new Map<string, number>();
+              for (const t of targets) counts.set(t, (counts.get(t) || 0) + 1);
+              for (const item of existingOrder) {
+                const clean = String(item || '').trim();
+                const prev = counts.get(clean) || 0;
+                if (prev <= 0) return false;
+                counts.set(clean, prev - 1);
+              }
+              return true;
+            })();
+          if (targets.length > 0 && !isSameMultiset) {
+            nextMatchingOrder[q.id] = shuffleArray(targets);
+            matchingOrderUpdated = true;
+          }
+        }
+      }
+      if (matchingOrderUpdated) {
+        resumedSession.matchingOptionsOrder = nextMatchingOrder;
+      }
+
       saveExamSession(resumedSession);
       appendActivityLog(
         authUser.userId,
@@ -780,8 +933,12 @@ async function startServer(): Promise<void> {
         optionsOrder[qId] = exam.acakJawaban ? shuffleArray(optIds) : optIds;
       }
       if (qObj.matchingPairs && qObj.matchingPairs.length > 0) {
-        const matches = qObj.matchingPairs.map((p) => p.match);
-        matchingOptionsOrder[qId] = shuffleArray(matches);
+        const matches = qObj.matchingPairs
+          .map((p) => String(p.match || '').trim())
+          .filter(Boolean);
+        if (matches.length > 0) {
+          matchingOptionsOrder[qId] = shuffleArray(matches);
+        }
       }
     }
 
@@ -789,13 +946,16 @@ async function startServer(): Promise<void> {
     const initialAnswers: { [qId: string]: StudentAnswer } = {};
     for (const qId of questionIds) {
       const qObj = qMap.get(qId);
+      const usesMatchingPairs =
+        qObj?.tipe === 'menjodohkan' &&
+        Boolean(qObj.matchingPairs && qObj.matchingPairs.length > 0);
       initialAnswers[qId] = {
         questionId: qId,
         tipe: qObj?.tipe || 'pilihan_ganda',
         jawaban:
           qObj?.tipe === 'pilihan_ganda_kompleks'
             ? []
-            : qObj?.tipe === 'benar_salah' || qObj?.tipe === 'menjodohkan'
+            : qObj?.tipe === 'benar_salah' || usesMatchingPairs
             ? {}
             : '',
         isFlagged: false,
@@ -923,6 +1083,24 @@ async function startServer(): Promise<void> {
         typeof value === 'object' &&
         !Array.isArray(value) &&
         targetQ.trueFalseStatements.every((stmt) => typeof (value as Record<string, unknown>)[stmt.id] === 'boolean');
+    } else if (targetQ?.tipe === 'menjodohkan') {
+      const validPairs = (targetQ.matchingPairs || []).filter(
+        (p) => String(p.premise || '').trim().length > 0 && String(p.match || '').trim().length > 0
+      );
+      if (validPairs.length > 0) {
+        hasAnswer =
+          Boolean(value) &&
+          typeof value === 'object' &&
+          !Array.isArray(value) &&
+          validPairs.every((pair) => {
+            const v = (value as Record<string, unknown>)[pair.id];
+            return typeof v === 'string' && v.trim().length > 0;
+          });
+      } else if (targetQ.options && targetQ.options.length > 0) {
+        hasAnswer = typeof value === 'string' && value.trim().length > 0;
+      } else {
+        hasAnswer = false;
+      }
     }
 
     const updatedAnswer: StudentAnswer = {
@@ -2187,7 +2365,23 @@ self.addEventListener("activate", async () => {
     console.log(`  Database SQLite : ${info.dbPath}`);
     console.log(`  Port Server     : ${PORT}`);
     console.log(`  Akses Lokal     : http://localhost:${PORT}`);
-    info.lanUrls.forEach((u) => console.log(`  Akses Siswa LAN : ${u}`));
+    if (info.lanInterfaces && info.lanInterfaces.length > 0) {
+      info.lanInterfaces.forEach((iface) => {
+        const tag =
+          iface.isLinkLocal
+            ? 'LINK-LOCAL / CEK DHCP'
+            : iface.kind === 'ethernet'
+            ? 'KABEL LAN'
+            : iface.kind === 'wifi'
+            ? 'WI-FI'
+            : iface.kind === 'virtual'
+            ? 'VIRTUAL/VPN'
+            : 'LAN';
+        console.log(`  Akses Siswa LAN : ${iface.url}  [${tag} - ${iface.name}]`);
+      });
+    } else {
+      info.lanUrls.forEach((u) => console.log(`  Akses Siswa LAN : ${u}`));
+    }
     console.log('==============================================================');
     console.log('');
   });

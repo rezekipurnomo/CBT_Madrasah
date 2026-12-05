@@ -2,6 +2,7 @@ import React from 'react';
 import { ZoomIn, ImageOff } from 'lucide-react';
 import { MediaLibraryItem } from '../types';
 import { sanitizeImageSrc } from '../utils/imageUploadHelper';
+import { InlineFormatNode, parseFormattedInlineNodes } from '../utils/questionFormatHelper';
 
 interface QuestionContentRendererProps {
   text: string;
@@ -13,6 +14,46 @@ interface QuestionContentRendererProps {
 
 const TOKEN_SPLIT_REGEX = /(\[GAMBAR:[^\]]+\])/g;
 const TOKEN_PARSE_REGEX = /^\[GAMBAR:([^\]|]+)(?:\|([^\]]*))?\]$/;
+
+function renderInlineNodes(nodes: InlineFormatNode[], keyPrefix: string): React.ReactNode {
+  return nodes.map((node, i) => {
+    const key = `${keyPrefix}-${i}`;
+    if (node.type === 'text') {
+      return <React.Fragment key={key}>{node.text}</React.Fragment>;
+    }
+    const children = renderInlineNodes(node.children, key);
+    if (node.type === 'bold') {
+      return (
+        <strong key={key} className="font-bold">
+          {children}
+        </strong>
+      );
+    }
+    if (node.type === 'italic') {
+      return (
+        <em key={key} className="italic">
+          {children}
+        </em>
+      );
+    }
+    return (
+      <u key={key} className="underline underline-offset-2 decoration-1">
+        {children}
+      </u>
+    );
+  });
+}
+
+export const FormattedQuestionText: React.FC<{ text: string; className?: string }> = ({
+  text,
+  className
+}) => {
+  const nodes = React.useMemo(() => parseFormattedInlineNodes(text || ''), [text]);
+  if (className) {
+    return <span className={className}>{renderInlineNodes(nodes, 'fmt')}</span>;
+  }
+  return <>{renderInlineNodes(nodes, 'fmt')}</>;
+};
 
 export const QuestionContentRenderer: React.FC<QuestionContentRendererProps> = ({
   text,
@@ -35,7 +76,7 @@ export const QuestionContentRenderer: React.FC<QuestionContentRendererProps> = (
         if (!part) return null;
         const match = TOKEN_PARSE_REGEX.exec(part);
         if (!match) {
-          return <React.Fragment key={idx}>{part}</React.Fragment>;
+          return <FormattedQuestionText key={idx} text={part} />;
         }
 
         const mediaId = match[1].trim();

@@ -1480,7 +1480,17 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...target,
       id: `q-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       nomorUrut: target.nomorUrut + 1,
-      pertanyaan: target.pertanyaan + ' (Salinan)'
+      pertanyaan: target.pertanyaan + ' (Salinan)',
+      options: target.options ? target.options.map((o) => ({ ...o })) : undefined,
+      trueFalseStatements: target.trueFalseStatements
+        ? target.trueFalseStatements.map((s) => ({ ...s }))
+        : undefined,
+      matchingPairs: target.matchingPairs
+        ? target.matchingPairs.map((p) => ({ ...p }))
+        : undefined,
+      kunciJawabanSingkat: target.kunciJawabanSingkat
+        ? [...target.kunciJawabanSingkat]
+        : undefined
     };
     addQuestion(duplicated);
     showToast('Soal berhasil diduplikasi & kisi-kisi diperbarui!', 'success');
@@ -1805,6 +1815,24 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         typeof value === 'object' &&
         !Array.isArray(value) &&
         targetQ.trueFalseStatements.every((stmt) => typeof value[stmt.id] === 'boolean');
+    } else if (targetQ?.tipe === 'menjodohkan') {
+      const activePairs = (targetQ.matchingPairs || []).filter(
+        (p) => String(p.premise || '').trim().length > 0
+      );
+      if (activePairs.length > 0) {
+        hasAnswer =
+          Boolean(value) &&
+          typeof value === 'object' &&
+          !Array.isArray(value) &&
+          activePairs.every((pair) => {
+            const selected = (value as Record<string, unknown>)[pair.id];
+            return typeof selected === 'string' && selected.trim().length > 0;
+          });
+      } else if (targetQ.options && targetQ.options.length > 0) {
+        hasAnswer = typeof value === 'string' && value.trim().length > 0;
+      } else {
+        hasAnswer = false;
+      }
     }
 
     const nowStr = new Date().toISOString().replace('T', ' ').substring(0, 19);

@@ -174,7 +174,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onToggleSidebar, isSidebarOpen }
           <div className="hidden md:flex items-center space-x-3 bg-[var(--cbt-bg-card)] px-3.5 py-1.5 rounded-xl border border-[var(--cbt-border)] shadow-xs text-xs">
             <div className="flex items-center space-x-1.5 text-[var(--cbt-text-secondary)]">
               <Server className="w-3.5 h-3.5 text-[var(--cbt-accent-text)]" />
-              <span className="font-mono font-medium text-[var(--cbt-text-body)] tabular-nums">{madrasah.serverIp}:{madrasah.serverPort}</span>
+              <span className="font-mono font-medium text-[var(--cbt-text-body)] tabular-nums">{systemHealth.serverIp}:{systemHealth.serverPort}</span>
             </div>
             
             <div className="h-3 w-px bg-[var(--cbt-border-strong)]" />

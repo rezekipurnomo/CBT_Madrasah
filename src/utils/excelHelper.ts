@@ -1,6 +1,7 @@
 import * as XLSX from 'xlsx';
 import { Student, Teacher, Question, Exam, ExamResult, QuestionOption, KisiKisi, Subject, User, MadrasahProfile } from '../types';
 import type { StudentAttendanceInfo } from './attendanceHelper';
+import { stripQuestionFormatting } from './questionFormatHelper';
 
 export function exportStudentsToExcel(students: Student[], filename = 'Data_Siswa_CBT.xlsx') {
   const data = students.map((s, idx) => ({
@@ -60,6 +61,14 @@ export function exportQuestionsToExcel(questions: Question[], subjectName: strin
         .slice(0, 5)
         .map(s => (s.correctValue ? 'BENAR' : 'SALAH'))
         .join(', ');
+    } else if (q.tipe === 'menjodohkan' && q.matchingPairs && q.matchingPairs.length > 0) {
+      const pairs = q.matchingPairs.slice(0, 5);
+      optA = pairs[0] ? `${pairs[0].premise} => ${pairs[0].match}` : '';
+      optB = pairs[1] ? `${pairs[1].premise} => ${pairs[1].match}` : '';
+      optC = pairs[2] ? `${pairs[2].premise} => ${pairs[2].match}` : '';
+      optD = pairs[3] ? `${pairs[3].premise} => ${pairs[3].match}` : '';
+      optE = pairs[4] ? `${pairs[4].premise} => ${pairs[4].match}` : '';
+      kunci = pairs.map((p, pIdx) => `${pIdx + 1}=>${p.match}`).join(' | ');
     } else if (q.options) {
       optA = q.options.find(o => o.id === 'A')?.text || '';
       optB = q.options.find(o => o.id === 'B')?.text || '';
@@ -382,6 +391,21 @@ export function downloadQuestionTemplate() {
       'Tingkat Kesulitan': 'Mudah',
       Materi: 'Geometri Dasar',
       Kompetensi: 'Mengidentifikasi kebenaran pernyataan'
+    },
+    {
+      'Tipe Soal': 'menjodohkan',
+      Pertanyaan: 'Pasangkan bangun ruang berikut dengan rumus volumenya secara tepat!',
+      'Rumus / LaTeX': '',
+      'Opsi A': 'Kubus rusuk s => s^3',
+      'Opsi B': 'Tabung jari-jari r, tinggi t => \\pi r^2 t',
+      'Opsi C': 'Kerucut jari-jari r, tinggi t => 1/3 \\pi r^2 t',
+      'Opsi D': '',
+      'Opsi E': '',
+      'Kunci Jawaban': '1=>s^3 | 2=>\\pi r^2 t | 3=>1/3 \\pi r^2 t',
+      Bobot: 15,
+      'Tingkat Kesulitan': 'Sedang',
+      Materi: 'Bangun Ruang',
+      Kompetensi: 'Memasangkan bangun ruang dengan rumus volumenya'
     }
   ];
 
@@ -1193,7 +1217,7 @@ export function downloadStudentAnswersTemplate(
       'Kolom Soal': `Soal ${idx + 1}`,
       'No Urut Bank': q.nomorUrut,
       'Tipe Soal': q.tipe.replace(/_/g, ' ').toUpperCase(),
-      'Ringkasan Pertanyaan': q.pertanyaan.replace(/\s+/g, ' ').slice(0, 120),
+      'Ringkasan Pertanyaan': stripQuestionFormatting(q.pertanyaan).replace(/\s+/g, ' ').slice(0, 120),
       'Format Pengisian Valid': hint.format,
       'Contoh Jawaban': hint.example,
       Bobot: q.bobot

@@ -63,7 +63,7 @@ export function calculateItemAnalysis(
           }
         } else {
           const bobot = Number(q.bobot) || 0;
-          if ((Number(ans.scoreEarned) || 0) >= bobot * 0.7) {
+          if (bobot > 0 && (Number(ans.scoreEarned) || 0) >= bobot * 0.7) {
             correctTotal++;
           }
         }
@@ -87,14 +87,24 @@ export function calculateItemAnalysis(
 
     upperGroup.forEach(sess => {
       const ans = sess.answers?.[q.id];
-      if (ans && ((Number(ans.scoreEarned) || 0) >= bobot * 0.7 || ans.jawaban === q.options?.find(o => o.isCorrect)?.id)) {
+      const correctOptId = q.options?.find(o => o.isCorrect)?.id;
+      if (
+        ans &&
+        ((bobot > 0 && (Number(ans.scoreEarned) || 0) >= bobot * 0.7) ||
+          (correctOptId !== undefined && ans.jawaban === correctOptId))
+      ) {
         upperCorrect++;
       }
     });
 
     lowerGroup.forEach(sess => {
       const ans = sess.answers?.[q.id];
-      if (ans && ((Number(ans.scoreEarned) || 0) >= bobot * 0.7 || ans.jawaban === q.options?.find(o => o.isCorrect)?.id)) {
+      const correctOptId = q.options?.find(o => o.isCorrect)?.id;
+      if (
+        ans &&
+        ((bobot > 0 && (Number(ans.scoreEarned) || 0) >= bobot * 0.7) ||
+          (correctOptId !== undefined && ans.jawaban === correctOptId))
+      ) {
         lowerCorrect++;
       }
     });

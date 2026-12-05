@@ -17,6 +17,8 @@ import {
   Users,
   Settings2,
   Sparkles,
+  Search,
+  Filter,
   X
 } from 'lucide-react';
 
@@ -52,6 +54,13 @@ export const ExamManager: React.FC = () => {
   const [showModal, setShowModal] = useState<boolean>(false);
   const [editingExam, setEditingExam] = useState<Exam | null>(null);
   const [pendingDeleteExam, setPendingDeleteExam] = useState<Exam | null>(null);
+
+  // Search & Filter states
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [filterStatus, setFilterStatus] = useState<string>('all');
+  const [filterJenis, setFilterJenis] = useState<string>('all');
+  const [filterSubject, setFilterSubject] = useState<string>('all');
+  const [filterClassId, setFilterClassId] = useState<string>('all');
 
   // Form states
   const [namaUjian, setNamaUjian] = useState<string>('');
@@ -251,9 +260,170 @@ export const ExamManager: React.FC = () => {
         </div>
       )}
 
-      {/* Exams Grid Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-        {exams.map(exam => {
+      {/* Search & Filter Bar */}
+      {(() => {
+        const availableJenis = Array.from(
+          new Set<string>(exams.map(e => (e.jenisUjian || '').trim()).filter(Boolean))
+        ).sort((a, b) => a.localeCompare(b, 'id'));
+
+        const availableSubjects = Array.from(
+          new Set<string>(exams.map(e => (e.subjectName || '').trim()).filter(Boolean))
+        ).sort((a, b) => a.localeCompare(b, 'id'));
+
+        const q = searchQuery.trim().toLowerCase();
+        const filteredExams = exams.filter(exam => {
+          if (filterStatus !== 'all') {
+            if (filterStatus === 'selesai') {
+              if (exam.status !== 'selesai' && exam.status !== 'arsip') return false;
+            } else if (exam.status !== filterStatus) {
+              return false;
+            }
+          }
+          if (filterJenis !== 'all' && exam.jenisUjian !== filterJenis) return false;
+          if (filterSubject !== 'all' && exam.subjectName !== filterSubject) return false;
+          if (filterClassId !== 'all') {
+            const hasTargets = Array.isArray(exam.targetClassIds) && exam.targetClassIds.length > 0;
+            if (hasTargets && !exam.targetClassIds.includes(filterClassId)) return false;
+          }
+          if (q) {
+            const classText = (exam.targetClassNames || []).join(' ').toLowerCase();
+            const matchesQuery =
+              exam.namaUjian.toLowerCase().includes(q) ||
+              exam.kodeUjian.toLowerCase().includes(q) ||
+              exam.subjectName.toLowerCase().includes(q) ||
+              exam.jenisUjian.toLowerCase().includes(q) ||
+              (exam.token || '').toLowerCase().includes(q) ||
+              (exam.createdBy || '').toLowerCase().includes(q) ||
+              (exam.tanggalMulai || '').toLowerCase().includes(q) ||
+              classText.includes(q);
+            if (!matchesQuery) return false;
+          }
+          return true;
+        });
+
+        const hasActiveFilters =
+          searchQuery.trim().length > 0 ||
+          filterStatus !== 'all' ||
+          filterJenis !== 'all' ||
+          filterSubject !== 'all' ||
+          filterClassId !== 'all';
+
+        const resetFilters = () => {
+          setSearchQuery('');
+          setFilterStatus('all');
+          setFilterJenis('all');
+          setFilterSubject('all');
+          setFilterClassId('all');
+        };
+
+        return (
+          <>
+            <div className="bg-[var(--cbt-bg-card)] p-4 rounded-2xl shadow-xs border border-[var(--cbt-border)] space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 items-center">
+                <div className="relative sm:col-span-2 lg:col-span-4 min-w-0">
+                  <Search className="w-4 h-4 text-[var(--cbt-text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={e => setSearchQuery(e.target.value)}
+                    placeholder="Cari nama ujian, kode, mapel, token..."
+                    aria-label="Cari Jadwal dan Token Ujian"
+                    className="w-full h-9 pl-9 pr-8 text-xs bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] rounded-xl text-[var(--cbt-text-primary)] placeholder-[var(--cbt-text-muted)] focus:outline-none focus:border-[var(--cbt-accent)]"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-text-primary)]"
+                      title="Bersihkan pencarian"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                <div className="sm:col-span-2 lg:col-span-8 grid grid-cols-2 sm:grid-cols-4 gap-2 min-w-0">
+                  <select
+                    value={filterStatus}
+                    onChange={e => setFilterStatus(e.target.value)}
+                    aria-label="Filter Status Ujian"
+                    className="w-full min-w-0 h-9 px-2.5 text-xs bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] rounded-xl text-[var(--cbt-text-primary)] focus:outline-none focus:border-[var(--cbt-accent)]"
+                  >
+                    <option value="all">Semua Status</option>
+                    <option value="aktif">Sedang Aktif</option>
+                    <option value="draft">Terjadwal / Draft</option>
+                    <option value="selesai">Selesai / Diarsipkan</option>
+                  </select>
+
+                  <select
+                    value={filterJenis}
+                    onChange={e => setFilterJenis(e.target.value)}
+                    aria-label="Filter Jenis Ujian"
+                    className="w-full min-w-0 h-9 px-2.5 text-xs bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] rounded-xl text-[var(--cbt-text-primary)] focus:outline-none focus:border-[var(--cbt-accent)]"
+                  >
+                    <option value="all">Semua Jenis</option>
+                    {availableJenis.map(jenis => (
+                      <option key={jenis} value={jenis}>
+                        {jenis}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    value={filterSubject}
+                    onChange={e => setFilterSubject(e.target.value)}
+                    aria-label="Filter Mata Pelajaran"
+                    className="w-full min-w-0 h-9 px-2.5 text-xs bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] rounded-xl text-[var(--cbt-text-primary)] focus:outline-none focus:border-[var(--cbt-accent)]"
+                  >
+                    <option value="all">Semua Mapel</option>
+                    {availableSubjects.map(subj => (
+                      <option key={subj} value={subj}>
+                        {subj}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    value={filterClassId}
+                    onChange={e => setFilterClassId(e.target.value)}
+                    aria-label="Filter Kelas Peserta"
+                    className="w-full min-w-0 h-9 px-2.5 text-xs bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] rounded-xl text-[var(--cbt-text-primary)] focus:outline-none focus:border-[var(--cbt-accent)]"
+                  >
+                    <option value="all">Semua Kelas</option>
+                    {classes.map(cls => (
+                      <option key={cls.id} value={cls.id}>
+                        {cls.namaKelas}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--cbt-text-muted)]">
+                <div className="flex items-center gap-1.5">
+                  <Filter className="w-3.5 h-3.5 text-[var(--cbt-accent-text)]" />
+                  <span>
+                    Menampilkan <strong className="text-[var(--cbt-text-primary)]">{filteredExams.length}</strong> dari{' '}
+                    <strong className="text-[var(--cbt-text-primary)]">{exams.length}</strong> jadwal ujian
+                  </span>
+                </div>
+                {hasActiveFilters && (
+                  <button
+                    type="button"
+                    onClick={resetFilters}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--cbt-accent-text)] hover:underline"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    <span>Reset Pencarian &amp; Filter</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Exams Grid Cards */}
+            {filteredExams.length > 0 ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                {filteredExams.map(exam => {
           const isAktif = exam.status === 'aktif';
           const bankCount = getBankQuestionCount(exam.bankId);
           const usesAll = !exam.jumlahSoal || exam.jumlahSoal <= 0;
@@ -405,7 +575,39 @@ export const ExamManager: React.FC = () => {
             </div>
           );
         })}
-      </div>
+              </div>
+            ) : (
+              <div className="bg-[var(--cbt-bg-card)] rounded-2xl p-10 border border-[var(--cbt-border)] text-center space-y-3">
+                <div className="w-12 h-12 mx-auto rounded-2xl bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)] flex items-center justify-center text-[var(--cbt-text-muted)]">
+                  <CalendarCheck className="w-6 h-6" />
+                </div>
+                <div className="space-y-1">
+                  <h3 className="text-sm font-bold text-[var(--cbt-text-primary)]">
+                    {exams.length === 0
+                      ? 'Belum Ada Jadwal Ujian'
+                      : 'Jadwal & Token Ujian Tidak Ditemukan'}
+                  </h3>
+                  <p className="text-xs text-[var(--cbt-text-secondary)] max-w-md mx-auto">
+                    {exams.length === 0
+                      ? 'Klik tombol "Buat Jadwal Ujian" di kanan atas untuk menambahkan jadwal dan token ujian baru.'
+                      : 'Tidak ada jadwal ujian yang sesuai dengan kata kunci pencarian atau filter yang dipilih.'}
+                  </p>
+                </div>
+                {hasActiveFilters && (
+                  <button
+                    type="button"
+                    onClick={resetFilters}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--cbt-bg-subtle)] hover:bg-[var(--cbt-bg-elevated)] border border-[var(--cbt-border-strong)] text-xs font-bold text-[var(--cbt-text-primary)] transition-colors"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    <span>Reset Pencarian &amp; Filter</span>
+                  </button>
+                )}
+              </div>
+            )}
+          </>
+        );
+      })()}
 
       {/* Modal: Create/Edit Exam */}
       {showModal && (

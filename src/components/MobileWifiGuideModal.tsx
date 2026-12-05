@@ -1,6 +1,12 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useCBT } from '../context/CBTContext';
 import { QRCodeDisplay } from './QRCodeDisplay';
+import {
+  copyTextSafe,
+  getHostEnvironmentMode,
+  getKindBadgeLabel,
+  getOrderedLanInterfaces
+} from '../utils/networkUrl';
 import {
   Smartphone,
   Wifi,
@@ -8,12 +14,7 @@ import {
   CheckCircle2,
   AlertTriangle,
   Copy,
-  ExternalLink,
-  ShieldCheck,
-  Server,
-  HelpCircle,
   X,
-  RefreshCw,
   Signal,
   Check
 } from 'lucide-react';
@@ -31,12 +32,27 @@ export const MobileWifiGuideModal: React.FC<MobileWifiGuideModalProps> = ({
   const [copied, setCopied] = useState(false);
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   const [activeTab, setActiveTab] = useState<'qr' | 'guide' | 'troubleshoot'>('qr');
+  const [selectedLanIp, setSelectedLanIp] = useState<string>('');
 
-  const detectedLanUrl = serverInfo?.lanUrls?.[0];
+  const lanInterfaces = useMemo(() => getOrderedLanInterfaces(serverInfo), [serverInfo]);
+  const hostMode = useMemo(() => getHostEnvironmentMode(), []);
   const activePort = serverInfo?.port || Number(madrasah.serverPort) || 3000;
-  const isLocalHost =
-    window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
-  const serverUrl = isLocalHost && detectedLanUrl ? detectedLanUrl : window.location.origin;
+
+  const selectedInterface = useMemo(() => {
+    if (lanInterfaces.length === 0) return undefined;
+    if (selectedLanIp) {
+      const exact = lanInterfaces.find((i) => i.address === selectedLanIp);
+      if (exact) return exact;
+    }
+    if (hostMode === 'lan_ip') {
+      const matchedCurrent = lanInterfaces.find((i) => i.address === window.location.hostname);
+      if (matchedCurrent) return matchedCurrent;
+    }
+    return lanInterfaces[0];
+  }, [lanInterfaces, selectedLanIp, hostMode]);
+
+  const fallbackIp = hostMode === 'lan_ip' ? window.location.hostname : madrasah.serverIp || '192.168.1.10';
+  const serverUrl = selectedInterface?.url || (hostMode === 'lan_ip' ? window.location.origin : `http://${fallbackIp}:${activePort}`);
 
   useEffect(() => {
     const handleOnline = () => setIsOnline(true);
@@ -53,11 +69,15 @@ export const MobileWifiGuideModal: React.FC<MobileWifiGuideModalProps> = ({
 
   if (!isOpen) return null;
 
-  const handleCopyUrl = () => {
-    navigator.clipboard.writeText(serverUrl);
-    setCopied(true);
-    showToast('Tautan server berhasil disalin ke clipboard!', 'success');
-    setTimeout(() => setCopied(false), 2000);
+  const handleCopyUrl = async () => {
+    const ok = await copyTextSafe(serverUrl);
+    if (ok) {
+      setCopied(true);
+      showToast('Tautan server berhasil disalin ke clipboard!', 'success');
+      setTimeout(() => setCopied(false), 2000);
+    } else {
+      showToast(`Salin manual URL berikut: ${serverUrl}`, 'warning');
+    }
   };
 
   return (
@@ -146,8 +166,39 @@ export const MobileWifiGuideModal: React.FC<MobileWifiGuideModalProps> = ({
                   </div>
 
                   <p className="text-[var(--cbt-text-secondary)] leading-relaxed">
-                    Peserta cukup membuka aplikasi kamera atau browser di ponsel mereka, lalu scan kode QR di samping untuk langsung masuk ke halaman login CBT tanpa mengetik IP manual.
+                    Peserta cukup menghubungkan HP ke Wi-Fi yang satu jaringan dengan Kabel LAN server, lalu scan kode QR di samping atau ketik URL berikut di Chrome/Safari HP.
                   </p>
+
+                  {hostMode === 'remote_preview' && (
+                    <div className="p-2.5 rounded-xl bg-[var(--cbt-amber-bg)] border border-[var(--cbt-amber-border)] text-[11px] text-[var(--cbt-amber-text)]">
+                      <strong>Catatan:</strong> URL ini berasal dari lingkungan cloud/non-lokal. Untuk ujian lewat Kabel LAN + Wi-Fi sekolah, jalankan <code className="font-mono font-bold">start-server.bat</code> di PC server terlebih dahulu.
+                    </div>
+                  )}
+
+                  {selectedInterface?.isLinkLocal && (
+                    <div className="p-2.5 rounded-xl bg-[var(--cbt-rose-bg)] border border-[var(--cbt-rose-border)] text-[11px] text-[var(--cbt-rose-text)]">
+                      <strong>IP Link-Local ({selectedInterface.address}):</strong> Kabel LAN server belum mendapat IP DHCP dari router. Hubungkan ke port LAN router Wi-Fi atau atur IP statik.
+                    </div>
+                  )}
+
+                  {lanInterfaces.length > 1 && (
+                    <div className="space-y-1">
+                      <span className="text-[11px] font-semibold text-[var(--cbt-text-muted)] uppercase">
+                        Pilih Adapter IP Server:
+                      </span>
+                      <select
+                        value={selectedInterface?.address || ''}
+                        onChange={(e) => setSelectedLanIp(e.target.value)}
+                        className="w-full bg-[var(--cbt-bg-card)] border border-[var(--cbt-border-strong)] rounded-xl px-2.5 py-1.5 font-mono text-[11px] text-[var(--cbt-text-primary)] focus:border-[var(--cbt-accent)] focus:outline-none"
+                      >
+                        {lanInterfaces.map((iface) => (
+                          <option key={`${iface.name}-${iface.address}`} value={iface.address}>
+                            {iface.address}:{activePort} ({getKindBadgeLabel(iface.kind)} - {iface.name})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
 
                   <div className="space-y-1.5">
                     <span className="text-[11px] font-semibold text-[var(--cbt-text-muted)] uppercase">
@@ -159,7 +210,7 @@ export const MobileWifiGuideModal: React.FC<MobileWifiGuideModalProps> = ({
                       </div>
                       <button
                         onClick={handleCopyUrl}
-                        className="px-3 py-2 bg-[var(--cbt-accent)] hover:bg-[var(--cbt-accent-hover)] text-white rounded-xl font-bold flex items-center gap-1 shrink-0 transition-colors"
+                        className="px-3 py-2 bg-[var(--cbt-accent)] hover:bg-[var(--cbt-accent-hover)] text-white rounded-xl font-bold flex items-center gap-1 shrink-0 transition-colors cursor-pointer"
                       >
                         {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                         <span>{copied ? 'Tersalin' : 'Salin'}</span>
@@ -269,8 +320,8 @@ export const MobileWifiGuideModal: React.FC<MobileWifiGuideModalProps> = ({
               <div className="p-3.5 bg-[var(--cbt-amber-bg)] border border-[var(--cbt-amber-border)] rounded-2xl text-[var(--cbt-amber-text)] flex items-start gap-2.5">
                 <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                 <div>
-                  <span className="font-bold block">Jika HP Tidak Bisa Membuka Halaman Login:</span>
-                  <span>Periksa 3 penyebab utama berikut pada komputer server dan router Wi-Fi:</span>
+                  <span className="font-bold block">Server Pakai Kabel LAN, Siswa Pakai Wi-Fi Tidak Bisa Akses?</span>
+                  <span>Periksa 4 titik paling umum berikut agar komunikasi Kabel LAN ↔ Wi-Fi berjalan lancar:</span>
                 </div>
               </div>
 
@@ -278,33 +329,50 @@ export const MobileWifiGuideModal: React.FC<MobileWifiGuideModalProps> = ({
                 <div className="p-4 bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)] rounded-2xl space-y-1.5">
                   <div className="font-bold text-[var(--cbt-text-primary)] flex items-center gap-2">
                     <span className="text-[var(--cbt-rose-text)]">●</span>
-                    <span>1. Fitur "AP Isolation" di Router Wi-Fi Masih Aktif</span>
+                    <span>1. Windows Firewall &amp; Profil Ethernet "Public Network" Memblokir Port {activePort}</span>
                   </div>
                   <p className="text-[var(--cbt-text-secondary)] leading-relaxed">
-                    <strong>Penyebab:</strong> Beberapa router Wi-Fi mengaktifkan fitur <em>Access Point Isolation / Client Isolation</em> yang mencegah HP berkomunikasi dengan laptop server.<br />
-                    <strong>Solusi:</strong> Buka halaman admin router Wi-Fi, cari menu Wireless Settings, lalu matikan (Disable) opsi <em>AP Isolation / Client Isolation</em>.
+                    <strong>Penyebab tersering:</strong> Saat kabel LAN dicolokkan (terutama tanpa internet), Windows otomatis menganggap jaringan sebagai <em>Public Network</em> sehingga memblokir akses masuk dari HP Wi-Fi.<br />
+                    <strong>Solusi cepat:</strong> Klik kanan <code className="font-mono font-semibold text-[var(--cbt-accent-text)]">start-server.bat</code> lalu pilih <strong>Run as administrator</strong> (skrip akan otomatis membuka Port TCP {activePort}), atau jalankan perintah berikut di Command Prompt (Admin):<br />
+                    <code className="block mt-1.5 p-2 rounded-lg bg-[var(--cbt-bg-card)] border border-[var(--cbt-border-strong)] font-mono text-[11px] text-[var(--cbt-accent-text)] break-all">
+                      netsh advfirewall firewall add rule name="CBT Madrasah Port {activePort}" dir=in action=allow protocol=TCP localport={activePort} profile=any
+                    </code>
                   </p>
                 </div>
 
                 <div className="p-4 bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)] rounded-2xl space-y-1.5">
                   <div className="font-bold text-[var(--cbt-text-primary)] flex items-center gap-2">
                     <span className="text-[var(--cbt-rose-text)]">●</span>
-                    <span>2. Windows Firewall Komputer Server Memblokir Port Masuk</span>
+                    <span>2. Setup 2 Router TP-Link + Hub/Switch LAN (Hindari Double DHCP &amp; Beda Subnet)</span>
                   </div>
                   <p className="text-[var(--cbt-text-secondary)] leading-relaxed">
-                    <strong>Penyebab:</strong> Windows Firewall di komputer server secara default memblokir port koneksi dari perangkat luar.<br />
-                    <strong>Solusi:</strong> Di komputer server, buka <em>Windows Defender Firewall</em> → <em>Advanced Settings</em> → Buat <em>Inbound Rule</em> baru untuk mengizinkan (Allow) Port <code className="text-[var(--cbt-accent-text)] font-mono font-semibold">{activePort}</code> (atau port server yang digunakan) untuk tipe protokol TCP.
+                    <strong>Penyebab tersering pada 2 router:</strong> Kedua router TP-Link sama-sama menyalakan DHCP Server atau memakai IP bawaan yang bentrok (sama-sama <code className="font-mono">192.168.0.1</code> / <code className="font-mono">192.168.1.1</code>), atau kabel dari Hub dicolokkan ke port <strong>WAN (Biru)</strong> sehingga membentuk 2 subnet terpisah.<br />
+                    <strong>Solusi setting 2 Router TP-Link + Hub:</strong><br />
+                    • <strong>Router TP-Link 1 (Utama):</strong> IP LAN <code className="font-mono">192.168.1.1</code>, <strong>DHCP Server ON</strong> (misal range <code className="font-mono">192.168.1.100–240</code>), colok kabel dari port <strong>LAN (Kuning/Oranye)</strong> ke Hub TP-Link.<br />
+                    • <strong>Router TP-Link 2 (Access Point):</strong> Ubah IP LAN jadi <code className="font-mono">192.168.1.2</code>, <strong>MATIKAN (Disable) DHCP Server</strong>, colok kabel dari port <strong>LAN (Kuning/Oranye)</strong> — <em>bukan port WAN Biru</em> — ke Hub TP-Link.<br />
+                    • <strong>Komputer Server (via Hub TP-Link):</strong> Atur <strong>IP Statik</strong> di Windows (misal <code className="font-mono">192.168.1.10</code>, Subnet <code className="font-mono">255.255.255.0</code>, Gateway <code className="font-mono">192.168.1.1</code>) dan pastikan tidak memakai <em>Guest Network</em>.
                   </p>
                 </div>
 
                 <div className="p-4 bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)] rounded-2xl space-y-1.5">
                   <div className="font-bold text-[var(--cbt-text-primary)] flex items-center gap-2">
                     <span className="text-[var(--cbt-rose-text)]">●</span>
-                    <span>3. IP Address Komputer Server Berubah (DHCP)</span>
+                    <span>3. Fitur "AP Isolation / Client Isolation" di Router Wi-Fi Aktif</span>
                   </div>
                   <p className="text-[var(--cbt-text-secondary)] leading-relaxed">
-                    <strong>Penyebab:</strong> Jika server tidak di-setting IP Statik, router mungkin memberikan IP baru saat restart.<br />
-                    <strong>Solusi:</strong> Buka Command Prompt di server, ketik <code className="text-[var(--cbt-accent-text)] font-mono font-semibold">ipconfig</code> untuk memastikan IP server saat ini, lalu cocokkan dengan URL yang diakses siswa di HP.
+                    <strong>Penyebab:</strong> Beberapa router/Mikrotik/AP mengaktifkan <em>AP Isolation / Wireless Isolation</em> yang memblokir komunikasi antara klien Wi-Fi dan perangkat LAN.<br />
+                    <strong>Solusi:</strong> Buka pengaturan admin router Wi-Fi → Wireless Settings → matikan (Disable) <em>AP Isolation / Client Isolation</em>.
+                  </p>
+                </div>
+
+                <div className="p-4 bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)] rounded-2xl space-y-1.5">
+                  <div className="font-bold text-[var(--cbt-text-primary)] flex items-center gap-2">
+                    <span className="text-[var(--cbt-rose-text)]">●</span>
+                    <span>4. IP Terambil dari Adapter Virtual / VPN atau IP DHCP Berubah</span>
+                  </div>
+                  <p className="text-[var(--cbt-text-secondary)] leading-relaxed">
+                    <strong>Penyebab:</strong> Server memiliki adapter VirtualBox/VMware/Hyper-V/VPN atau IP Kabel LAN berubah setelah restart.<br />
+                    <strong>Solusi:</strong> Pilih adapter bertipe <strong>Kabel LAN (Ethernet)</strong> pada dropdown di tab QR Code, lalu verifikasi di Command Prompt server dengan mengetik <code className="text-[var(--cbt-accent-text)] font-mono font-semibold">ipconfig</code> dan cocokkan baris <em>IPv4 Address</em> pada bagian <em>Ethernet adapter</em>.
                   </p>
                 </div>
               </div>

@@ -1,8 +1,14 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { useCBT } from '../context/CBTContext';
 import { QRCodeDisplay } from './QRCodeDisplay';
 import { MobileWifiGuideModal } from './MobileWifiGuideModal';
 import { EmergencyCbtImportModal } from './EmergencyCbtImportModal';
+import {
+  copyTextSafe,
+  getHostEnvironmentMode,
+  getKindBadgeLabel,
+  getOrderedLanInterfaces
+} from '../utils/networkUrl';
 import {
   Server,
   Database,
@@ -58,16 +64,28 @@ export const ServerLanSettings: React.FC = () => {
   const [auditSearch, setAuditSearch] = useState<string>('');
   const [auditFilter, setAuditFilter] = useState<'all' | 'berhasil' | 'gagal'>('all');
   const [isRefreshingAudit, setIsRefreshingAudit] = useState<boolean>(false);
+  const [selectedLanIp, setSelectedLanIp] = useState<string>('');
 
-  const detectedLanUrl = serverInfo?.lanUrls?.[0];
+  const lanInterfaces = useMemo(() => getOrderedLanInterfaces(serverInfo), [serverInfo]);
+  const hostMode = useMemo(() => getHostEnvironmentMode(), []);
   const activePort = serverInfo?.port || Number(madrasah.serverPort) || 3000;
-  const activeIp = detectedLanUrl
-    ? detectedLanUrl.replace(/^https?:\/\//, '').split(':')[0]
-    : madrasah.serverIp || '192.168.1.10';
 
-  const isLocalHost =
-    window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
-  const serverUrl = isLocalHost && detectedLanUrl ? detectedLanUrl : window.location.origin;
+  const selectedInterface = useMemo(() => {
+    if (lanInterfaces.length === 0) return undefined;
+    if (selectedLanIp) {
+      const exact = lanInterfaces.find((i) => i.address === selectedLanIp);
+      if (exact) return exact;
+    }
+    if (hostMode === 'lan_ip') {
+      const currentHost = window.location.hostname;
+      const matchedCurrent = lanInterfaces.find((i) => i.address === currentHost);
+      if (matchedCurrent) return matchedCurrent;
+    }
+    return lanInterfaces[0];
+  }, [lanInterfaces, selectedLanIp, hostMode]);
+
+  const activeIp = selectedInterface?.address || (hostMode === 'lan_ip' ? window.location.hostname : madrasah.serverIp || '192.168.1.10');
+  const serverUrl = selectedInterface?.url || (hostMode === 'lan_ip' ? window.location.origin : `http://${activeIp}:${activePort}`);
 
   const handleTestPing = async () => {
     setIsPinging(true);
@@ -89,11 +107,15 @@ export const ServerLanSettings: React.FC = () => {
     }
   };
 
-  const handleCopyUrl = () => {
-    navigator.clipboard.writeText(serverUrl);
-    setCopiedUrl(true);
-    showToast('Alamat URL server berhasil disalin!', 'success');
-    setTimeout(() => setCopiedUrl(false), 2000);
+  const handleCopyUrl = async () => {
+    const ok = await copyTextSafe(serverUrl);
+    if (ok) {
+      setCopiedUrl(true);
+      showToast('Alamat URL server berhasil disalin!', 'success');
+      setTimeout(() => setCopiedUrl(false), 2000);
+    } else {
+      showToast(`Salin manual URL berikut: ${serverUrl}`, 'warning');
+    }
   };
 
   const handleDownloadBackup = () => {
@@ -174,17 +196,54 @@ export const ServerLanSettings: React.FC = () => {
               Siswa Dapat Mengikuti Ujian Menggunakan Ponsel Pintar (HP)
             </h2>
             <p className="text-xs text-[var(--cbt-text-secondary)] leading-relaxed max-w-2xl">
-              Peserta cukup menghubungkan ponsel ke <strong>Wi-Fi yang sama dengan komputer server</strong>, mematikan Data Seluler, lalu mengarahkan kamera HP ke QR Code di bawah atau membuka URL di browser Google Chrome / Safari.
+              Pastikan <strong>komputer server (Kabel LAN)</strong> dan <strong>HP peserta (Wi-Fi)</strong> terhubung ke <strong>router/subnet yang sama</strong>, matikan Data Seluler di HP, lalu arahkan kamera HP ke QR Code di samping atau buka URL di Google Chrome / Safari.
             </p>
 
-            <div className="flex flex-wrap items-center gap-3 pt-2">
+            {hostMode === 'remote_preview' && (
+              <div className="p-3 rounded-xl bg-[var(--cbt-amber-bg)] border border-[var(--cbt-amber-border)] text-[11px] text-[var(--cbt-amber-text)] leading-relaxed flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                <div>
+                  <strong>Mode Preview Cloud Terdeteksi:</strong> Agar HP siswa bisa mengakses CBT melalui Kabel LAN + Wi-Fi sekolah secara luring, jalankan aplikasi langsung di komputer server menggunakan <code className="font-mono font-bold">start-server.bat</code> lalu buka dari <code className="font-mono font-bold">http://localhost:{activePort}</code>.
+                </div>
+              </div>
+            )}
+
+            {selectedInterface?.isLinkLocal && (
+              <div className="p-3 rounded-xl bg-[var(--cbt-rose-bg)] border border-[var(--cbt-rose-border)] text-[11px] text-[var(--cbt-rose-text)] leading-relaxed flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                <div>
+                  <strong>IP Kabel LAN Link-Local ({selectedInterface.address}):</strong> Komputer server belum mendapat IP DHCP dari router. Pastikan kabel LAN terpasang di port LAN router Wi-Fi (atau atur IP statik satu subnet dengan Wi-Fi router).
+                </div>
+              </div>
+            )}
+
+            {lanInterfaces.length > 0 && (
+              <div className="space-y-1">
+                <label className="block text-[10px] font-bold uppercase tracking-wide text-[var(--cbt-text-muted)]">
+                  Pilih Adapter Jaringan Server ({lanInterfaces.length} Terdeteksi — Kabel LAN Diprioritaskan):
+                </label>
+                <select
+                  value={selectedInterface?.address || ''}
+                  onChange={(e) => setSelectedLanIp(e.target.value)}
+                  className="w-full max-w-lg px-3 py-2 text-xs bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] rounded-xl text-[var(--cbt-text-primary)] font-mono focus:border-[var(--cbt-accent)] focus:outline-none"
+                >
+                  {lanInterfaces.map((iface) => (
+                    <option key={`${iface.name}-${iface.address}`} value={iface.address}>
+                      {iface.address}:{activePort} — {getKindBadgeLabel(iface.kind)} ({iface.name}){iface.isLinkLocal ? ' [No DHCP]' : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-3 pt-1">
               <div className="flex items-center bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] rounded-xl px-3.5 py-2 font-mono text-[var(--cbt-accent-text)] font-semibold text-xs">
                 <span>{serverUrl}</span>
               </div>
 
               <button
                 onClick={handleCopyUrl}
-                className="px-4 py-2 bg-[var(--cbt-bg-subtle)] hover:bg-[var(--cbt-bg-elevated)] border border-[var(--cbt-border-strong)] text-[var(--cbt-text-primary)] rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors"
+                className="px-4 py-2 bg-[var(--cbt-bg-subtle)] hover:bg-[var(--cbt-bg-elevated)] border border-[var(--cbt-border-strong)] text-[var(--cbt-text-primary)] rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
               >
                 {copiedUrl ? <Check className="w-3.5 h-3.5 text-[var(--cbt-accent-text)]" /> : <Copy className="w-3.5 h-3.5" />}
                 <span>{copiedUrl ? 'Tersalin' : 'Salin URL'}</span>
@@ -192,10 +251,10 @@ export const ServerLanSettings: React.FC = () => {
 
               <button
                 onClick={() => setShowMobileModal(true)}
-                className="px-4 py-2 bg-[var(--cbt-accent-soft)] hover:opacity-90 border border-[var(--cbt-accent-border)] text-[var(--cbt-accent-text)] rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors"
+                className="px-4 py-2 bg-[var(--cbt-accent-soft)] hover:opacity-90 border border-[var(--cbt-accent-border)] text-[var(--cbt-accent-text)] rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
               >
                 <QrCode className="w-3.5 h-3.5" />
-                <span>Lihat Kode QR & Panduan Lengkap</span>
+                <span>Lihat Kode QR &amp; Troubleshoot LAN-WiFi</span>
               </button>
             </div>
           </div>
@@ -235,7 +294,9 @@ export const ServerLanSettings: React.FC = () => {
             </div>
             <div>
               <span className="text-[var(--cbt-text-muted)] text-[10px] block">Mode Jalankan</span>
-              <span className="font-bold text-[var(--cbt-text-primary)]">Portable Node 22</span>
+              <span className="font-bold text-[var(--cbt-text-primary)] font-mono">
+                {serverInfo?.nodeVersion ? `Portable Node ${serverInfo.nodeVersion}` : 'Portable Node.js'}
+              </span>
             </div>
           </div>
         </div>

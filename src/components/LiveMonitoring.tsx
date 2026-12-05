@@ -37,6 +37,7 @@ export const LiveMonitoring: React.FC = () => {
     exams,
     examSessions,
     rooms,
+    students,
     unlockStudentDevice,
     resetStudentSession,
     addTimeSession,
@@ -136,10 +137,90 @@ export const LiveMonitoring: React.FC = () => {
 
   const allSessions = Object.values(examSessions) as ExamSession[];
 
+  const studentById = React.useMemo(
+    () => new Map(students.map((st) => [st.id, st])),
+    [students]
+  );
+
+  const normalizeRoomToken = (val?: string) => (val || '').trim().toLowerCase();
+
+  const findMatchedRoom = (rawRoom?: string) => {
+    const clean = normalizeRoomToken(rawRoom);
+    if (!clean) return undefined;
+    return rooms.find(
+      (r) =>
+        normalizeRoomToken(r.id) === clean ||
+        normalizeRoomToken(r.nomorRuang) === clean ||
+        normalizeRoomToken(r.namaRuang) === clean
+    );
+  };
+
+  const resolveSessionRoom = (session: ExamSession) => {
+    const student = studentById.get(session.studentId);
+    const bySessionRoom = findMatchedRoom(session.roomName);
+    if (bySessionRoom) {
+      return {
+        room: bySessionRoom,
+        rawLabel: session.roomName || bySessionRoom.nomorRuang
+      };
+    }
+    const byStudentRoom = findMatchedRoom(student?.ruangId);
+    if (byStudentRoom) {
+      return {
+        room: byStudentRoom,
+        rawLabel: session.roomName || student?.ruangId || byStudentRoom.nomorRuang
+      };
+    }
+    const fallbackRaw = (session.roomName || student?.ruangId || '').trim();
+    return {
+      room: undefined,
+      rawLabel: fallbackRaw || '-'
+    };
+  };
+
+  const extraSessionRooms = React.useMemo(() => {
+    const extras = new Map<string, string>();
+    for (const sess of allSessions) {
+      const resolved = resolveSessionRoom(sess);
+      if (!resolved.room && resolved.rawLabel && resolved.rawLabel !== '-') {
+        const key = normalizeRoomToken(resolved.rawLabel);
+        if (!extras.has(key)) {
+          extras.set(key, resolved.rawLabel);
+        }
+      }
+    }
+    return Array.from(extras.entries()).map(([key, label]) => ({ key, label }));
+  }, [allSessions, rooms, studentById]);
+
   // Filtered Sessions
   const filteredSessions = allSessions.filter(s => {
     if (selectedExamId !== 'all' && s.examId !== selectedExamId) return false;
-    if (selectedRoom !== 'all' && s.roomName !== selectedRoom) return false;
+    if (selectedRoom !== 'all') {
+      const resolved = resolveSessionRoom(s);
+      if (selectedRoom.startsWith('raw:')) {
+        const targetRaw = selectedRoom.slice(4);
+        if (normalizeRoomToken(resolved.rawLabel) !== targetRaw) return false;
+      } else {
+        const targetRoom = rooms.find(r => r.id === selectedRoom);
+        if (targetRoom) {
+          if (resolved.room?.id !== targetRoom.id) {
+            const student = studentById.get(s.studentId);
+            const targetKeys = new Set(
+              [targetRoom.id, targetRoom.nomorRuang, targetRoom.namaRuang]
+                .map(normalizeRoomToken)
+                .filter(Boolean)
+            );
+            const sessionKey = normalizeRoomToken(s.roomName);
+            const studentKey = normalizeRoomToken(student?.ruangId);
+            if (!targetKeys.has(sessionKey) && !targetKeys.has(studentKey)) {
+              return false;
+            }
+          }
+        } else if (normalizeRoomToken(s.roomName) !== normalizeRoomToken(selectedRoom)) {
+          return false;
+        }
+      }
+    }
     if (selectedStatus !== 'all' && s.status !== selectedStatus) return false;
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
@@ -364,12 +445,18 @@ export const LiveMonitoring: React.FC = () => {
           <select
             value={selectedRoom}
             onChange={e => setSelectedRoom(e.target.value)}
+            aria-label="Filter Ruang Ujian"
             className="w-full px-3 py-2 text-xs bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] rounded-xl text-[var(--cbt-text-primary)] focus:border-[var(--cbt-accent)] focus:outline-none"
           >
             <option value="all">Semua Ruang</option>
             {rooms.map(r => (
-              <option key={r.id} value={r.namaRuang}>
-                {r.nomorRuang}
+              <option key={r.id} value={r.id}>
+                {r.nomorRuang} — {r.namaRuang}
+              </option>
+            ))}
+            {extraSessionRooms.map(extra => (
+              <option key={`raw:${extra.key}`} value={`raw:${extra.key}`}>
+                {extra.label}
               </option>
             ))}
           </select>
@@ -680,7 +767,14 @@ export const LiveMonitoring: React.FC = () => {
                       </td>
                       <td className="p-3.5">
                         <div className="font-semibold text-[var(--cbt-text-body)]">{s.namaKelas}</div>
-                        <div className="text-[11px] text-[var(--cbt-accent-text)] font-medium">{s.roomName}</div>
+                        <div className="text-[11px] text-[var(--cbt-accent-text)] font-medium">
+                          {(() => {
+                            const resolved = resolveSessionRoom(s);
+                            return resolved.room
+                              ? `${resolved.room.nomorRuang} (${resolved.room.namaRuang})`
+                              : resolved.rawLabel;
+                          })()}
+                        </div>
                       </td>
                       <td className="p-3.5 font-mono text-[11px] text-[var(--cbt-text-secondary)]">
                         <div className="flex items-center gap-1.5">
@@ -1079,7 +1173,14 @@ export const LiveMonitoring: React.FC = () => {
               <div className="flex justify-between">
                 <span className="text-[var(--cbt-text-muted)]">Kelas / Ruang:</span>
                 <span className="font-semibold text-[var(--cbt-text-primary)]">
-                  {pendingConfirm.session.namaKelas} ({pendingConfirm.session.roomName})
+                  {pendingConfirm.session.namaKelas} (
+                  {(() => {
+                    const resolved = resolveSessionRoom(pendingConfirm.session);
+                    return resolved.room
+                      ? `${resolved.room.nomorRuang} — ${resolved.room.namaRuang}`
+                      : resolved.rawLabel;
+                  })()}
+                  )
                 </span>
               </div>
               <div className="flex justify-between">

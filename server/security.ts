@@ -189,11 +189,32 @@ export function sanitizeQuestionForStudent(
       }))
     : undefined;
 
+  const currentMatchTargets = q.matchingPairs
+    ? q.matchingPairs.map((p) => String(p.match || '').trim()).filter(Boolean)
+    : [];
+  const hasValidMatchingOrder =
+    Array.isArray(matchingOptions) &&
+    currentMatchTargets.length > 0 &&
+    matchingOptions.length === currentMatchTargets.length &&
+    (() => {
+      const counts = new Map<string, number>();
+      for (const m of currentMatchTargets) {
+        counts.set(m, (counts.get(m) || 0) + 1);
+      }
+      for (const item of matchingOptions) {
+        const clean = String(item || '').trim();
+        const prev = counts.get(clean) || 0;
+        if (prev <= 0) return false;
+        counts.set(clean, prev - 1);
+      }
+      return true;
+    })();
+
   const shuffledMatches =
-    matchingOptions && matchingOptions.length > 0
-      ? matchingOptions
-      : q.matchingPairs
-      ? shuffleArray(q.matchingPairs.map((p) => p.match))
+    currentMatchTargets.length > 0
+      ? hasValidMatchingOrder
+        ? matchingOptions!.map((m) => String(m || '').trim())
+        : shuffleArray(currentMatchTargets)
       : undefined;
 
   const cleanMatchingPairs = q.matchingPairs
@@ -379,7 +400,21 @@ export function gradeSessionOnServer(
         (v) => normalizeTFBool(v) !== undefined
       );
 
-    if (!ans || (!ans.isAnswered && !hasAnyTFResponse)) {
+    const hasAnyMatchingResponse =
+      q.tipe === 'menjodohkan' &&
+      ((Boolean(ans?.jawaban) &&
+        typeof ans?.jawaban === 'object' &&
+        !Array.isArray(ans?.jawaban) &&
+        Object.values(ans!.jawaban as Record<string, unknown>).some(
+          (v) => typeof v === 'string' && v.trim().length > 0
+        )) ||
+        (typeof ans?.jawaban === 'string' && ans.jawaban.trim().length > 0));
+
+    if (
+      !ans ||
+      (!ans.isAnswered && !hasAnyTFResponse && !hasAnyMatchingResponse) ||
+      (q.tipe === 'menjodohkan' && !hasAnyMatchingResponse)
+    ) {
       kosongCount++;
       return;
     }
@@ -431,16 +466,51 @@ export function gradeSessionOnServer(
         ans.scoreEarned = 0;
       }
     } else if (q.tipe === 'menjodohkan') {
-      let allMatched = true;
-      q.matchingPairs?.forEach((pair) => {
-        if (ans.jawaban?.[pair.id] !== pair.match) {
-          allMatched = false;
+      const pairs = (q.matchingPairs || []).filter(
+        (p) => String(p.premise || '').trim().length > 0 && String(p.match || '').trim().length > 0
+      );
+      if (pairs.length > 0) {
+        const ansObj =
+          ans.jawaban && typeof ans.jawaban === 'object' && !Array.isArray(ans.jawaban)
+            ? (ans.jawaban as Record<string, unknown>)
+            : {};
+        let allMatched = true;
+        pairs.forEach((pair) => {
+          const expected = String(pair.match || '').trim();
+          const rawGiven = ansObj[pair.id];
+          const given = typeof rawGiven === 'string' ? rawGiven.trim() : '';
+          if (!expected || given !== expected) {
+            allMatched = false;
+          }
+        });
+        if (allMatched) {
+          benarCount++;
+          scoreObjektif += q.bobot;
+          ans.scoreEarned = q.bobot;
+        } else {
+          salahCount++;
+          ans.scoreEarned = 0;
         }
-      });
-      if (allMatched && q.matchingPairs && q.matchingPairs.length > 0) {
-        benarCount++;
-        scoreObjektif += q.bobot;
-        ans.scoreEarned = q.bobot;
+      } else if (q.options && q.options.length > 0) {
+        const correctOpt = q.options.find((o) => o.isCorrect);
+        const givenStr =
+          typeof ans.jawaban === 'string'
+            ? ans.jawaban.trim()
+            : ans.jawaban && typeof ans.jawaban === 'object' && !Array.isArray(ans.jawaban)
+            ? String(Object.values(ans.jawaban as Record<string, unknown>).find((v) => typeof v === 'string' && v.trim()) || '').trim()
+            : '';
+        const isCorrectById = Boolean(correctOpt && givenStr === correctOpt.id);
+        const isCorrectByText = Boolean(
+          correctOpt && givenStr.toLowerCase() === String(correctOpt.text || '').trim().toLowerCase()
+        );
+        if (isCorrectById || isCorrectByText) {
+          benarCount++;
+          scoreObjektif += q.bobot;
+          ans.scoreEarned = q.bobot;
+        } else {
+          salahCount++;
+          ans.scoreEarned = 0;
+        }
       } else {
         salahCount++;
         ans.scoreEarned = 0;

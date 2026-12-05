@@ -37,7 +37,10 @@ import {
   Image as ImageIcon,
   ZoomIn,
   Loader2,
-  FolderOpen
+  FolderOpen,
+  Bold,
+  Italic,
+  Underline
 } from 'lucide-react';
 import {
   processQuestionImageFile,
@@ -46,8 +49,14 @@ import {
   extractInlineImageTokens
 } from '../utils/imageUploadHelper';
 import { ImageZoomModal } from './ImageZoomModal';
-import { QuestionContentRenderer } from './QuestionContentRenderer';
+import { QuestionContentRenderer, FormattedQuestionText } from './QuestionContentRenderer';
 import { MediaLibraryModal, type MediaSelectMode } from './MediaLibraryModal';
+import {
+  FormatMarkerType,
+  toggleInlineFormatOnText,
+  stripQuestionFormatting,
+  hasInlineTextFormatting
+} from '../utils/questionFormatHelper';
 
 interface QuestionBankManagerProps {
   onNavigateToKisiKisi?: (bankId: string) => void;
@@ -158,11 +167,19 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
     createDefaultTFStatements()
   );
 
+  const createMatchingPairId = () =>
+    `m-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
+  const createDefaultMatchingPairs = (): MatchingPair[] => [
+    { id: createMatchingPairId(), premise: '', match: '' },
+    { id: createMatchingPairId(), premise: '', match: '' }
+  ];
+
   // Matching Pairs
-  const [qMatchingPairs, setQMatchingPairs] = useState<MatchingPair[]>([
-    { id: 'm-1', premise: '', match: '' },
-    { id: 'm-2', premise: '', match: '' }
-  ]);
+  const [qMatchingPairs, setQMatchingPairs] = useState<MatchingPair[]>(() =>
+    createDefaultMatchingPairs()
+  );
+  const [qMatchingMode, setQMatchingMode] = useState<'pairs' | 'options'>('pairs');
 
   // Short Answer & Essay
   const [qShortAnswers, setQShortAnswers] = useState<string>('');
@@ -176,7 +193,7 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
     if (searchQuery.trim()) {
       const query = searchQuery.toLowerCase();
       return (
-        q.pertanyaan.toLowerCase().includes(query) ||
+        stripQuestionFormatting(q.pertanyaan).toLowerCase().includes(query) ||
         (q.materi && q.materi.toLowerCase().includes(query)) ||
         (q.kompetensi && q.kompetensi.toLowerCase().includes(query))
       );
@@ -247,10 +264,7 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
       { id: 'C', text: '', isCorrect: false },
       { id: 'D', text: '', isCorrect: false }
     ];
-    const defaultMatching: MatchingPair[] = [
-      { id: 'm-1', premise: '', match: '' },
-      { id: 'm-2', premise: '', match: '' }
-    ];
+    const defaultMatching = createDefaultMatchingPairs();
 
     if (q) {
       setEditingQuestion(q);
@@ -283,11 +297,27 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
       } else {
         setQTFStatements(createDefaultTFStatements());
       }
-      setQMatchingPairs(
-        q.matchingPairs && q.matchingPairs.length > 0
-          ? q.matchingPairs.map(p => ({ ...p }))
-          : defaultMatching
-      );
+      if (q.matchingPairs && q.matchingPairs.length > 0) {
+        const seenMatchIds = new Set<string>();
+        setQMatchingPairs(
+          q.matchingPairs.map(p => {
+            const nextId = p.id && !seenMatchIds.has(p.id) ? p.id : createMatchingPairId();
+            seenMatchIds.add(nextId);
+            return {
+              id: nextId,
+              premise: p.premise || '',
+              match: p.match || ''
+            };
+          })
+        );
+        setQMatchingMode('pairs');
+      } else if (q.tipe === 'menjodohkan' && q.options && q.options.length > 0) {
+        setQMatchingPairs(defaultMatching);
+        setQMatchingMode('options');
+      } else {
+        setQMatchingPairs(defaultMatching);
+        setQMatchingMode('pairs');
+      }
       setQShortAnswers(q.kunciJawabanSingkat ? q.kunciJawabanSingkat.join(', ') : '');
       setQRubrikEssay(q.rubrikEssay || '');
     } else {
@@ -305,6 +335,7 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
       setQOptions(defaultOpts);
       setQTFStatements(createDefaultTFStatements());
       setQMatchingPairs(defaultMatching);
+      setQMatchingMode('pairs');
       setQShortAnswers('');
       setQRubrikEssay('');
     }
@@ -314,6 +345,35 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
   const openZoom = (url: string, caption?: string) => {
     setLightboxImageUrl(url);
     setLightboxCaption(caption);
+  };
+
+  const applyTextFormat = (format: FormatMarkerType) => {
+    const textarea = questionTextareaRef.current;
+    const start = textarea?.selectionStart ?? qPertanyaan.length;
+    const end = textarea?.selectionEnd ?? qPertanyaan.length;
+    const result = toggleInlineFormatOnText(qPertanyaan, start, end, format);
+    setQPertanyaan(result.nextText);
+    window.requestAnimationFrame(() => {
+      if (questionTextareaRef.current) {
+        questionTextareaRef.current.focus();
+        questionTextareaRef.current.setSelectionRange(result.selectionStart, result.selectionEnd);
+      }
+    });
+  };
+
+  const handleQuestionTextareaKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+    const key = e.key.toLowerCase();
+    if (key === 'b') {
+      e.preventDefault();
+      applyTextFormat('bold');
+    } else if (key === 'i') {
+      e.preventDefault();
+      applyTextFormat('italic');
+    } else if (key === 'u') {
+      e.preventDefault();
+      applyTextFormat('underline');
+    }
   };
 
   const insertTokenAtCursor = (item: MediaLibraryItem) => {
@@ -403,7 +463,9 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
       mediaType: safeMediaUrl ? 'image' : undefined,
       mediaUrl: safeMediaUrl,
       options:
-        qTipe === 'pilihan_ganda' || qTipe === 'pilihan_ganda_kompleks'
+        qTipe === 'pilihan_ganda' ||
+        qTipe === 'pilihan_ganda_kompleks' ||
+        (qTipe === 'menjodohkan' && qMatchingMode === 'options')
           ? qOptions
               .filter(o => o.text.trim().length > 0 || Boolean(sanitizeImageSrc(o.image)))
               .map(o => ({ ...o, text: o.text.trim(), image: sanitizeImageSrc(o.image) }))
@@ -413,8 +475,10 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
           ? qTFStatements.filter(s => s.statement.trim().length > 0)
           : undefined,
       matchingPairs:
-        qTipe === 'menjodohkan'
-          ? qMatchingPairs.filter(p => p.premise.trim().length > 0 || p.match.trim().length > 0)
+        qTipe === 'menjodohkan' && qMatchingMode === 'pairs'
+          ? qMatchingPairs
+              .filter(p => p.premise.trim().length > 0 || p.match.trim().length > 0)
+              .map(p => ({ ...p, premise: p.premise.trim(), match: p.match.trim() }))
           : undefined,
       kunciJawabanSingkat:
         qTipe === 'isian_singkat'
@@ -520,7 +584,49 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
         return;
       }
     } else if (qTipe === 'menjodohkan') {
-      finalMatching = qMatchingPairs.filter(p => p.premise.trim().length > 0 && p.match.trim().length > 0);
+      if (qMatchingMode === 'options') {
+        finalOptions = qOptions
+          .filter(o => o.text.trim().length > 0 || Boolean(sanitizeImageSrc(o.image)))
+          .map(o => ({
+            ...o,
+            text: o.text.trim(),
+            image: sanitizeImageSrc(o.image)
+          }));
+        if (finalOptions.length < 2) {
+          showToast('Minimal masukkan 2 opsi pasangan jawaban untuk soal Menjodohkan!', 'error');
+          return;
+        }
+        if (!finalOptions.some(o => o.isCorrect)) {
+          showToast('Tentukan minimal 1 kunci jawaban yang benar!', 'error');
+          return;
+        }
+      } else {
+        const hasPartialRow = qMatchingPairs.some(
+          p =>
+            (p.premise.trim().length > 0 && p.match.trim().length === 0) ||
+            (p.premise.trim().length === 0 && p.match.trim().length > 0)
+        );
+        if (hasPartialRow) {
+          showToast('Lengkapi kedua kolom (Premis dan Pasangan Jawaban) pada setiap baris yang diisi!', 'error');
+          return;
+        }
+        const seenMatchIds = new Set<string>();
+        finalMatching = qMatchingPairs
+          .filter(p => p.premise.trim().length > 0 && p.match.trim().length > 0)
+          .map(p => {
+            const cleanId = p.id && !seenMatchIds.has(p.id) ? p.id : createMatchingPairId();
+            seenMatchIds.add(cleanId);
+            return {
+              id: cleanId,
+              premise: p.premise.trim(),
+              match: p.match.trim()
+            };
+          });
+        if (finalMatching.length < 2) {
+          showToast('Minimal masukkan 2 pasangan (Premis & Pasangan Jawaban) untuk soal Menjodohkan!', 'error');
+          return;
+        }
+      }
     } else if (qTipe === 'isian_singkat') {
       finalShort = qShortAnswers.split(',').map(s => s.trim()).filter(s => s.length > 0);
     } else if (qTipe === 'essay') {
@@ -646,16 +752,77 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
           });
         } else if (tipe === 'menjodohkan') {
           const parsedPairs: MatchingPair[] = [];
+          const splitFirstSep = (text: string): [string, string] | null => {
+            const m = text.match(/^(.*?)\s*(?:::|=>|->|\||=)\s*(.+)$/);
+            if (!m) return null;
+            const left = m[1].trim();
+            const right = m[2].trim();
+            return left && right ? [left, right] : null;
+          };
+
           letters.forEach((letter, pIdx) => {
             const cell = getCol(r, [`Opsi ${letter}`, `Pasangan ${pIdx + 1}`, `Premis ${pIdx + 1}`]);
-            if (cell.includes('::') || cell.includes('=>') || cell.includes('|')) {
-              const [premise, match] = cell.split(/::|=>|\|/).map(s => s.trim());
-              if (premise && match) {
-                parsedPairs.push({ id: `m-${batchTs}-${idx}-${pIdx + 1}`, premise, match });
-              }
+            if (!cell) return;
+            const split = splitFirstSep(cell);
+            if (split) {
+              parsedPairs.push({
+                id: `m-${batchTs}-${idx}-${pIdx + 1}`,
+                premise: split[0],
+                match: split[1]
+              });
             }
           });
-          if (parsedPairs.length > 0) matchingPairs = parsedPairs;
+
+          if (parsedPairs.length > 0) {
+            matchingPairs = parsedPairs;
+          } else {
+            const plainCells = letters
+              .map((letter, pIdx) => ({
+                letter,
+                text: getCol(r, [`Opsi ${letter}`, `Pasangan ${pIdx + 1}`, `Premis ${pIdx + 1}`])
+              }))
+              .filter(item => item.text.length > 0);
+
+            if (plainCells.length > 0 && kunciRaw) {
+              const keyParts = kunciRaw
+                .split(/[|;,]/)
+                .map(s => s.trim())
+                .filter(Boolean);
+              const usesLetterKey = keyParts.every(k => letters.includes(k.toUpperCase()));
+              if (usesLetterKey) {
+                const upperKeys = keyParts.map(k => k.toUpperCase());
+                options = plainCells.map(item => ({
+                  id: item.letter,
+                  text: item.text,
+                  isCorrect: upperKeys.includes(item.letter)
+                }));
+              } else {
+                const pairKeyMap = new Map<number, string>();
+                keyParts.forEach((part, kIdx) => {
+                  const kv = part.match(/^([A-Ea-e]|\d+)\s*(?:::|=>|->|=)\s*(.+)$/);
+                  if (kv) {
+                    const rawIdx = kv[1].toUpperCase();
+                    const numIdx = letters.includes(rawIdx)
+                      ? letters.indexOf(rawIdx)
+                      : Number(rawIdx) - 1;
+                    if (numIdx >= 0) pairKeyMap.set(numIdx, kv[2].trim());
+                  } else {
+                    pairKeyMap.set(kIdx, part);
+                  }
+                });
+                const mappedPairs: MatchingPair[] = plainCells
+                  .map((item, pIdx) => ({
+                    id: `m-${batchTs}-${idx}-${pIdx + 1}`,
+                    premise: item.text,
+                    match: pairKeyMap.get(pIdx) || ''
+                  }))
+                  .filter(p => p.premise && p.match);
+                if (mappedPairs.length > 0) {
+                  matchingPairs = mappedPairs;
+                }
+              }
+            }
+          }
         } else if (tipe === 'isian_singkat') {
           const rawShort = kunciRaw
             .split(/[|,]/)
@@ -1219,7 +1386,11 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
                                   {opt.id}
                                 </span>
                                 <div className="min-w-0 flex-1 space-y-1">
-                                  {opt.text && <div className="truncate">{opt.text}</div>}
+                                  {opt.text && (
+                                    <div className="truncate">
+                                      <FormattedQuestionText text={opt.text} />
+                                    </div>
+                                  )}
                                   {safeOptImg && (
                                     <img
                                       src={safeOptImg}
@@ -1253,7 +1424,7 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
                                       {sIdx + 1}.
                                     </span>
                                     <span className="text-[var(--cbt-text-body)] break-words">
-                                      {stmt.statement}
+                                      <FormattedQuestionText text={stmt.statement} />
                                     </span>
                                   </div>
                                   <span
@@ -1272,6 +1443,40 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
                         ) : (
                           <div className="p-2.5 rounded-xl bg-[var(--cbt-amber-bg)] border border-[var(--cbt-amber-border)] text-[11px] font-semibold text-[var(--cbt-amber-text)]">
                             Belum ada daftar pernyataan. Klik Edit untuk menambahkan pernyataan Benar/Salah.
+                          </div>
+                        )
+                      )}
+
+                      {/* Matching Pairs Summary for Menjodohkan */}
+                      {q.tipe === 'menjodohkan' && (
+                        q.matchingPairs && q.matchingPairs.length > 0 ? (
+                          <div className="border border-[var(--cbt-border)] rounded-xl overflow-hidden text-xs">
+                            <div className="divide-y divide-[var(--cbt-border)]">
+                              {q.matchingPairs.map((pair, pIdx) => (
+                                <div
+                                  key={`${q.id}-${pair.id}-${pIdx}`}
+                                  className="px-3 py-2 bg-[var(--cbt-bg-subtle)] grid grid-cols-1 sm:grid-cols-12 items-center gap-2"
+                                >
+                                  <div className="sm:col-span-6 flex items-start gap-2 min-w-0">
+                                    <span className="font-mono font-bold text-[var(--cbt-text-muted)] shrink-0">
+                                      {pIdx + 1}.
+                                    </span>
+                                    <span className="text-[var(--cbt-text-body)] break-words">
+                                      <FormattedQuestionText text={pair.premise} />
+                                    </span>
+                                  </div>
+                                  <div className="sm:col-span-6 sm:text-right">
+                                    <span className="inline-block px-2 py-0.5 rounded-md font-bold text-[11px] bg-[var(--cbt-accent-soft)] text-[var(--cbt-accent-text)] border border-[var(--cbt-accent-border)] break-words">
+                                      → <FormattedQuestionText text={pair.match} />
+                                    </span>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        ) : q.options && q.options.length > 0 ? null : (
+                          <div className="p-2.5 rounded-xl bg-[var(--cbt-amber-bg)] border border-[var(--cbt-amber-border)] text-[11px] font-semibold text-[var(--cbt-amber-text)]">
+                            Belum ada pasangan menjodohkan. Klik Edit untuk menambahkan pasangan premis &amp; jawaban.
                           </div>
                         )
                       )}
@@ -1430,6 +1635,14 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
                       if (nextTipe === 'benar_salah' && qTFStatements.length === 0) {
                         setQTFStatements(createDefaultTFStatements());
                       }
+                      if (nextTipe === 'menjodohkan') {
+                        if (qMatchingPairs.length === 0) {
+                          setQMatchingPairs(createDefaultMatchingPairs());
+                        }
+                        if (!editingQuestion || editingQuestion.tipe !== 'menjodohkan') {
+                          setQMatchingMode('pairs');
+                        }
+                      }
                     }}
                     className="w-full px-3 py-2 text-xs bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] text-[var(--cbt-text-primary)] rounded-xl focus:border-[var(--cbt-accent)] focus:outline-none"
                   >
@@ -1468,13 +1681,46 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
                 </div>
               </div>
 
-              {/* Question Text with Inline Image Insertion Toolbar */}
+              {/* Question Text with Formatting & Inline Image Insertion Toolbar */}
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <label className="block text-xs font-semibold text-[var(--cbt-text-secondary)]">
                     Teks Pertanyaan
                   </label>
                   <div className="flex flex-wrap items-center gap-1.5">
+                    <div
+                      className="inline-flex items-center rounded-lg border border-[var(--cbt-border-strong)] bg-[var(--cbt-bg-subtle)] p-0.5"
+                      role="group"
+                      aria-label="Pemformatan Teks Soal"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => applyTextFormat('bold')}
+                        title="Tebal / Bold (Ctrl+B)"
+                        aria-label="Bold"
+                        className="p-1.5 rounded-md text-[var(--cbt-text-primary)] hover:bg-[var(--cbt-bg-elevated)] hover:text-[var(--cbt-accent-text)] transition-colors"
+                      >
+                        <Bold className="w-3.5 h-3.5 stroke-[2.5]" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => applyTextFormat('italic')}
+                        title="Miring / Italic (Ctrl+I)"
+                        aria-label="Italic"
+                        className="p-1.5 rounded-md text-[var(--cbt-text-primary)] hover:bg-[var(--cbt-bg-elevated)] hover:text-[var(--cbt-accent-text)] transition-colors"
+                      >
+                        <Italic className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => applyTextFormat('underline')}
+                        title="Garis Bawah / Underline (Ctrl+U)"
+                        aria-label="Underline"
+                        className="p-1.5 rounded-md text-[var(--cbt-text-primary)] hover:bg-[var(--cbt-bg-elevated)] hover:text-[var(--cbt-accent-text)] transition-colors"
+                      >
+                        <Underline className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                     <button
                       type="button"
                       onClick={() => setMediaPickerState({ isOpen: true, mode: 'insert-text' })}
@@ -1512,9 +1758,24 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
                   required
                   value={qPertanyaan}
                   onChange={e => setQPertanyaan(e.target.value)}
-                  placeholder="Ketik butir soal di sini... Letakkan kursor lalu klik 'Sisipkan dari Pustaka' untuk menaruh gambar di tengah teks."
+                  onKeyDown={handleQuestionTextareaKeyDown}
+                  placeholder="Ketik butir soal di sini... Blok teks lalu klik B / I / U (atau Ctrl+B / Ctrl+I / Ctrl+U) untuk memformat teks, atau sisipkan gambar."
                   className="w-full p-3 text-xs sm:text-sm bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] text-[var(--cbt-text-primary)] placeholder-[var(--cbt-text-muted)] rounded-xl focus:border-[var(--cbt-accent)] focus:outline-none"
                 />
+                {hasInlineTextFormatting(qPertanyaan) && (
+                  <div className="p-3 rounded-xl bg-[var(--cbt-bg-subtle)]/70 border border-[var(--cbt-border)] space-y-1">
+                    <div className="text-[10px] font-bold uppercase tracking-wide text-[var(--cbt-text-muted)]">
+                      Pratinjau Teks Terformat:
+                    </div>
+                    <QuestionContentRenderer
+                      text={qPertanyaan}
+                      mediaLibrary={mediaLibrary}
+                      className="text-xs sm:text-sm text-[var(--cbt-text-primary)]"
+                      onZoomImage={url => openZoom(url, 'Pratinjau Gambar Soal')}
+                      imageMaxHeightClass="max-h-40"
+                    />
+                  </div>
+                )}
                 {(() => {
                   const embeddedTokens = extractInlineImageTokens(qPertanyaan);
                   if (embeddedTokens.length === 0) return null;
@@ -1708,11 +1969,17 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
 
               {/* Dynamic Sub-forms based on Type */}
 
-              {/* 1 & 2: Pilihan Ganda & Kompleks */}
-              {(qTipe === 'pilihan_ganda' || qTipe === 'pilihan_ganda_kompleks') && (
+              {/* 1, 2, & Single-Option Menjodohkan */}
+              {(qTipe === 'pilihan_ganda' ||
+                qTipe === 'pilihan_ganda_kompleks' ||
+                (qTipe === 'menjodohkan' && qMatchingMode === 'options')) && (
                 <div className="p-4 bg-[var(--cbt-bg-subtle)] rounded-2xl border border-[var(--cbt-border)] space-y-3">
                   <div className="text-xs font-bold text-[var(--cbt-text-primary)] flex items-center justify-between gap-2">
-                    <span>Pilihan Opsi Jawaban</span>
+                    <span>
+                      {qTipe === 'menjodohkan'
+                        ? 'Opsi Pasangan Jawaban (Mode Pilihan Tunggal)'
+                        : 'Pilihan Opsi Jawaban'}
+                    </span>
                     <span className="text-[11px] text-[var(--cbt-text-muted)]">Centang kunci &amp; opsional tambahkan gambar per opsi</span>
                   </div>
 
@@ -1725,7 +1992,7 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
                           <button
                             type="button"
                             onClick={() => {
-                              if (qTipe === 'pilihan_ganda') {
+                              if (qTipe === 'pilihan_ganda' || qTipe === 'menjodohkan') {
                                 setQOptions(prev => prev.map(o => ({ ...o, isCorrect: o.id === opt.id })));
                               } else {
                                 setQOptions(prev => prev.map(o => (o.id === opt.id ? { ...o, isCorrect: !o.isCorrect } : o)));
@@ -1894,40 +2161,104 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
               {/* 4: Menjodohkan */}
               {qTipe === 'menjodohkan' && (
                 <div className="p-4 bg-[var(--cbt-bg-subtle)] rounded-2xl border border-[var(--cbt-border)] space-y-3">
-                  <div className="text-xs font-bold text-[var(--cbt-text-primary)]">Pasangan Menjodohkan (Premis & Pasangan)</div>
-                  {qMatchingPairs.map((pair, idx) => (
-                    <div key={pair.id} className="grid grid-cols-2 gap-2">
-                      <input
-                        type="text"
-                        value={pair.premise}
-                        onChange={e => {
-                          const val = e.target.value;
-                          setQMatchingPairs(prev => prev.map(p => (p.id === pair.id ? { ...p, premise: val } : p)));
-                        }}
-                        placeholder={`Premis #${idx + 1}`}
-                        className="px-3 py-2 text-xs bg-[var(--cbt-bg-card)] border border-[var(--cbt-border-strong)] text-[var(--cbt-text-primary)] placeholder-[var(--cbt-text-muted)] rounded-xl"
-                      />
-                      <input
-                        type="text"
-                        value={pair.match}
-                        onChange={e => {
-                          const val = e.target.value;
-                          setQMatchingPairs(prev => prev.map(p => (p.id === pair.id ? { ...p, match: val } : p)));
-                        }}
-                        placeholder={`Pasangan Jawaban #${idx + 1}`}
-                        className="px-3 py-2 text-xs bg-[var(--cbt-bg-card)] border border-[var(--cbt-border-strong)] text-[var(--cbt-text-primary)] placeholder-[var(--cbt-text-muted)] rounded-xl"
-                      />
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-xs font-bold text-[var(--cbt-text-primary)]">
+                      Pasangan Menjodohkan (Premis &amp; Pasangan Jawaban)
                     </div>
-                  ))}
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setQMatchingPairs(prev => [...prev, { id: 'm-' + Date.now(), premise: '', match: '' }])
-                    }
-                    className="text-xs text-[var(--cbt-accent-text)] font-semibold hover:underline"
-                  >
-                    + Tambah Baris Pasangan
-                  </button>
+                    <div className="inline-flex rounded-lg border border-[var(--cbt-border-strong)] bg-[var(--cbt-bg-card)] p-0.5 text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() => setQMatchingMode('pairs')}
+                        className={`px-2.5 py-1 rounded-md font-semibold transition-colors ${
+                          qMatchingMode === 'pairs'
+                            ? 'bg-[var(--cbt-accent)] text-white'
+                            : 'text-[var(--cbt-text-secondary)] hover:text-[var(--cbt-text-primary)]'
+                        }`}
+                      >
+                        Multi-Pasangan
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setQMatchingMode('options')}
+                        className={`px-2.5 py-1 rounded-md font-semibold transition-colors ${
+                          qMatchingMode === 'options'
+                            ? 'bg-[var(--cbt-accent)] text-white'
+                            : 'text-[var(--cbt-text-secondary)] hover:text-[var(--cbt-text-primary)]'
+                        }`}
+                      >
+                        Opsi Tunggal (A-E)
+                      </button>
+                    </div>
+                  </div>
+
+                  {qMatchingMode === 'pairs' ? (
+                    <>
+                      <div className="text-[11px] text-[var(--cbt-text-muted)]">
+                        Masukkan minimal 2 pasangan premis dan jawaban. Pilihan jawaban di sisi kanan akan otomatis diacak saat ujian siswa.
+                      </div>
+                      {qMatchingPairs.map((pair, idx) => (
+                        <div key={pair.id} className="flex items-center gap-2">
+                          <span className="w-6 text-center text-xs font-mono font-bold text-[var(--cbt-text-muted)] shrink-0">
+                            {idx + 1}.
+                          </span>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 flex-1">
+                            <input
+                              type="text"
+                              value={pair.premise}
+                              onChange={e => {
+                                const val = e.target.value;
+                                setQMatchingPairs(prev =>
+                                  prev.map(p => (p.id === pair.id ? { ...p, premise: val } : p))
+                                );
+                              }}
+                              placeholder={`Premis / Pernyataan #${idx + 1}`}
+                              className="px-3 py-2 text-xs bg-[var(--cbt-bg-card)] border border-[var(--cbt-border-strong)] text-[var(--cbt-text-primary)] placeholder-[var(--cbt-text-muted)] rounded-xl focus:border-[var(--cbt-accent)] focus:outline-none"
+                            />
+                            <input
+                              type="text"
+                              value={pair.match}
+                              onChange={e => {
+                                const val = e.target.value;
+                                setQMatchingPairs(prev =>
+                                  prev.map(p => (p.id === pair.id ? { ...p, match: val } : p))
+                                );
+                              }}
+                              placeholder={`Pasangan Jawaban #${idx + 1}`}
+                              className="px-3 py-2 text-xs bg-[var(--cbt-bg-card)] border border-[var(--cbt-border-strong)] text-[var(--cbt-text-primary)] placeholder-[var(--cbt-text-muted)] rounded-xl focus:border-[var(--cbt-accent)] focus:outline-none"
+                            />
+                          </div>
+                          {qMatchingPairs.length > 2 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setQMatchingPairs(prev => prev.filter(p => p.id !== pair.id))
+                              }
+                              className="p-2 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-rose-text)] hover:bg-[var(--cbt-rose-bg)] rounded-lg transition-colors shrink-0"
+                              title="Hapus baris pasangan ini"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setQMatchingPairs(prev => [
+                            ...prev,
+                            { id: createMatchingPairId(), premise: '', match: '' }
+                          ])
+                        }
+                        className="text-xs text-[var(--cbt-accent-text)] font-semibold hover:underline"
+                      >
+                        + Tambah Baris Pasangan
+                      </button>
+                    </>
+                  ) : (
+                    <div className="text-[11px] text-[var(--cbt-text-muted)]">
+                      Mode Opsi Tunggal menggunakan daftar Opsi A–E di atas (cocok untuk soal menjodohkan 1 premis dengan 1 kunci + pengecoh).
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -2093,7 +2424,11 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
                           {opt.id}
                         </span>
                         <div className="flex-1 min-w-0 space-y-2">
-                          {opt.text && <div>{opt.text}</div>}
+                          {opt.text && (
+                            <div>
+                              <FormattedQuestionText text={opt.text} />
+                            </div>
+                          )}
                           {safeOptImg && (
                             <div className="relative inline-block group">
                               <img
@@ -2140,7 +2475,9 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
                               <td className="p-2.5 text-center font-bold text-[var(--cbt-text-muted)]">
                                 {idx + 1}
                               </td>
-                              <td className="p-2.5 text-[var(--cbt-text-primary)]">{stmt.statement}</td>
+                              <td className="p-2.5 text-[var(--cbt-text-primary)]">
+                                <FormattedQuestionText text={stmt.statement} />
+                              </td>
                               <td className="p-2.5 text-center">
                                 <span
                                   className={`inline-flex items-center justify-center w-5 h-5 rounded-full border text-[10px] font-bold ${
@@ -2176,19 +2513,25 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
                 </div>
               )}
 
-              {previewQuestion.tipe === 'menjodohkan' && previewQuestion.matchingPairs && previewQuestion.matchingPairs.length > 0 && (
-                <div className="pt-2 space-y-1.5">
-                  {previewQuestion.matchingPairs.map((pair, idx) => (
-                    <div key={pair.id} className="grid grid-cols-2 gap-2 text-xs">
-                      <div className="p-2.5 rounded-xl bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)]">
-                        {idx + 1}. {pair.premise || '-'}
+              {previewQuestion.tipe === 'menjodohkan' && (
+                previewQuestion.matchingPairs && previewQuestion.matchingPairs.length > 0 ? (
+                  <div className="pt-2 space-y-1.5">
+                    {previewQuestion.matchingPairs.map((pair, idx) => (
+                      <div key={`${pair.id}-${idx}`} className="grid grid-cols-2 gap-2 text-xs">
+                        <div className="p-2.5 rounded-xl bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)]">
+                          {idx + 1}. {pair.premise ? <FormattedQuestionText text={pair.premise} /> : '-'}
+                        </div>
+                        <div className="p-2.5 rounded-xl bg-[var(--cbt-accent-soft)] border border-[var(--cbt-accent-border)] font-semibold text-[var(--cbt-accent-text)]">
+                          {pair.match ? <FormattedQuestionText text={pair.match} /> : '-'}
+                        </div>
                       </div>
-                      <div className="p-2.5 rounded-xl bg-[var(--cbt-accent-soft)] border border-[var(--cbt-accent-border)] font-semibold text-[var(--cbt-accent-text)]">
-                        {pair.match || '-'}
-                      </div>
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                ) : previewQuestion.options && previewQuestion.options.length > 0 ? null : (
+                  <div className="p-3 rounded-xl bg-[var(--cbt-amber-bg)] border border-[var(--cbt-amber-border)] text-xs text-[var(--cbt-amber-text)]">
+                    Soal ini belum memiliki pasangan menjodohkan.
+                  </div>
+                )
               )}
 
               {previewQuestion.tipe === 'isian_singkat' && previewQuestion.kunciJawabanSingkat && (

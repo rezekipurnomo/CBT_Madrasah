@@ -4,6 +4,8 @@ import { ExamResult, ExamSession, Question } from '../types';
 import { calculateItemAnalysis } from '../utils/analysisHelper';
 import { exportResultsToExcel } from '../utils/excelHelper';
 import { generateRekapNilaiPDF } from '../utils/pdfGenerator';
+import { QuestionContentRenderer } from './QuestionContentRenderer';
+import { stripQuestionFormatting } from '../utils/questionFormatHelper';
 import {
   BarChart3,
   Award,
@@ -31,6 +33,7 @@ export const GradingAndAnalysis: React.FC = () => {
     examResults,
     examSessions,
     questions,
+    mediaLibrary,
     madrasah,
     reconcileAndRefreshResults,
     gradeEssayAnswer,
@@ -654,9 +657,12 @@ export const GradingAndAnalysis: React.FC = () => {
                               </span>
                             </div>
 
-                            <div className="text-xs text-[var(--cbt-text-primary)] font-medium whitespace-pre-line">
-                              {eq.pertanyaan}
-                            </div>
+                            <QuestionContentRenderer
+                              text={eq.pertanyaan}
+                              mediaLibrary={mediaLibrary}
+                              className="text-xs text-[var(--cbt-text-primary)] font-medium"
+                              imageMaxHeightClass="max-h-48"
+                            />
 
                             {eq.rubrikEssay && (
                               <div className="p-2.5 bg-[var(--cbt-amber-bg)] border border-[var(--cbt-amber-border)] rounded-xl text-xs text-[var(--cbt-amber-text)]">
@@ -753,7 +759,7 @@ export const GradingAndAnalysis: React.FC = () => {
                       {ia.tipe.replace(/_/g, ' ')}
                     </td>
                     <td className="p-3 max-w-xs truncate text-[var(--cbt-text-primary)] font-medium">
-                      {ia.pertanyaan}
+                      {stripQuestionFormatting(ia.pertanyaan)}
                     </td>
                     <td className="p-3 text-center font-mono font-bold text-[var(--cbt-text-primary)] tabular-nums">
                       {ia.difficultyIndex.toFixed(2)}

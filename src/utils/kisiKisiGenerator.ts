@@ -7,6 +7,7 @@ import type {
   CognitiveLevel,
   Exam
 } from '../types';
+import { stripQuestionFormatting } from './questionFormatHelper';
 
 export function formatBentukSoal(tipe: QuestionType): string {
   switch (tipe) {
@@ -28,7 +29,7 @@ export function formatBentukSoal(tipe: QuestionType): string {
 }
 
 export function detectCognitiveLevel(q: Question): CognitiveLevel {
-  const text = `${q.pertanyaan} ${q.kompetensi || ''}`.toLowerCase();
+  const text = `${stripQuestionFormatting(q.pertanyaan)} ${q.kompetensi || ''}`.toLowerCase();
 
   const l3Keywords = [
     'analisis',
@@ -102,7 +103,7 @@ export function detectCognitiveLevel(q: Question): CognitiveLevel {
 }
 
 function extractCleanSnippet(text: string, maxLength = 95): string {
-  const cleaned = text
+  const cleaned = stripQuestionFormatting(text)
     .replace(/\r?\n+/g, ' ')
     .replace(/\(Pilihlah.*?\)/gi, '')
     .replace(/\(Tuliskan.*?\)/gi, '')
@@ -119,7 +120,7 @@ function extractCleanSnippet(text: string, maxLength = 95): string {
 }
 
 function getActionVerb(level: CognitiveLevel, q: Question): string {
-  const lower = q.pertanyaan.toLowerCase();
+  const lower = stripQuestionFormatting(q.pertanyaan).toLowerCase();
   if (level === 'L3 (C4-C6)') {
     if (lower.includes('maksimum') || lower.includes('minimum') || lower.includes('model')) {
       return 'memodelkan masalah dan memecahkan nilai optimum';

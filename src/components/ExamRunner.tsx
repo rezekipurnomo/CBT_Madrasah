@@ -6,7 +6,8 @@ import { useServiceWorkerStatus } from '../hooks/useOnlineStatus';
 import { refreshSwBgSyncStatus, requestSwBgSyncFlush } from '../utils/pwaService';
 import { sanitizeImageSrc } from '../utils/imageUploadHelper';
 import { ImageZoomModal } from './ImageZoomModal';
-import { QuestionContentRenderer } from './QuestionContentRenderer';
+import { QuestionContentRenderer, FormattedQuestionText } from './QuestionContentRenderer';
+import { stripQuestionFormatting } from '../utils/questionFormatHelper';
 import { QRCodeDisplay } from './QRCodeDisplay';
 import { ThemeSwitcher } from './ThemeSwitcher';
 import confetti from 'canvas-confetti';
@@ -847,12 +848,27 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit, o
 
   const displayedMatchingOptions = useMemo(() => {
     if (!currentQuestion) return [];
+    let rawList: string[] = [];
     if (currentQuestion.shuffledMatches && currentQuestion.shuffledMatches.length > 0) {
-      return currentQuestion.shuffledMatches;
+      rawList = currentQuestion.shuffledMatches;
+    } else {
+      const fromSess = session?.matchingOptionsOrder?.[currentQuestion.id];
+      if (fromSess && fromSess.length > 0) {
+        rawList = fromSess;
+      } else {
+        rawList = (currentQuestion.matchingPairs || []).map(p => p.match);
+      }
     }
-    const fromSess = session?.matchingOptionsOrder?.[currentQuestion.id];
-    if (fromSess && fromSess.length > 0) return fromSess;
-    return (currentQuestion.matchingPairs || []).map(p => p.match).filter(Boolean);
+    const seen = new Set<string>();
+    const clean: string[] = [];
+    for (const item of rawList) {
+      const trimmed = String(item || '').trim();
+      if (trimmed && !seen.has(trimmed)) {
+        seen.add(trimmed);
+        clean.push(trimmed);
+      }
+    }
+    return clean;
   }, [currentQuestion, session?.matchingOptionsOrder]);
 
   const handleSelectPGOption = (optionId: string) => {
@@ -894,11 +910,17 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit, o
 
   const handleMatchingChange = (premiseId: string, matchValue: string) => {
     if (!currentQuestion) return;
-    const prevObj = (typeof currentAnswer?.jawaban === 'object' && currentAnswer?.jawaban !== null) ? currentAnswer.jawaban : {};
-    const updatedObj = {
-      ...prevObj,
-      [premiseId]: matchValue
-    };
+    const rawPrev = currentAnswer?.jawaban;
+    const prevObj: Record<string, string> =
+      rawPrev && typeof rawPrev === 'object' && !Array.isArray(rawPrev)
+        ? { ...(rawPrev as Record<string, string>) }
+        : {};
+    const updatedObj: Record<string, string> = { ...prevObj };
+    if (matchValue.trim() === '') {
+      delete updatedObj[premiseId];
+    } else {
+      updatedObj[premiseId] = matchValue;
+    }
     saveStudentAnswer(sessionId, currentQuestion.id, updatedObj);
     setSaveStatus('Tersimpan');
     setSaveTime(new Date().toLocaleTimeString('id-ID'));
@@ -1356,7 +1378,9 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit, o
                           </span>
                           <div className="flex-1 min-w-0 space-y-2">
                             {opt.text && (
-                              <span className={`block pt-0.5 sm:pt-1 ${getFontSizeClass()}`}>{opt.text}</span>
+                              <span className={`block pt-0.5 sm:pt-1 ${getFontSizeClass()}`}>
+                                <FormattedQuestionText text={opt.text} />
+                              </span>
                             )}
                             {safeOptImg && (
                               <img
@@ -1405,7 +1429,9 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit, o
                           </div>
                           <div className="flex-1 min-w-0 space-y-2">
                             {opt.text && (
-                              <span className={`block pt-0.5 ${getFontSizeClass()}`}>{opt.text}</span>
+                              <span className={`block pt-0.5 ${getFontSizeClass()}`}>
+                                <FormattedQuestionText text={opt.text} />
+                              </span>
                             )}
                             {safeOptImg && (
                               <img
@@ -1482,7 +1508,7 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit, o
                                       {idx + 1}
                                     </td>
                                     <td className={`p-2.5 sm:p-3 text-[var(--cbt-text-primary)] ${getFontSizeClass()}`}>
-                                      {stmt.statement}
+                                      <FormattedQuestionText text={stmt.statement} />
                                     </td>
                                     <td className="p-1.5 sm:p-2 text-center">
                                       <label
@@ -1542,42 +1568,161 @@ export const ExamRunner: React.FC<ExamRunnerProps> = ({ examId, token, onExit, o
                 })()}
 
                 {/* 4. Menjodohkan (Matching Premise to Target Match) */}
-                {currentQuestion.tipe === 'menjodohkan' && (
-                  <div className="space-y-3">
-                    <div className="text-xs text-[var(--cbt-text-muted)] italic mb-2">
-                      * Pilih pasangan rumus / definisi yang tepat pada setiap premis:
-                    </div>
-                    <div className="space-y-2.5">
-                      {currentQuestion.matchingPairs?.map((pair, idx) => {
-                        const selectedVal = currentAnswer?.jawaban?.[pair.id] || '';
-                        return (
-                          <div
-                            key={pair.id}
-                            className="p-3 sm:p-3.5 bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)] rounded-xl grid grid-cols-1 sm:grid-cols-12 gap-2.5 sm:gap-3 items-center"
-                          >
-                            <div className="sm:col-span-6 font-semibold text-[var(--cbt-text-primary)] text-xs sm:text-sm">
-                              {idx + 1}. {pair.premise}
-                            </div>
-                            <div className="sm:col-span-6">
-                              <select
-                                value={selectedVal}
-                                onChange={e => handleMatchingChange(pair.id, e.target.value)}
-                                className="w-full px-3 py-2.5 text-xs sm:text-sm bg-[var(--cbt-bg-card)] border border-[var(--cbt-border-strong)] text-[var(--cbt-text-primary)] rounded-lg focus:border-[var(--cbt-accent)] focus:outline-none"
-                              >
-                                <option value="">-- Pilih Pasangan Jawaban --</option>
-                                {displayedMatchingOptions.map((opt, oIdx) => (
-                                  <option key={oIdx} value={opt}>
-                                    {opt}
-                                  </option>
-                                ))}
-                              </select>
-                            </div>
+                {currentQuestion.tipe === 'menjodohkan' && (() => {
+                  const pairs = (currentQuestion.matchingPairs || []).filter(
+                    p => String(p.premise || '').trim().length > 0
+                  );
+                  const matchMap: Record<string, string> =
+                    currentAnswer?.jawaban &&
+                    typeof currentAnswer.jawaban === 'object' &&
+                    !Array.isArray(currentAnswer.jawaban)
+                      ? (currentAnswer.jawaban as Record<string, string>)
+                      : {};
+                  const matchedPairCount = pairs.filter(
+                    p => typeof matchMap[p.id] === 'string' && matchMap[p.id].trim().length > 0
+                  ).length;
+                  const totalPairCount = pairs.length;
+                  const isPartialMatching = matchedPairCount > 0 && matchedPairCount < totalPairCount;
+
+                  if (totalPairCount > 0) {
+                    return (
+                      <div className="space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="text-xs text-[var(--cbt-text-muted)] italic">
+                            * Pilih pasangan jawaban yang tepat pada setiap premis:
                           </div>
-                        );
-                      })}
+                          <span
+                            className={`px-2.5 py-0.5 rounded-lg text-[11px] font-bold border font-mono ${
+                              matchedPairCount === totalPairCount
+                                ? 'bg-[var(--cbt-accent-soft)] text-[var(--cbt-accent-text)] border-[var(--cbt-accent-border)]'
+                                : matchedPairCount > 0
+                                ? 'bg-[var(--cbt-amber-bg)] text-[var(--cbt-amber-text)] border-[var(--cbt-amber-border)]'
+                                : 'bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-muted)] border-[var(--cbt-border)]'
+                            }`}
+                          >
+                            Terpilih: {matchedPairCount}/{totalPairCount} pasangan
+                          </span>
+                        </div>
+
+                        <div className="space-y-2.5">
+                          {pairs.map((pair, idx) => {
+                            const selectedVal =
+                              typeof matchMap[pair.id] === 'string' ? matchMap[pair.id] : '';
+                            const isPairSelected = selectedVal.trim().length > 0;
+                            const hasLegacySelection =
+                              isPairSelected && !displayedMatchingOptions.includes(selectedVal);
+                            return (
+                              <div
+                                key={`${currentQuestion.id}-${pair.id}-${idx}`}
+                                className={`p-3 sm:p-3.5 rounded-xl border grid grid-cols-1 sm:grid-cols-12 gap-2.5 sm:gap-3 items-center transition-colors ${
+                                  isPairSelected
+                                    ? 'bg-[var(--cbt-accent-soft)]/40 border-[var(--cbt-accent-border)]'
+                                    : 'bg-[var(--cbt-bg-subtle)] border-[var(--cbt-border)]'
+                                }`}
+                              >
+                                <div className="sm:col-span-6 font-semibold text-[var(--cbt-text-primary)] text-xs sm:text-sm flex items-start gap-2">
+                                  <span className="font-mono text-[var(--cbt-text-muted)] shrink-0">
+                                    {idx + 1}.
+                                  </span>
+                                  <span className="break-words">
+                                    <FormattedQuestionText text={pair.premise} />
+                                  </span>
+                                </div>
+                                <div className="sm:col-span-6">
+                                  <select
+                                    value={selectedVal}
+                                    onChange={e => handleMatchingChange(pair.id, e.target.value)}
+                                    className={`w-full px-3 py-2.5 text-xs sm:text-sm bg-[var(--cbt-bg-card)] border rounded-lg focus:border-[var(--cbt-accent)] focus:outline-none ${
+                                      isPairSelected
+                                        ? 'border-[var(--cbt-accent)] text-[var(--cbt-text-primary)] font-semibold'
+                                        : 'border-[var(--cbt-border-strong)] text-[var(--cbt-text-primary)]'
+                                    }`}
+                                  >
+                                    <option value="">-- Pilih Pasangan Jawaban --</option>
+                                    {hasLegacySelection && (
+                                      <option value={selectedVal}>{stripQuestionFormatting(selectedVal)}</option>
+                                    )}
+                                    {displayedMatchingOptions.map((opt, oIdx) => (
+                                      <option key={`${oIdx}-${opt}`} value={opt}>
+                                        {stripQuestionFormatting(opt)}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        {isPartialMatching && (
+                          <div className="text-[11px] font-semibold text-[var(--cbt-amber-text)] bg-[var(--cbt-amber-bg)] border border-[var(--cbt-amber-border)] px-3 py-2 rounded-xl">
+                            Perhatian: Masih ada {totalPairCount - matchedPairCount} premis yang belum dipasangkan. Lengkapi seluruh pasangan agar butir soal ini tercatat sudah dijawab.
+                          </div>
+                        )}
+                      </div>
+                    );
+                  }
+
+                  if (displayedOptions.length > 0) {
+                    return (
+                      <div className="space-y-3">
+                        <div className="text-xs text-[var(--cbt-text-muted)] italic">
+                          * Pilih pasangan jawaban yang paling tepat untuk pernyataan di atas:
+                        </div>
+                        <div className="space-y-2.5">
+                          {displayedOptions.map((opt, oIdx) => {
+                            const isSelected = currentAnswer?.jawaban === opt.id;
+                            const displayLetter = String.fromCharCode(65 + oIdx);
+                            const safeOptImg = sanitizeImageSrc(opt.image);
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => handleSelectPGOption(opt.id)}
+                                className={`w-full text-left p-3.5 sm:p-4 rounded-xl border transition-all flex items-start space-x-3.5 group cursor-pointer ${
+                                  isSelected
+                                    ? 'bg-[var(--cbt-accent-soft)] border-[var(--cbt-accent)] text-[var(--cbt-text-primary)] shadow-sm ring-1 ring-[var(--cbt-accent)]'
+                                    : 'bg-[var(--cbt-bg-subtle)] hover:bg-[var(--cbt-bg-elevated)] border-[var(--cbt-border)] text-[var(--cbt-text-body)]'
+                                }`}
+                              >
+                                <div
+                                  className={`w-8 h-8 rounded-lg flex items-center justify-center text-sm font-bold shrink-0 border transition-all ${
+                                    isSelected
+                                      ? 'bg-[var(--cbt-accent)] text-white border-[var(--cbt-accent)] shadow-xs'
+                                      : 'bg-[var(--cbt-bg-card)] text-[var(--cbt-text-secondary)] border-[var(--cbt-border-strong)] group-hover:border-[var(--cbt-accent)] group-hover:text-[var(--cbt-accent-text)]'
+                                  }`}
+                                >
+                                  {displayLetter}
+                                </div>
+                                <div className="flex-1 min-w-0 space-y-2">
+                                  {opt.text && (
+                                    <span className={`block pt-0.5 ${getFontSizeClass()}`}>
+                                      <FormattedQuestionText text={opt.text} />
+                                    </span>
+                                  )}
+                                  {safeOptImg && (
+                                    <img
+                                      src={safeOptImg}
+                                      alt={`Pasangan ${displayLetter}`}
+                                      referrerPolicy="no-referrer"
+                                      className="max-h-44 w-auto max-w-full object-contain rounded-lg border border-[var(--cbt-border)] bg-[var(--cbt-bg-card)]"
+                                    />
+                                  )}
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  }
+
+                  return (
+                    <div className="p-4 rounded-xl bg-[var(--cbt-amber-bg)] border border-[var(--cbt-amber-border)] text-xs font-medium text-[var(--cbt-amber-text)]">
+                      Daftar pasangan untuk soal Menjodohkan ini belum tersedia pada bank soal. Hubungi pengawas ujian.
                     </div>
-                  </div>
-                )}
+                  );
+                })()}
 
                 {/* 5. Isian Singkat */}
                 {currentQuestion.tipe === 'isian_singkat' && (
