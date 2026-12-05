@@ -1,6 +1,7 @@
 import * as XLSX from 'xlsx';
 import { Student, Teacher, Question, Exam, ExamResult, QuestionOption, KisiKisi, Subject, User, MadrasahProfile } from '../types';
 import type { StudentAttendanceInfo } from './attendanceHelper';
+import type { StudentAllSubjectsRecap } from './studentRecapHelper';
 import { stripQuestionFormatting } from './questionFormatHelper';
 
 export function exportStudentsToExcel(students: Student[], filename = 'Data_Siswa_CBT.xlsx') {
@@ -1580,4 +1581,146 @@ export async function parseAndValidateStudentAnswerFile(
   }
   const buffer = await file.arrayBuffer();
   return parseAndValidateStudentAnswerSheet(buffer, file.name, ctx);
+}
+
+export function exportStudentAllSubjectsToExcel(params: {
+  recap: StudentAllSubjectsRecap;
+  madrasah: MadrasahProfile;
+  classLabel: string;
+  examTypeLabel: string;
+}) {
+  const { recap, madrasah, classLabel, examTypeLabel } = params;
+  const { subjectColumns, filteredRows, summary } = recap;
+
+  const subjectHeaders = subjectColumns.map((col) =>
+    col.kode ? `${col.name} (${col.kode})` : col.name
+  );
+
+  const headerRows: (string | number)[][] = [
+    ['REKAPITULASI NILAI PER SISWA (SEMUA MATA PELAJARAN)'],
+    [madrasah.namaMadrasah.toUpperCase()],
+    ['Cakupan Kelas', classLabel, '', 'Jenis Ujian', examTypeLabel],
+    [
+      'Total Siswa',
+      `${filteredRows.length} Siswa`,
+      '',
+      'Rata-Rata Kolektif',
+      summary.collectiveAverage
+    ],
+    [],
+    [
+      'Peringkat',
+      'NIS',
+      'NISN',
+      'Nama Siswa',
+      'Kelas',
+      ...subjectHeaders,
+      'Mapel Dinilai',
+      'Total Nilai',
+      'Rata-Rata',
+      'Status Ketuntasan'
+    ]
+  ];
+
+  const dataRows = filteredRows.map((row) => [
+    row.rank ?? '-',
+    row.nis,
+    row.nisn,
+    row.studentName,
+    row.namaKelas,
+    ...subjectColumns.map((col) => {
+      const val = row.cellsBySubject[col.key]?.score;
+      return val !== null && val !== undefined ? val : '-';
+    }),
+    `${row.subjectsTaken}/${row.totalSubjects}`,
+    row.subjectsTaken > 0 ? row.totalScore : '-',
+    row.subjectsTaken > 0 ? row.averageScore : '-',
+    row.subjectsTaken === 0
+      ? 'Belum Ada Nilai'
+      : row.allPassed
+      ? 'Tuntas Semua'
+      : `Remedial (${row.remedialCount} Mapel)`
+  ]);
+
+  const footerAvgRow: (string | number)[] = [
+    '',
+    '',
+    '',
+    'Rata-Rata Per Mata Pelajaran',
+    '',
+    ...subjectColumns.map((col) => {
+      const avg = summary.subjectAverages[col.key];
+      return avg !== null && avg !== undefined ? avg : '-';
+    }),
+    '',
+    '',
+    summary.collectiveAverage,
+    `${summary.allPassedCount} Tuntas Semua`
+  ];
+
+  const wsMatrix = XLSX.utils.aoa_to_sheet([...headerRows, ...dataRows, [], footerAvgRow]);
+  const totalCols = 9 + subjectColumns.length;
+  wsMatrix['!merges'] = [
+    { s: { r: 0, c: 0 }, e: { r: 0, c: Math.max(5, totalCols - 1) } },
+    { s: { r: 1, c: 0 }, e: { r: 1, c: Math.max(5, totalCols - 1) } }
+  ];
+  wsMatrix['!cols'] = [
+    { wch: 10 },
+    { wch: 13 },
+    { wch: 14 },
+    { wch: 28 },
+    { wch: 12 },
+    ...subjectColumns.map((c) => ({ wch: Math.max(14, Math.min(24, c.name.length + 4)) })),
+    { wch: 13 },
+    { wch: 12 },
+    { wch: 12 },
+    { wch: 20 }
+  ];
+
+  // Sheet 2: Rincian Nilai Per Ujian per Siswa
+  const detailRows: Record<string, string | number>[] = [];
+  filteredRows.forEach((row) => {
+    row.allResults.forEach((res) => {
+      detailRows.push({
+        NISN: row.nisn,
+        'Nama Siswa': row.studentName,
+        Kelas: row.namaKelas,
+        'Mata Pelajaran': res.subjectName,
+        'Nama Ujian': res.examName,
+        'Nilai PG': res.nilaiObjektif,
+        'Nilai Essay': res.nilaiEssay,
+        'Nilai Akhir': res.nilaiAkhir,
+        KKM: res.kkm,
+        Status: res.statusLulus,
+        'Waktu Selesai': res.finishedAt
+      });
+    });
+  });
+
+  const wsDetail = XLSX.utils.json_to_sheet(
+    detailRows.length > 0
+      ? detailRows
+      : [{ Info: 'Belum ada hasil ujian yang tersimpan pada filter terpilih.' }]
+  );
+  wsDetail['!cols'] = [
+    { wch: 14 },
+    { wch: 26 },
+    { wch: 12 },
+    { wch: 24 },
+    { wch: 28 },
+    { wch: 10 },
+    { wch: 11 },
+    { wch: 11 },
+    { wch: 8 },
+    { wch: 14 },
+    { wch: 20 }
+  ];
+
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, wsMatrix, 'Rekap Semua Mapel');
+  XLSX.utils.book_append_sheet(wb, wsDetail, 'Rincian Nilai');
+
+  const safeClass = classLabel.replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'Semua_Kelas';
+  const safeType = examTypeLabel.replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'Semua_Ujian';
+  XLSX.writeFile(wb, `Rekap_Nilai_Per_Siswa_${safeClass}_${safeType}.xlsx`);
 }

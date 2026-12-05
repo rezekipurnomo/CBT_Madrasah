@@ -1,26 +1,33 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useCBT } from '../context/CBTContext';
-import { ExamResult, ExamSession, Question } from '../types';
+import { ExamResult, ExamSession, ExamType } from '../types';
 import { calculateItemAnalysis } from '../utils/analysisHelper';
-import { exportResultsToExcel } from '../utils/excelHelper';
-import { generateRekapNilaiPDF } from '../utils/pdfGenerator';
+import { exportResultsToExcel, exportStudentAllSubjectsToExcel } from '../utils/excelHelper';
+import {
+  generateRekapNilaiPDF,
+  generateRekapAllSubjectsPDF,
+  generateStudentTranscriptPDF
+} from '../utils/pdfGenerator';
+import {
+  buildStudentAllSubjectsRecap,
+  type StudentAllSubjectsRow
+} from '../utils/studentRecapHelper';
 import { QuestionContentRenderer } from './QuestionContentRenderer';
 import { stripQuestionFormatting } from '../utils/questionFormatHelper';
 import {
   BarChart3,
-  Award,
-  CheckCircle2,
-  AlertCircle,
   FileSpreadsheet,
   FileText,
   Search,
-  Check,
   Edit,
-  Sparkles,
-  TrendingUp,
-  Download,
   Filter,
   RefreshCw,
+  Eye,
+  Users,
+  BookOpen,
+  Award,
+  CheckCircle2,
+  AlertCircle,
   X
 } from 'lucide-react';
 
@@ -29,6 +36,7 @@ export const GradingAndAnalysis: React.FC = () => {
     currentUser,
     exams,
     classes,
+    subjects,
     students,
     examResults,
     examSessions,
@@ -42,9 +50,17 @@ export const GradingAndAnalysis: React.FC = () => {
 
   const [selectedExamId, setSelectedExamId] = useState<string>(exams[0]?.id || '');
   const [selectedClass, setSelectedClass] = useState<string>('all');
-  const [activeTab, setActiveTab] = useState<'rekap' | 'essay' | 'analisis'>('rekap');
+  const [activeTab, setActiveTab] = useState<'rekap' | 'rekap_siswa' | 'essay' | 'analisis'>('rekap');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [isReconciling, setIsReconciling] = useState<boolean>(false);
+
+  // State for Cross-Subject Student Recap ("Rekap Per Siswa - Semua Mapel")
+  const [allSubjClass, setAllSubjClass] = useState<string>('all');
+  const [allSubjExamType, setAllSubjExamType] = useState<string>('all');
+  const [allSubjScope, setAllSubjScope] = useState<'active_or_tested' | 'tested_only'>('active_or_tested');
+  const [allSubjOnlyScored, setAllSubjOnlyScored] = useState<boolean>(false);
+  const [allSubjSearch, setAllSubjSearch] = useState<string>('');
+  const [selectedStudentRecapRow, setSelectedStudentRecapRow] = useState<StudentAllSubjectsRow | null>(null);
 
   // Selected Result for Essay Correction
   const [selectedResultId, setSelectedResultId] = useState<string | null>(null);
@@ -213,7 +229,82 @@ export const GradingAndAnalysis: React.FC = () => {
 
   const activeClassLabel = effectiveSelectedClass === 'all' ? 'Seluruh Kelas' : effectiveSelectedClass;
 
+  // Master class options for all-subjects student recap
+  const allSubjClassOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    const add = (name?: string) => {
+      const clean = (name || '').trim();
+      if (!clean || clean === '-') return;
+      const key = clean.toLowerCase();
+      if (!map.has(key)) map.set(key, clean);
+    };
+    classes.forEach(c => add(c.namaKelas));
+    students.forEach(s => add(s.namaKelas));
+    examResults.forEach(r => add(r.namaKelas));
+    return Array.from(map.values()).sort((a, b) => a.localeCompare(b, 'id'));
+  }, [classes, students, examResults]);
+
+  const availableExamTypes = useMemo(() => {
+    const set = new Set<ExamType>();
+    exams.forEach(e => {
+      if (e.jenisUjian) set.add(e.jenisUjian);
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'id'));
+  }, [exams]);
+
+  const effectiveAllSubjClass =
+    allSubjClass === 'all' ||
+    allSubjClassOptions.some(c => c.toLowerCase() === allSubjClass.trim().toLowerCase())
+      ? allSubjClass
+      : 'all';
+
+  const allSubjectsRecap = useMemo(
+    () =>
+      buildStudentAllSubjectsRecap({
+        students,
+        subjects,
+        exams,
+        examResults,
+        selectedClass: effectiveAllSubjClass,
+        selectedExamType: allSubjExamType,
+        subjectScope: allSubjScope,
+        searchQuery: allSubjSearch,
+        onlyWithScores: allSubjOnlyScored
+      }),
+    [
+      students,
+      subjects,
+      exams,
+      examResults,
+      effectiveAllSubjClass,
+      allSubjExamType,
+      allSubjScope,
+      allSubjSearch,
+      allSubjOnlyScored
+    ]
+  );
+
+  const allSubjClassLabel =
+    effectiveAllSubjClass === 'all' ? 'Seluruh Kelas' : `Kelas ${effectiveAllSubjClass}`;
+  const allSubjExamTypeLabel =
+    allSubjExamType === 'all' ? 'Semua Jenis Ujian' : allSubjExamType;
+
   const handleExportExcel = () => {
+    if (activeTab === 'rekap_siswa') {
+      if (allSubjectsRecap.filteredRows.length === 0) {
+        showToast(`Belum ada data siswa untuk ${allSubjClassLabel}.`, 'warning');
+        return;
+      }
+      exportStudentAllSubjectsToExcel({
+        recap: allSubjectsRecap,
+        madrasah,
+        classLabel: allSubjClassLabel,
+        examTypeLabel: allSubjExamTypeLabel
+      });
+      showToast(`Rekap Nilai Semua Mapel Excel (${allSubjClassLabel}) berhasil diexport!`, 'success');
+      return;
+    }
+
     if (!activeExam) return;
     if (classScopedResults.length === 0) {
       showToast(`Belum ada data nilai siswa untuk ${activeClassLabel}.`, 'warning');
@@ -224,6 +315,21 @@ export const GradingAndAnalysis: React.FC = () => {
   };
 
   const handleExportPDF = () => {
+    if (activeTab === 'rekap_siswa') {
+      if (allSubjectsRecap.filteredRows.length === 0) {
+        showToast(`Belum ada data siswa untuk ${allSubjClassLabel}.`, 'warning');
+        return;
+      }
+      generateRekapAllSubjectsPDF({
+        recap: allSubjectsRecap,
+        madrasah,
+        classLabel: allSubjClassLabel,
+        examTypeLabel: allSubjExamTypeLabel
+      });
+      showToast(`PDF Rekap Nilai Semua Mapel (${allSubjClassLabel}) berhasil di-generate!`, 'success');
+      return;
+    }
+
     if (!activeExam) return;
     if (classScopedResults.length === 0) {
       showToast(`Belum ada data nilai siswa untuk ${activeClassLabel}.`, 'warning');
@@ -249,37 +355,71 @@ export const GradingAndAnalysis: React.FC = () => {
           </div>
         </div>
 
-        {/* Exam & Class Pickers */}
+        {/* Exam / Scope Pickers */}
         <div className="flex flex-wrap items-center gap-2">
-          <select
-            value={activeExam?.id || selectedExamId}
-            onChange={e => {
-              setSelectedExamId(e.target.value);
-              setSelectedClass('all');
-            }}
-            className="px-3 py-2 text-xs font-bold bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] rounded-xl focus:border-[var(--cbt-accent)] focus:outline-none"
-            aria-label="Pilih Ujian"
-          >
-            {exams.map(e => (
-              <option key={e.id} value={e.id}>
-                {e.namaUjian} ({e.subjectName})
-              </option>
-            ))}
-          </select>
+          {activeTab === 'rekap_siswa' ? (
+            <>
+              <select
+                value={allSubjExamType}
+                onChange={e => setAllSubjExamType(e.target.value)}
+                className="px-3 py-2 text-xs font-bold bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] rounded-xl focus:border-[var(--cbt-accent)] focus:outline-none"
+                aria-label="Filter Jenis Ujian Semua Mapel"
+              >
+                <option value="all">Semua Jenis Ujian</option>
+                {availableExamTypes.map(typeName => (
+                  <option key={typeName} value={typeName}>
+                    {typeName}
+                  </option>
+                ))}
+              </select>
 
-          <select
-            value={effectiveSelectedClass}
-            onChange={e => setSelectedClass(e.target.value)}
-            className="px-3 py-2 text-xs font-bold bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] rounded-xl focus:border-[var(--cbt-accent)] focus:outline-none"
-            aria-label="Pilih Kelas Rekap Nilai"
-          >
-            <option value="all">Seluruh Kelas</option>
-            {classOptions.map(className => (
-              <option key={className} value={className}>
-                Kelas {className}
-              </option>
-            ))}
-          </select>
+              <select
+                value={effectiveAllSubjClass}
+                onChange={e => setAllSubjClass(e.target.value)}
+                className="px-3 py-2 text-xs font-bold bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] rounded-xl focus:border-[var(--cbt-accent)] focus:outline-none"
+                aria-label="Filter Kelas Rekap Semua Mapel"
+              >
+                <option value="all">Seluruh Kelas</option>
+                {allSubjClassOptions.map(className => (
+                  <option key={className} value={className}>
+                    Kelas {className}
+                  </option>
+                ))}
+              </select>
+            </>
+          ) : (
+            <>
+              <select
+                value={activeExam?.id || selectedExamId}
+                onChange={e => {
+                  setSelectedExamId(e.target.value);
+                  setSelectedClass('all');
+                }}
+                className="px-3 py-2 text-xs font-bold bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] rounded-xl focus:border-[var(--cbt-accent)] focus:outline-none"
+                aria-label="Pilih Ujian"
+              >
+                {exams.map(e => (
+                  <option key={e.id} value={e.id}>
+                    {e.namaUjian} ({e.subjectName})
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={effectiveSelectedClass}
+                onChange={e => setSelectedClass(e.target.value)}
+                className="px-3 py-2 text-xs font-bold bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] rounded-xl focus:border-[var(--cbt-accent)] focus:outline-none"
+                aria-label="Pilih Kelas Rekap Nilai"
+              >
+                <option value="all">Seluruh Kelas</option>
+                {classOptions.map(className => (
+                  <option key={className} value={className}>
+                    Kelas {className}
+                  </option>
+                ))}
+              </select>
+            </>
+          )}
 
           <button
             type="button"
@@ -294,7 +434,7 @@ export const GradingAndAnalysis: React.FC = () => {
         </div>
       </div>
 
-      {inProgressSessionsCount > 0 && (
+      {activeTab !== 'rekap_siswa' && inProgressSessionsCount > 0 && (
         <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-[var(--cbt-amber-bg)] border border-[var(--cbt-amber-border)] text-xs text-[var(--cbt-amber-text)]">
           <div className="flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0" />
@@ -307,50 +447,110 @@ export const GradingAndAnalysis: React.FC = () => {
       )}
 
       {/* KPI Overview Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-        <div className="bg-[var(--cbt-bg-card)] p-4 rounded-2xl border border-[var(--cbt-border)] shadow-xs">
-          <div className="text-xs text-[var(--cbt-text-muted)] font-medium">Peserta Selesai</div>
-          <div className="text-2xl font-extrabold text-[var(--cbt-text-primary)] mt-1 font-mono tabular-nums">{totalSubmissions} Siswa</div>
-          <div className="text-[11px] text-[var(--cbt-text-muted)] mt-0.5">Terkoreksi otomatis</div>
+      {activeTab === 'rekap_siswa' ? (
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+          <div className="bg-[var(--cbt-bg-card)] p-4 rounded-2xl border border-[var(--cbt-border)] shadow-xs">
+            <div className="text-xs text-[var(--cbt-text-muted)] font-medium">Total Siswa</div>
+            <div className="text-2xl font-extrabold text-[var(--cbt-text-primary)] mt-1 font-mono tabular-nums">
+              {allSubjectsRecap.summary.totalStudents} Siswa
+            </div>
+            <div className="text-[11px] text-[var(--cbt-text-muted)] mt-0.5">
+              {allSubjectsRecap.summary.studentsWithScores} sudah bernilai
+            </div>
+          </div>
+          <div className="bg-[var(--cbt-bg-card)] p-4 rounded-2xl border border-[var(--cbt-border)] shadow-xs">
+            <div className="text-xs text-[var(--cbt-text-muted)] font-medium">Jumlah Mapel</div>
+            <div className="text-2xl font-extrabold text-[var(--cbt-blue-text)] mt-1 font-mono tabular-nums">
+              {allSubjectsRecap.summary.totalSubjects} Mapel
+            </div>
+            <div className="text-[11px] text-[var(--cbt-text-muted)] mt-0.5">{allSubjExamTypeLabel}</div>
+          </div>
+          <div className="bg-[var(--cbt-bg-card)] p-4 rounded-2xl border border-[var(--cbt-border)] shadow-xs">
+            <div className="text-xs text-[var(--cbt-text-muted)] font-medium">Rata-Rata Kolektif</div>
+            <div className="text-2xl font-extrabold text-[var(--cbt-accent-text)] mt-1 font-mono tabular-nums">
+              {allSubjectsRecap.summary.collectiveAverage}
+            </div>
+            <div className="text-[11px] text-[var(--cbt-text-muted)] mt-0.5">{allSubjClassLabel}</div>
+          </div>
+          <div className="bg-[var(--cbt-bg-card)] p-4 rounded-2xl border border-[var(--cbt-border)] shadow-xs">
+            <div className="text-xs text-[var(--cbt-text-muted)] font-medium">Rata-Rata Tertinggi</div>
+            <div className="text-2xl font-extrabold text-[var(--cbt-amber-text)] mt-1 font-mono tabular-nums">
+              {allSubjectsRecap.summary.highestAverage}
+            </div>
+            <div className="text-[11px] text-[var(--cbt-text-muted)] mt-0.5 truncate" title={allSubjectsRecap.summary.highestStudentName}>
+              {allSubjectsRecap.summary.highestStudentName}
+            </div>
+          </div>
+          <div className="bg-[var(--cbt-bg-card)] p-4 rounded-2xl border border-[var(--cbt-border)] shadow-xs">
+            <div className="text-xs text-[var(--cbt-text-muted)] font-medium">Tuntas Semua Mapel</div>
+            <div className="text-2xl font-extrabold text-[var(--cbt-accent-text)] mt-1 font-mono tabular-nums">
+              {allSubjectsRecap.summary.allPassedRate}%
+            </div>
+            <div className="text-[11px] text-[var(--cbt-accent-text)] font-bold mt-0.5">
+              {allSubjectsRecap.summary.allPassedCount} Siswa Tuntas
+            </div>
+          </div>
         </div>
-        <div className="bg-[var(--cbt-bg-card)] p-4 rounded-2xl border border-[var(--cbt-border)] shadow-xs">
-          <div className="text-xs text-[var(--cbt-text-muted)] font-medium">Rata-Rata Nilai</div>
-          <div className="text-2xl font-extrabold text-[var(--cbt-accent-text)] mt-1 font-mono tabular-nums">{avgScore}</div>
-          <div className="text-[11px] text-[var(--cbt-text-muted)] mt-0.5">KKM: {activeExam?.nilaiMinimum || 75}</div>
+      ) : (
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+          <div className="bg-[var(--cbt-bg-card)] p-4 rounded-2xl border border-[var(--cbt-border)] shadow-xs">
+            <div className="text-xs text-[var(--cbt-text-muted)] font-medium">Peserta Selesai</div>
+            <div className="text-2xl font-extrabold text-[var(--cbt-text-primary)] mt-1 font-mono tabular-nums">{totalSubmissions} Siswa</div>
+            <div className="text-[11px] text-[var(--cbt-text-muted)] mt-0.5">Terkoreksi otomatis</div>
+          </div>
+          <div className="bg-[var(--cbt-bg-card)] p-4 rounded-2xl border border-[var(--cbt-border)] shadow-xs">
+            <div className="text-xs text-[var(--cbt-text-muted)] font-medium">Rata-Rata Nilai</div>
+            <div className="text-2xl font-extrabold text-[var(--cbt-accent-text)] mt-1 font-mono tabular-nums">{avgScore}</div>
+            <div className="text-[11px] text-[var(--cbt-text-muted)] mt-0.5">KKM: {activeExam?.nilaiMinimum || 75}</div>
+          </div>
+          <div className="bg-[var(--cbt-bg-card)] p-4 rounded-2xl border border-[var(--cbt-border)] shadow-xs">
+            <div className="text-xs text-[var(--cbt-text-muted)] font-medium">Nilai Tertinggi</div>
+            <div className="text-2xl font-extrabold text-[var(--cbt-blue-text)] mt-1 font-mono tabular-nums">{highestScore}</div>
+            <div className="text-[11px] text-[var(--cbt-text-muted)] mt-0.5">Skor maksimal</div>
+          </div>
+          <div className="bg-[var(--cbt-bg-card)] p-4 rounded-2xl border border-[var(--cbt-border)] shadow-xs">
+            <div className="text-xs text-[var(--cbt-text-muted)] font-medium">Nilai Terendah</div>
+            <div className="text-2xl font-extrabold text-[var(--cbt-amber-text)] mt-1 font-mono tabular-nums">{lowestScore}</div>
+            <div className="text-[11px] text-[var(--cbt-text-muted)] mt-0.5">Skor minimal</div>
+          </div>
+          <div className="bg-[var(--cbt-bg-card)] p-4 rounded-2xl border border-[var(--cbt-border)] shadow-xs">
+            <div className="text-xs text-[var(--cbt-text-muted)] font-medium">Ketuntasan (KKM)</div>
+            <div className="text-2xl font-extrabold text-[var(--cbt-accent-text)] mt-1 font-mono tabular-nums">{passRate}%</div>
+            <div className="text-[11px] text-[var(--cbt-accent-text)] font-bold mt-0.5">{passedCount} Siswa Lulus</div>
+          </div>
         </div>
-        <div className="bg-[var(--cbt-bg-card)] p-4 rounded-2xl border border-[var(--cbt-border)] shadow-xs">
-          <div className="text-xs text-[var(--cbt-text-muted)] font-medium">Nilai Tertinggi</div>
-          <div className="text-2xl font-extrabold text-[var(--cbt-blue-text)] mt-1 font-mono tabular-nums">{highestScore}</div>
-          <div className="text-[11px] text-[var(--cbt-text-muted)] mt-0.5">Skor maksimal</div>
-        </div>
-        <div className="bg-[var(--cbt-bg-card)] p-4 rounded-2xl border border-[var(--cbt-border)] shadow-xs">
-          <div className="text-xs text-[var(--cbt-text-muted)] font-medium">Nilai Terendah</div>
-          <div className="text-2xl font-extrabold text-[var(--cbt-amber-text)] mt-1 font-mono tabular-nums">{lowestScore}</div>
-          <div className="text-[11px] text-[var(--cbt-text-muted)] mt-0.5">Skor minimal</div>
-        </div>
-        <div className="bg-[var(--cbt-bg-card)] p-4 rounded-2xl border border-[var(--cbt-border)] shadow-xs">
-          <div className="text-xs text-[var(--cbt-text-muted)] font-medium">Ketuntasan (KKM)</div>
-          <div className="text-2xl font-extrabold text-[var(--cbt-accent-text)] mt-1 font-mono tabular-nums">{passRate}%</div>
-          <div className="text-[11px] text-[var(--cbt-accent-text)] font-bold mt-0.5">{passedCount} Siswa Lulus</div>
-        </div>
-      </div>
+      )}
 
       {/* Navigation Tabs */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-[var(--cbt-border)] gap-3">
         <div className="flex space-x-2 overflow-x-auto">
           <button
             onClick={() => setActiveTab('rekap')}
-            className={`pb-3 px-3 text-xs font-bold border-b-2 transition-all whitespace-nowrap ${
+            className={`pb-3 px-3 text-xs font-bold border-b-2 transition-all whitespace-nowrap cursor-pointer ${
               activeTab === 'rekap'
                 ? 'border-[var(--cbt-accent)] text-[var(--cbt-accent-text)]'
                 : 'border-transparent text-[var(--cbt-text-muted)] hover:text-[var(--cbt-text-primary)]'
             }`}
           >
-            Daftar Rekap Nilai Siswa
+            Rekap Nilai Per Ujian
+          </button>
+          <button
+            onClick={() => setActiveTab('rekap_siswa')}
+            className={`pb-3 px-3 text-xs font-bold border-b-2 transition-all flex items-center space-x-1.5 whitespace-nowrap cursor-pointer ${
+              activeTab === 'rekap_siswa'
+                ? 'border-[var(--cbt-accent)] text-[var(--cbt-accent-text)]'
+                : 'border-transparent text-[var(--cbt-text-muted)] hover:text-[var(--cbt-text-primary)]'
+            }`}
+          >
+            <Users className="w-3.5 h-3.5" />
+            <span>Rekap Per Siswa (Semua Mapel)</span>
+            <span className="px-2 py-0.5 bg-[var(--cbt-accent-soft)] text-[var(--cbt-accent-text)] border border-[var(--cbt-accent-border)] text-[10px] rounded-full">
+              {allSubjectsRecap.subjectColumns.length} Mapel
+            </span>
           </button>
           <button
             onClick={() => setActiveTab('essay')}
-            className={`pb-3 px-3 text-xs font-bold border-b-2 transition-all flex items-center space-x-1.5 whitespace-nowrap ${
+            className={`pb-3 px-3 text-xs font-bold border-b-2 transition-all flex items-center space-x-1.5 whitespace-nowrap cursor-pointer ${
               activeTab === 'essay'
                 ? 'border-[var(--cbt-accent)] text-[var(--cbt-accent-text)]'
                 : 'border-transparent text-[var(--cbt-text-muted)] hover:text-[var(--cbt-text-primary)]'
@@ -365,13 +565,13 @@ export const GradingAndAnalysis: React.FC = () => {
           </button>
           <button
             onClick={() => setActiveTab('analisis')}
-            className={`pb-3 px-3 text-xs font-bold border-b-2 transition-all whitespace-nowrap ${
+            className={`pb-3 px-3 text-xs font-bold border-b-2 transition-all whitespace-nowrap cursor-pointer ${
               activeTab === 'analisis'
                 ? 'border-[var(--cbt-accent)] text-[var(--cbt-accent-text)]'
                 : 'border-transparent text-[var(--cbt-text-muted)] hover:text-[var(--cbt-text-primary)]'
             }`}
           >
-            Analisis Psikometrik Soal (Daya Pembeda & Kesukaran)
+            Analisis Psikometrik Soal
           </button>
         </div>
 
@@ -569,6 +769,239 @@ export const GradingAndAnalysis: React.FC = () => {
                   </tr>
                 )}
               </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 1B: Rekapitulasi Nilai Per Siswa (Semua Mata Pelajaran) */}
+      {activeTab === 'rekap_siswa' && (
+        <div className="bg-[var(--cbt-bg-card)] p-5 rounded-2xl shadow-xs border border-[var(--cbt-border)] space-y-4">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-bold text-[var(--cbt-text-primary)] flex items-center gap-2">
+                <BookOpen className="w-4 h-4 text-[var(--cbt-accent-text)]" />
+                <span>Rekapitulasi Nilai Per Siswa — Semua Mata Pelajaran</span>
+              </h2>
+              <p className="text-xs text-[var(--cbt-text-secondary)]">
+                Ringkasan nilai seluruh mata pelajaran per peserta didik lengkap dengan peringkat, rata-rata, status KKM, dan detail riwayat ujian.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-[var(--cbt-text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={allSubjSearch}
+                  onChange={e => setAllSubjSearch(e.target.value)}
+                  placeholder="Cari nama / NISN / NIS / kelas..."
+                  className="pl-8 pr-3 py-1.5 text-xs bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] rounded-xl text-[var(--cbt-text-primary)] placeholder-[var(--cbt-text-muted)] focus:outline-none focus:border-[var(--cbt-accent)] w-56"
+                />
+              </div>
+
+              <select
+                value={allSubjScope}
+                onChange={e => setAllSubjScope(e.target.value as 'active_or_tested' | 'tested_only')}
+                className="px-3 py-1.5 text-xs font-semibold bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] rounded-xl focus:border-[var(--cbt-accent)] focus:outline-none"
+                aria-label="Cakupan Kolom Mapel"
+              >
+                <option value="active_or_tested">Semua Mapel Aktif ({allSubjectsRecap.subjectColumns.length})</option>
+                <option value="tested_only">Hanya Mapel yang Diujikan</option>
+              </select>
+
+              <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] text-xs font-semibold text-[var(--cbt-text-secondary)] cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={allSubjOnlyScored}
+                  onChange={e => setAllSubjOnlyScored(e.target.checked)}
+                  className="w-3.5 h-3.5 accent-emerald-600 rounded"
+                />
+                <span>Hanya Sudah Bernilai</span>
+              </label>
+            </div>
+          </div>
+
+          <div className="border border-[var(--cbt-border)] rounded-2xl overflow-hidden overflow-x-auto">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead className="bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-secondary)] font-bold border-b border-[var(--cbt-border)]">
+                <tr>
+                  <th className="p-3 text-center whitespace-nowrap w-[52px] min-w-[52px] max-w-[52px] sticky left-0 bg-[var(--cbt-bg-subtle)] z-10 border-r border-[var(--cbt-border)]">
+                    Rank
+                  </th>
+                  <th className="p-3 whitespace-nowrap min-w-[190px] sticky left-[52px] bg-[var(--cbt-bg-subtle)] z-10 border-r border-[var(--cbt-border)]">
+                    Nama Siswa / NISN
+                  </th>
+                  <th className="p-3 whitespace-nowrap">Kelas</th>
+                  {allSubjectsRecap.subjectColumns.map(col => (
+                    <th
+                      key={col.key}
+                      className="p-3 text-center whitespace-nowrap min-w-[96px]"
+                      title={col.kode ? `${col.name} (${col.kode})` : col.name}
+                    >
+                      <div className="font-bold text-[var(--cbt-text-primary)] max-w-[120px] truncate mx-auto">
+                        {col.name}
+                      </div>
+                      {col.kode && (
+                        <div className="text-[10px] font-mono font-normal text-[var(--cbt-text-muted)]">
+                          {col.kode}
+                        </div>
+                      )}
+                    </th>
+                  ))}
+                  <th className="p-3 text-center whitespace-nowrap bg-[var(--cbt-bg-subtle)] border-l border-[var(--cbt-border)]">
+                    Mapel
+                  </th>
+                  <th className="p-3 text-center whitespace-nowrap">Total</th>
+                  <th className="p-3 text-center whitespace-nowrap">Rata-Rata</th>
+                  <th className="p-3 text-center whitespace-nowrap">Ketuntasan</th>
+                  <th className="p-3 text-center whitespace-nowrap">Detail</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--cbt-border)]">
+                {allSubjectsRecap.filteredRows.length > 0 ? (
+                  allSubjectsRecap.filteredRows.map(row => (
+                    <tr
+                      key={row.studentId}
+                      onClick={() => setSelectedStudentRecapRow(row)}
+                      className="hover:bg-[var(--cbt-bg-subtle)] transition-colors cursor-pointer group"
+                    >
+                      <td className="p-3 text-center font-bold text-[var(--cbt-text-muted)] w-[52px] min-w-[52px] max-w-[52px] sticky left-0 bg-[var(--cbt-bg-card)] group-hover:bg-[var(--cbt-bg-subtle)] border-r border-[var(--cbt-border)]">
+                        {row.rank === 1
+                          ? '🥇'
+                          : row.rank === 2
+                          ? '🥈'
+                          : row.rank === 3
+                          ? '🥉'
+                          : row.rank ?? '-'}
+                      </td>
+                      <td className="p-3 sticky left-[52px] bg-[var(--cbt-bg-card)] group-hover:bg-[var(--cbt-bg-subtle)] border-r border-[var(--cbt-border)]">
+                        <div className="font-bold text-[var(--cbt-text-primary)] truncate max-w-[180px]">
+                          {row.studentName}
+                        </div>
+                        <div className="text-[10px] text-[var(--cbt-text-muted)] font-mono">
+                          NISN: {row.nisn}
+                        </div>
+                      </td>
+                      <td className="p-3 font-semibold text-[var(--cbt-text-body)] whitespace-nowrap">
+                        {row.namaKelas}
+                      </td>
+                      {allSubjectsRecap.subjectColumns.map(col => {
+                        const cell = row.cellsBySubject[col.key];
+                        const hasScore = cell && cell.score !== null;
+                        return (
+                          <td
+                            key={col.key}
+                            className="p-3 text-center font-mono tabular-nums"
+                            title={
+                              hasScore
+                                ? cell.results.map(r => `${r.examName}: ${r.nilaiAkhir} (KKM ${r.kkm})`).join('\n')
+                                : 'Belum mengikuti ujian'
+                            }
+                          >
+                            {hasScore ? (
+                              <div className="inline-flex flex-col items-center">
+                                <span
+                                  className={`px-2 py-0.5 rounded-md font-bold text-xs ${
+                                    cell.passed
+                                      ? 'text-[var(--cbt-accent-text)] bg-[var(--cbt-accent-soft)]'
+                                      : 'text-[var(--cbt-rose-text)] bg-[var(--cbt-rose-bg)]'
+                                  }`}
+                                >
+                                  {cell.score}
+                                </span>
+                                {cell.examCount > 1 && (
+                                  <span className="text-[9px] text-[var(--cbt-text-muted)] mt-0.5">
+                                    ({cell.examCount}x ujian)
+                                  </span>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="text-[var(--cbt-text-muted)]">-</span>
+                            )}
+                          </td>
+                        );
+                      })}
+                      <td className="p-3 text-center font-mono text-[var(--cbt-text-secondary)] border-l border-[var(--cbt-border)] tabular-nums">
+                        {row.subjectsTaken}/{row.totalSubjects}
+                      </td>
+                      <td className="p-3 text-center font-mono font-bold text-[var(--cbt-text-primary)] tabular-nums">
+                        {row.subjectsTaken > 0 ? row.totalScore : '-'}
+                      </td>
+                      <td className="p-3 text-center font-mono font-extrabold text-sm text-[var(--cbt-accent-text)] tabular-nums">
+                        {row.subjectsTaken > 0 ? row.averageScore : '-'}
+                      </td>
+                      <td className="p-3 text-center whitespace-nowrap">
+                        {row.subjectsTaken === 0 ? (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-muted)] border border-[var(--cbt-border)]">
+                            Belum Ada Nilai
+                          </span>
+                        ) : row.allPassed ? (
+                          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[var(--cbt-accent-soft)] text-[var(--cbt-accent-text)] border border-[var(--cbt-accent-border)]">
+                            Tuntas Semua
+                          </span>
+                        ) : (
+                          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[var(--cbt-rose-bg)] text-[var(--cbt-rose-text)] border border-[var(--cbt-rose-border)]">
+                            Remedial ({row.remedialCount})
+                          </span>
+                        )}
+                      </td>
+                      <td className="p-3 text-center">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedStudentRecapRow(row);
+                          }}
+                          className="p-1.5 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-accent-text)] hover:bg-[var(--cbt-bg-elevated)] rounded-lg transition-colors cursor-pointer"
+                          title="Lihat Rincian Nilai Semua Mapel Siswa"
+                        >
+                          <Eye className="w-4 h-4" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                ) : (
+                  <tr>
+                    <td
+                      colSpan={8 + allSubjectsRecap.subjectColumns.length}
+                      className="p-8 text-center text-[var(--cbt-text-muted)]"
+                    >
+                      Tidak ada data siswa yang sesuai dengan filter terpilih.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+              {allSubjectsRecap.filteredRows.length > 0 && (
+                <tfoot className="bg-[var(--cbt-bg-subtle)] border-t-2 border-[var(--cbt-border-strong)] font-bold text-xs">
+                  <tr>
+                    <td colSpan={3} className="p-3 text-[var(--cbt-text-primary)] whitespace-nowrap">
+                      Rata-Rata Kelas per Mata Pelajaran
+                    </td>
+                    {allSubjectsRecap.subjectColumns.map(col => {
+                      const avg = allSubjectsRecap.summary.subjectAverages[col.key];
+                      return (
+                        <td
+                          key={col.key}
+                          className="p-3 text-center font-mono text-[var(--cbt-accent-text)] tabular-nums"
+                        >
+                          {avg !== null && avg !== undefined ? avg : '-'}
+                        </td>
+                      );
+                    })}
+                    <td className="p-3 text-center font-mono text-[var(--cbt-text-muted)] border-l border-[var(--cbt-border)]">
+                      -
+                    </td>
+                    <td className="p-3 text-center font-mono text-[var(--cbt-text-muted)]">-</td>
+                    <td className="p-3 text-center font-mono text-[var(--cbt-accent-text)] tabular-nums">
+                      {allSubjectsRecap.summary.collectiveAverage}
+                    </td>
+                    <td colSpan={2} className="p-3 text-center text-[11px] text-[var(--cbt-text-secondary)]">
+                      {allSubjectsRecap.summary.allPassedCount} Tuntas
+                    </td>
+                  </tr>
+                </tfoot>
+              )}
             </table>
           </div>
         </div>
@@ -797,6 +1230,168 @@ export const GradingAndAnalysis: React.FC = () => {
                 ))}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Detail Rekapitulasi Nilai Per Siswa */}
+      {selectedStudentRecapRow && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150">
+          <div className="bg-[var(--cbt-bg-card)] border border-[var(--cbt-border-strong)] rounded-2xl shadow-2xl w-full max-w-3xl max-h-[88vh] flex flex-col overflow-hidden text-[var(--cbt-text-body)]">
+            <div className="p-5 border-b border-[var(--cbt-border)] bg-[var(--cbt-bg-shell)] flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="p-2.5 rounded-xl bg-[var(--cbt-accent-soft)] text-[var(--cbt-accent-text)] border border-[var(--cbt-accent-border)]">
+                  <Award className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-[var(--cbt-text-primary)]">
+                    Transkrip &amp; Rekap Nilai: {selectedStudentRecapRow.studentName}
+                  </h3>
+                  <p className="text-xs text-[var(--cbt-text-muted)] font-mono">
+                    NIS: {selectedStudentRecapRow.nis} • NISN: {selectedStudentRecapRow.nisn} • Kelas: {selectedStudentRecapRow.namaKelas}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedStudentRecapRow(null)}
+                className="p-2 rounded-xl text-[var(--cbt-text-muted)] hover:text-[var(--cbt-text-primary)] hover:bg-[var(--cbt-bg-elevated)]"
+                aria-label="Tutup detail nilai siswa"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-4 flex-1">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                <div className="p-3 rounded-xl bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)]">
+                  <div className="text-[11px] text-[var(--cbt-text-muted)]">Peringkat</div>
+                  <div className="text-lg font-extrabold font-mono text-[var(--cbt-text-primary)] mt-0.5">
+                    {selectedStudentRecapRow.rank ? `#${selectedStudentRecapRow.rank}` : '-'}
+                  </div>
+                </div>
+                <div className="p-3 rounded-xl bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)]">
+                  <div className="text-[11px] text-[var(--cbt-text-muted)]">Mapel Dinilai</div>
+                  <div className="text-lg font-extrabold font-mono text-[var(--cbt-blue-text)] mt-0.5">
+                    {selectedStudentRecapRow.subjectsTaken} / {selectedStudentRecapRow.totalSubjects}
+                  </div>
+                </div>
+                <div className="p-3 rounded-xl bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)]">
+                  <div className="text-[11px] text-[var(--cbt-text-muted)]">Total Nilai</div>
+                  <div className="text-lg font-extrabold font-mono text-[var(--cbt-text-primary)] mt-0.5">
+                    {selectedStudentRecapRow.subjectsTaken > 0 ? selectedStudentRecapRow.totalScore : '-'}
+                  </div>
+                </div>
+                <div className="p-3 rounded-xl bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)]">
+                  <div className="text-[11px] text-[var(--cbt-text-muted)]">Rata-Rata</div>
+                  <div className="text-lg font-extrabold font-mono text-[var(--cbt-accent-text)] mt-0.5">
+                    {selectedStudentRecapRow.subjectsTaken > 0 ? selectedStudentRecapRow.averageScore : '-'}
+                  </div>
+                </div>
+              </div>
+
+              <div className="border border-[var(--cbt-border)] rounded-2xl overflow-hidden overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-secondary)] font-bold border-b border-[var(--cbt-border)]">
+                    <tr>
+                      <th className="p-3">No</th>
+                      <th className="p-3">Mata Pelajaran</th>
+                      <th className="p-3">Ujian yang Diikuti</th>
+                      <th className="p-3 text-center">KKM</th>
+                      <th className="p-3 text-center">Nilai</th>
+                      <th className="p-3 text-center">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--cbt-border)]">
+                    {allSubjectsRecap.subjectColumns.map((col, idx) => {
+                      const cell = selectedStudentRecapRow.cellsBySubject[col.key];
+                      const hasScore = cell && cell.score !== null;
+                      return (
+                        <tr key={col.key} className="hover:bg-[var(--cbt-bg-subtle)]">
+                          <td className="p-3 font-bold text-[var(--cbt-text-muted)]">{idx + 1}</td>
+                          <td className="p-3 font-bold text-[var(--cbt-text-primary)]">
+                            {col.name}
+                            {col.kode && (
+                              <span className="ml-1.5 text-[10px] font-mono font-normal text-[var(--cbt-text-muted)]">
+                                ({col.kode})
+                              </span>
+                            )}
+                          </td>
+                          <td className="p-3 text-[var(--cbt-text-secondary)]">
+                            {hasScore ? (
+                              <div className="space-y-1">
+                                {cell.results.map((r) => (
+                                  <div key={r.id} className="flex items-center justify-between gap-2 text-[11px]">
+                                    <span>{r.examName}</span>
+                                    <span className="font-mono font-semibold text-[var(--cbt-text-primary)]">
+                                      PG {r.nilaiObjektif} + Essay {r.nilaiEssay} = {r.nilaiAkhir}
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            ) : (
+                              <span className="text-[var(--cbt-text-muted)] italic">Belum mengikuti ujian</span>
+                            )}
+                          </td>
+                          <td className="p-3 text-center font-mono">{hasScore ? cell.kkm : '-'}</td>
+                          <td className="p-3 text-center font-mono font-extrabold text-sm">
+                            {hasScore ? (
+                              <span className={cell.passed ? 'text-[var(--cbt-accent-text)]' : 'text-[var(--cbt-rose-text)]'}>
+                                {cell.score}
+                              </span>
+                            ) : (
+                              '-'
+                            )}
+                          </td>
+                          <td className="p-3 text-center">
+                            {!hasScore ? (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-muted)] border border-[var(--cbt-border)]">
+                                Belum Ujian
+                              </span>
+                            ) : cell.passed ? (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[var(--cbt-accent-soft)] text-[var(--cbt-accent-text)] border border-[var(--cbt-accent-border)]">
+                                <CheckCircle2 className="w-3 h-3" />
+                                Tuntas
+                              </span>
+                            ) : (
+                              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[var(--cbt-rose-bg)] text-[var(--cbt-rose-text)] border border-[var(--cbt-rose-border)]">
+                                Remedial
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div className="p-4 border-t border-[var(--cbt-border)] bg-[var(--cbt-bg-shell)] flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  generateStudentTranscriptPDF({
+                    studentRow: selectedStudentRecapRow,
+                    subjectColumns: allSubjectsRecap.subjectColumns,
+                    madrasah,
+                    examTypeLabel: allSubjExamTypeLabel
+                  });
+                  showToast(`Transkrip nilai ${selectedStudentRecapRow.studentName} berhasil diunduh!`, 'success');
+                }}
+                className="flex items-center gap-1.5 px-4 py-2 bg-[var(--cbt-accent)] hover:bg-[var(--cbt-accent-hover)] text-white text-xs font-bold rounded-xl shadow-xs cursor-pointer"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span>Cetak Transkrip Nilai (PDF)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedStudentRecapRow(null)}
+                className="px-4 py-2 bg-[var(--cbt-bg-card)] hover:bg-[var(--cbt-bg-elevated)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] text-xs font-semibold rounded-xl cursor-pointer"
+              >
+                Tutup
+              </button>
+            </div>
           </div>
         </div>
       )}

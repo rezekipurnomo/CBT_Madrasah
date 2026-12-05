@@ -11,6 +11,7 @@ import {
   KisiKisi
 } from '../types';
 import type { StudentAttendanceInfo } from './attendanceHelper';
+import type { StudentAllSubjectsRecap, StudentAllSubjectsRow } from './studentRecapHelper';
 
 export function generateKartuPesertaPDF(
   students: Student[],
@@ -820,4 +821,250 @@ export function generateDenahUjianPDF(
 
   const safeRoom = (room.nomorRuang || 'RUANG').replace(/[^a-zA-Z0-9_-]+/g, '_');
   doc.save(`Denah_Ujian_${safeRoom}_Sesi_${sesiNumber}.pdf`);
+}
+
+export function generateRekapAllSubjectsPDF(params: {
+  recap: StudentAllSubjectsRecap;
+  madrasah: MadrasahProfile;
+  classLabel: string;
+  examTypeLabel: string;
+}) {
+  const { recap, madrasah, classLabel, examTypeLabel } = params;
+  const { subjectColumns, filteredRows, summary } = recap;
+  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+  const pageWidth = doc.internal.pageSize.getWidth();
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(12);
+  doc.setTextColor(15, 23, 42);
+  doc.text('REKAPITULASI NILAI PER SISWA (SEMUA MATA PELAJARAN)', pageWidth / 2, 13, { align: 'center' });
+  doc.setFontSize(10.5);
+  doc.text(madrasah.namaMadrasah.toUpperCase(), pageWidth / 2, 18.5, { align: 'center' });
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.2);
+  doc.setTextColor(71, 85, 105);
+  doc.text(
+    `Kelas: ${classLabel}  |  Jenis Ujian: ${examTypeLabel}  |  Total Siswa: ${filteredRows.length}  |  Rata-Rata Kolektif: ${summary.collectiveAverage}`,
+    pageWidth / 2,
+    23.5,
+    { align: 'center' }
+  );
+
+  const shortSubjectLabels = subjectColumns.map((col) => {
+    if (col.kode && subjectColumns.length > 6) return col.kode;
+    return col.name.length > 14 ? `${col.name.slice(0, 12)}..` : col.name;
+  });
+
+  const head = [
+    ['Rank', 'NISN', 'Nama Siswa', 'Kelas', ...shortSubjectLabels, 'Jml', 'Rata2', 'Keterangan']
+  ];
+
+  const body = filteredRows.map((row) => [
+    row.rank ? String(row.rank) : '-',
+    row.nisn || '-',
+    row.studentName,
+    row.namaKelas,
+    ...subjectColumns.map((col) => {
+      const score = row.cellsBySubject[col.key]?.score;
+      return score !== null && score !== undefined ? String(score) : '-';
+    }),
+    row.subjectsTaken > 0 ? String(row.totalScore) : '-',
+    row.subjectsTaken > 0 ? String(row.averageScore) : '-',
+    row.subjectsTaken === 0
+      ? 'Belum Ujian'
+      : row.allPassed
+      ? 'Tuntas'
+      : `Rem. ${row.remedialCount}`
+  ]);
+
+  const subjectColStart = 4;
+  const subjectColEnd = subjectColStart + subjectColumns.length - 1;
+
+  autoTable(doc, {
+    startY: 27,
+    head,
+    body,
+    theme: 'grid',
+    headStyles: {
+      fillColor: [6, 95, 70],
+      textColor: [255, 255, 255],
+      fontStyle: 'bold',
+      halign: 'center',
+      fontSize: subjectColumns.length > 8 ? 6.5 : 7.3
+    },
+    styles: {
+      fontSize: subjectColumns.length > 8 ? 6.8 : 7.5,
+      cellPadding: 1.6,
+      valign: 'middle'
+    },
+    columnStyles: {
+      0: { halign: 'center', cellWidth: 10 },
+      1: { halign: 'center', cellWidth: 21 },
+      2: { halign: 'left', cellWidth: 38 },
+      3: { halign: 'center', cellWidth: 15 },
+      [subjectColEnd + 1]: { halign: 'center', cellWidth: 13, fontStyle: 'bold' },
+      [subjectColEnd + 2]: { halign: 'center', cellWidth: 13, fontStyle: 'bold' },
+      [subjectColEnd + 3]: { halign: 'center', cellWidth: 20, fontStyle: 'bold' }
+    },
+    didParseCell: (data) => {
+      if (data.section === 'body') {
+        if (data.column.index >= subjectColStart && data.column.index <= subjectColEnd) {
+          data.cell.styles.halign = 'center';
+          const row = filteredRows[data.row.index];
+          const col = subjectColumns[data.column.index - subjectColStart];
+          const cell = row && col ? row.cellsBySubject[col.key] : undefined;
+          if (cell && cell.score !== null && !cell.passed) {
+            data.cell.styles.textColor = [190, 18, 60];
+            data.cell.styles.fillColor = [255, 241, 242];
+            data.cell.styles.fontStyle = 'bold';
+          }
+        } else if (data.column.index === subjectColEnd + 3) {
+          const val = String(data.cell.raw || '');
+          if (val === 'Tuntas') {
+            data.cell.styles.textColor = [5, 122, 85];
+          } else if (val.startsWith('Rem.')) {
+            data.cell.styles.textColor = [190, 18, 60];
+          }
+        }
+      }
+    }
+  });
+
+  const finalY = Math.min(doc.internal.pageSize.getHeight() - 26, ((doc as any).lastAutoTable?.finalY || 40) + 8);
+  doc.setFontSize(8);
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(30, 41, 59);
+  doc.text(
+    `Siswa Dinilai: ${summary.studentsWithScores}/${summary.totalStudents} | Tuntas Semua Mapel: ${summary.allPassedCount} (${summary.allPassedRate}%) | Rata-Rata Tertinggi: ${summary.highestAverage} (${summary.highestStudentName})`,
+    14,
+    finalY
+  );
+
+  doc.text(
+    `${madrasah.kabupaten}, ${new Date().toLocaleDateString('id-ID', {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric'
+    })}`,
+    pageWidth - 75,
+    finalY + 6
+  );
+  doc.text('Kepala Madrasah,', pageWidth - 75, finalY + 10.5);
+  doc.setFont('helvetica', 'bold');
+  doc.text(madrasah.kepalaMadrasah || '-', pageWidth - 75, finalY + 21);
+
+  const safeClass = classLabel.replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'Semua_Kelas';
+  const safeType = examTypeLabel.replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'Semua_Ujian';
+  doc.save(`Rekap_Semua_Mapel_${safeClass}_${safeType}.pdf`);
+}
+
+export function generateStudentTranscriptPDF(params: {
+  studentRow: StudentAllSubjectsRow;
+  subjectColumns: { key: string; name: string; kode?: string }[];
+  madrasah: MadrasahProfile;
+  examTypeLabel: string;
+}) {
+  const { studentRow, subjectColumns, madrasah, examTypeLabel } = params;
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const pageWidth = doc.internal.pageSize.getWidth();
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(12);
+  doc.setTextColor(15, 23, 42);
+  doc.text('LAPORAN REKAPITULASI NILAI SISWA', pageWidth / 2, 15, { align: 'center' });
+  doc.setFontSize(10.5);
+  doc.text(madrasah.namaMadrasah.toUpperCase(), pageWidth / 2, 20.5, { align: 'center' });
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.2);
+  doc.setTextColor(71, 85, 105);
+  doc.text(`${madrasah.alamat}, ${madrasah.kabupaten} | NSM: ${madrasah.nsm}`, pageWidth / 2, 25, { align: 'center' });
+
+  doc.setDrawColor(15, 23, 42);
+  doc.setLineWidth(0.5);
+  doc.line(15, 28, pageWidth - 15, 28);
+
+  doc.setFontSize(9);
+  doc.setTextColor(15, 23, 42);
+  doc.text(`Nama Peserta   : ${studentRow.studentName}`, 15, 35);
+  doc.text(`NIS / NISN     : ${studentRow.nis} / ${studentRow.nisn}`, 15, 40.5);
+  doc.text(`Kelas          : ${studentRow.namaKelas}`, 120, 35);
+  doc.text(`Cakupan Ujian  : ${examTypeLabel}`, 120, 40.5);
+
+  const tableRows = subjectColumns.map((col, idx) => {
+    const cell = studentRow.cellsBySubject[col.key];
+    const hasScore = cell && cell.score !== null;
+    const examNames = cell?.results.map((r) => r.examName).join(', ') || '-';
+    return [
+      String(idx + 1),
+      col.name,
+      examNames,
+      hasScore ? String(cell.kkm) : '-',
+      hasScore ? String(cell.score) : '-',
+      !hasScore ? 'Belum Ujian' : cell.passed ? 'TUNTAS' : 'REMEDIAL'
+    ];
+  });
+
+  autoTable(doc, {
+    startY: 46,
+    head: [['No', 'Mata Pelajaran', 'Ujian Diikuti', 'KKM', 'Nilai', 'Status']],
+    body: tableRows,
+    theme: 'grid',
+    headStyles: {
+      fillColor: [6, 95, 70],
+      textColor: [255, 255, 255],
+      fontStyle: 'bold',
+      halign: 'center',
+      fontSize: 8.2
+    },
+    styles: {
+      fontSize: 8.2,
+      cellPadding: 2.2,
+      valign: 'middle'
+    },
+    columnStyles: {
+      0: { halign: 'center', cellWidth: 10 },
+      1: { halign: 'left', cellWidth: 48 },
+      2: { halign: 'left' },
+      3: { halign: 'center', cellWidth: 15 },
+      4: { halign: 'center', cellWidth: 18, fontStyle: 'bold' },
+      5: { halign: 'center', cellWidth: 26, fontStyle: 'bold' }
+    },
+    didParseCell: (data) => {
+      if (data.section === 'body' && data.column.index === 5) {
+        const val = String(data.cell.raw || '');
+        if (val === 'TUNTAS') data.cell.styles.textColor = [5, 122, 85];
+        else if (val === 'REMEDIAL') data.cell.styles.textColor = [190, 18, 60];
+      }
+    }
+  });
+
+  const finalY = ((doc as any).lastAutoTable?.finalY || 80) + 10;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9);
+  doc.text(
+    `Total Nilai: ${studentRow.totalScore}  |  Rata-Rata Nilai: ${studentRow.averageScore}  |  Mapel Dinilai: ${studentRow.subjectsTaken}/${studentRow.totalSubjects}  |  Peringkat: ${studentRow.rank ?? '-'}`,
+    15,
+    finalY
+  );
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.text(
+    `${madrasah.kabupaten}, ${new Date().toLocaleDateString('id-ID', {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric'
+    })}`,
+    pageWidth - 70,
+    finalY + 12
+  );
+  doc.text('Kepala Madrasah,', pageWidth - 70, finalY + 17);
+  doc.setFont('helvetica', 'bold');
+  doc.text(madrasah.kepalaMadrasah || '-', pageWidth - 70, finalY + 33);
+  doc.setFont('helvetica', 'normal');
+  doc.text(`NIP. ${madrasah.nipKepalaMadrasah || '-'}`, pageWidth - 70, finalY + 37.5);
+
+  const safeName = studentRow.studentName.replace(/[^a-zA-Z0-9_-]+/g, '_');
+  doc.save(`Transkrip_Nilai_${safeName}.pdf`);
 }

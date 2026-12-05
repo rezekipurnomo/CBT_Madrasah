@@ -4,13 +4,18 @@ import {
   generateKartuPesertaPDF,
   generateBeritaAcaraPDF,
   generateDaftarHadirPDF,
-  generateRekapNilaiPDF
+  generateRekapNilaiPDF,
+  generateRekapAllSubjectsPDF
 } from '../utils/pdfGenerator';
-import { exportDaftarHadirToExcel } from '../utils/excelHelper';
+import {
+  exportDaftarHadirToExcel,
+  exportStudentAllSubjectsToExcel
+} from '../utils/excelHelper';
 import {
   computeStudentAttendanceMap,
   summarizeAttendance
 } from '../utils/attendanceHelper';
+import { buildStudentAllSubjectsRecap } from '../utils/studentRecapHelper';
 import {
   Printer,
   CreditCard,
@@ -32,6 +37,7 @@ export const PrintCenter: React.FC = () => {
     students,
     users,
     classes,
+    subjects,
     rooms,
     exams,
     examSessions,
@@ -51,9 +57,12 @@ export const PrintCenter: React.FC = () => {
   // Filters for Kartu Peserta
   const [selectedClassId, setSelectedClassId] = useState<string>(classes[0]?.id || 'cls-9a');
 
-  // Filters for Berita Acara & Daftar Hadir
+  // Filters for Berita Acara, Daftar Hadir & Rekapitulasi Nilai
   const [selectedExamId, setSelectedExamId] = useState<string>(exams[0]?.id || '');
   const [rekapClassFilter, setRekapClassFilter] = useState<string>('all');
+  const [rekapPrintMode, setRekapPrintMode] = useState<'per_exam' | 'all_subjects'>('per_exam');
+  const [allSubjClassFilter, setAllSubjClassFilter] = useState<string>('all');
+  const [allSubjExamTypeFilter, setAllSubjExamTypeFilter] = useState<string>('all');
   const [selectedRoomName, setSelectedRoomName] = useState<string>(rooms[0]?.nomorRuang || 'LAB-01');
   const [sesiUjian, setSesiUjian] = useState<number>(1);
   const [namaPengawas, setNamaPengawas] = useState<string>(rooms[0]?.pengawasUtama || 'Drs. H. Ahmad Fauzi, M.Pd');
@@ -218,6 +227,32 @@ export const PrintCenter: React.FC = () => {
           r => (r.namaKelas || '').trim().toLowerCase() === effectiveRekapClass.trim().toLowerCase()
         );
 
+  const availableAllSubjExamTypes = React.useMemo(() => {
+    const set = new Set<string>();
+    exams.forEach(e => {
+      if (e.jenisUjian) set.add(e.jenisUjian);
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'id'));
+  }, [exams]);
+
+  const effectiveAllSubjClass =
+    allSubjClassFilter === 'all' ||
+    attendanceClassOptions.some(c => c.toLowerCase() === allSubjClassFilter.trim().toLowerCase())
+      ? allSubjClassFilter
+      : 'all';
+
+  const allSubjectsRecap = React.useMemo(() => {
+    return buildStudentAllSubjectsRecap({
+      students,
+      subjects,
+      exams,
+      examResults,
+      selectedClass: effectiveAllSubjClass,
+      selectedExamType: allSubjExamTypeFilter,
+      subjectScope: 'active_or_tested'
+    });
+  }, [students, subjects, exams, examResults, effectiveAllSubjClass, allSubjExamTypeFilter]);
+
   const handlePrintKartu = () => {
     if (targetStudentsForCards.length === 0) {
       showToast('Tidak ada siswa berstatus aktif pada rombel kelas terpilih!', 'error');
@@ -379,6 +414,42 @@ export const PrintCenter: React.FC = () => {
     }
     generateRekapNilaiPDF(activeExam, filteredRekapResults, madrasah, classLabel);
     showToast(`PDF Rekapitulasi Nilai (${classLabel}) berhasil digenerate!`, 'success');
+  };
+
+  const handlePrintRekapAllSubjectsPDF = () => {
+    const classLabel =
+      effectiveAllSubjClass === 'all' ? 'Seluruh Kelas' : `Kelas ${effectiveAllSubjClass}`;
+    const examTypeLabel =
+      allSubjExamTypeFilter === 'all' ? 'Semua Jenis Ujian' : allSubjExamTypeFilter;
+    if (allSubjectsRecap.filteredRows.length === 0) {
+      showToast(`Belum ada data siswa untuk ${classLabel}.`, 'warning');
+      return;
+    }
+    generateRekapAllSubjectsPDF({
+      recap: allSubjectsRecap,
+      madrasah,
+      classLabel,
+      examTypeLabel
+    });
+    showToast(`PDF Rekap Nilai Semua Mapel (${classLabel}) berhasil digenerate!`, 'success');
+  };
+
+  const handleExportRekapAllSubjectsExcel = () => {
+    const classLabel =
+      effectiveAllSubjClass === 'all' ? 'Seluruh Kelas' : `Kelas ${effectiveAllSubjClass}`;
+    const examTypeLabel =
+      allSubjExamTypeFilter === 'all' ? 'Semua Jenis Ujian' : allSubjExamTypeFilter;
+    if (allSubjectsRecap.filteredRows.length === 0) {
+      showToast(`Belum ada data siswa untuk ${classLabel}.`, 'warning');
+      return;
+    }
+    exportStudentAllSubjectsToExcel({
+      recap: allSubjectsRecap,
+      madrasah,
+      classLabel,
+      examTypeLabel
+    });
+    showToast(`File Excel Rekap Nilai Semua Mapel (${classLabel}) berhasil diunduh!`, 'success');
   };
 
   return (
@@ -696,67 +767,151 @@ export const PrintCenter: React.FC = () => {
         {/* Card 4: Rekapitulasi Nilai Resmi */}
         <div className="bg-[var(--cbt-bg-card)] p-6 rounded-3xl border border-[var(--cbt-border)] shadow-xs flex flex-col justify-between space-y-4">
           <div className="space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <div className="p-2.5 rounded-2xl bg-[var(--cbt-accent-soft)] text-[var(--cbt-accent-text)] border border-[var(--cbt-accent-border)]">
                 <FileSpreadsheet className="w-6 h-6" />
               </div>
-              <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--cbt-accent-text)] bg-[var(--cbt-accent-soft)] border border-[var(--cbt-accent-border)] px-2 py-0.5 rounded">
-                Rekap Nilai
-              </span>
+              <div className="inline-flex bg-[var(--cbt-bg-subtle)] p-0.5 rounded-xl border border-[var(--cbt-border)] text-[11px] font-bold">
+                <button
+                  type="button"
+                  onClick={() => setRekapPrintMode('per_exam')}
+                  className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+                    rekapPrintMode === 'per_exam'
+                      ? 'bg-[var(--cbt-bg-card)] text-[var(--cbt-accent-text)] shadow-xs'
+                      : 'text-[var(--cbt-text-muted)] hover:text-[var(--cbt-text-primary)]'
+                  }`}
+                >
+                  Per Ujian
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRekapPrintMode('all_subjects')}
+                  className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+                    rekapPrintMode === 'all_subjects'
+                      ? 'bg-[var(--cbt-bg-card)] text-[var(--cbt-accent-text)] shadow-xs'
+                      : 'text-[var(--cbt-text-muted)] hover:text-[var(--cbt-text-primary)]'
+                  }`}
+                >
+                  Semua Mapel
+                </button>
+              </div>
             </div>
 
-            <h2 className="text-base font-bold text-[var(--cbt-text-primary)]">Rekapitulasi Nilai Resmi Madrasah</h2>
+            <h2 className="text-base font-bold text-[var(--cbt-text-primary)]">
+              {rekapPrintMode === 'all_subjects'
+                ? 'Rekapitulasi Nilai Per Siswa (Semua Mapel)'
+                : 'Rekapitulasi Nilai Resmi Madrasah'}
+            </h2>
             <p className="text-xs text-[var(--cbt-text-secondary)] leading-relaxed">
-              Laporan daftar nilai lengkap seluruh rombel peserta ujian, status KKM, dan tanda tangan Kepala Madrasah & Guru Pengampu.
+              {rekapPrintMode === 'all_subjects'
+                ? 'Rekap lintas seluruh mata pelajaran per peserta didik lengkap dengan peringkat, rata-rata kolektif, dan status ketuntasan KKM.'
+                : 'Laporan daftar nilai lengkap seluruh rombel peserta ujian, status KKM, dan tanda tangan Kepala Madrasah & Guru Pengampu.'}
             </p>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 text-xs">
-              <div>
-                <label className="block font-semibold text-[var(--cbt-text-secondary)] mb-1">Pilih Ujian</label>
-                <select
-                  value={selectedExamId}
-                  onChange={e => {
-                    setSelectedExamId(e.target.value);
-                    setRekapClassFilter('all');
-                  }}
-                  className="w-full px-3 py-2 bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] rounded-xl"
-                >
-                  {exams.map(e => (
-                    <option key={e.id} value={e.id}>
-                      {e.namaUjian} ({e.subjectName})
-                    </option>
-                  ))}
-                </select>
-              </div>
+            {rekapPrintMode === 'per_exam' ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 text-xs">
+                <div>
+                  <label className="block font-semibold text-[var(--cbt-text-secondary)] mb-1">Pilih Ujian</label>
+                  <select
+                    value={selectedExamId}
+                    onChange={e => {
+                      setSelectedExamId(e.target.value);
+                      setRekapClassFilter('all');
+                    }}
+                    className="w-full px-3 py-2 bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] rounded-xl"
+                  >
+                    {exams.map(e => (
+                      <option key={e.id} value={e.id}>
+                        {e.namaUjian} ({e.subjectName})
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
-              <div>
-                <label className="block font-semibold text-[var(--cbt-text-secondary)] mb-1">Cakupan Kelas</label>
-                <select
-                  value={effectiveRekapClass}
-                  onChange={e => setRekapClassFilter(e.target.value)}
-                  className="w-full px-3 py-2 bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] rounded-xl"
-                >
-                  <option value="all">Seluruh Kelas</option>
-                  {rekapClassOptions.map(className => (
-                    <option key={className} value={className}>
-                      Kelas {className}
-                    </option>
-                  ))}
-                </select>
+                <div>
+                  <label className="block font-semibold text-[var(--cbt-text-secondary)] mb-1">Cakupan Kelas</label>
+                  <select
+                    value={effectiveRekapClass}
+                    onChange={e => setRekapClassFilter(e.target.value)}
+                    className="w-full px-3 py-2 bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] rounded-xl"
+                  >
+                    <option value="all">Seluruh Kelas</option>
+                    {rekapClassOptions.map(className => (
+                      <option key={className} value={className}>
+                        Kelas {className}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
-            </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 text-xs">
+                <div>
+                  <label className="block font-semibold text-[var(--cbt-text-secondary)] mb-1">Jenis Ujian</label>
+                  <select
+                    value={allSubjExamTypeFilter}
+                    onChange={e => setAllSubjExamTypeFilter(e.target.value)}
+                    className="w-full px-3 py-2 bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] rounded-xl"
+                  >
+                    <option value="all">Semua Jenis Ujian</option>
+                    {availableAllSubjExamTypes.map(typeName => (
+                      <option key={typeName} value={typeName}>
+                        {typeName}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-[var(--cbt-text-secondary)] mb-1">Cakupan Kelas</label>
+                  <select
+                    value={effectiveAllSubjClass}
+                    onChange={e => setAllSubjClassFilter(e.target.value)}
+                    className="w-full px-3 py-2 bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] rounded-xl"
+                  >
+                    <option value="all">Seluruh Kelas</option>
+                    {attendanceClassOptions.map(className => (
+                      <option key={className} value={className}>
+                        Kelas {className}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            )}
           </div>
 
-          <button
-            onClick={handlePrintRekapNilai}
-            className="w-full py-2.5 bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold rounded-xl shadow-xs transition-all flex items-center justify-center space-x-2"
-          >
-            <Download className="w-4 h-4" />
-            <span>
-              Generate PDF Rekap Nilai ({filteredRekapResults.length} Siswa •{' '}
-              {effectiveRekapClass === 'all' ? 'Seluruh Kelas' : effectiveRekapClass})
-            </span>
-          </button>
+          {rekapPrintMode === 'per_exam' ? (
+            <button
+              onClick={handlePrintRekapNilai}
+              className="w-full py-2.5 bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold rounded-xl shadow-xs transition-all flex items-center justify-center space-x-2 cursor-pointer"
+            >
+              <Download className="w-4 h-4" />
+              <span>
+                Generate PDF Rekap Nilai ({filteredRekapResults.length} Siswa •{' '}
+                {effectiveRekapClass === 'all' ? 'Seluruh Kelas' : effectiveRekapClass})
+              </span>
+            </button>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={handlePrintRekapAllSubjectsPDF}
+                className="w-full py-2.5 px-3 bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold rounded-xl shadow-xs transition-all flex items-center justify-center space-x-1.5 cursor-pointer"
+              >
+                <Download className="w-4 h-4 shrink-0" />
+                <span>PDF ({allSubjectsRecap.filteredRows.length} Siswa)</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleExportRekapAllSubjectsExcel}
+                className="w-full py-2.5 px-3 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl shadow-xs transition-all flex items-center justify-center space-x-1.5 cursor-pointer"
+              >
+                <FileSpreadsheet className="w-4 h-4 shrink-0" />
+                <span>Excel ({allSubjectsRecap.subjectColumns.length} Mapel)</span>
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
