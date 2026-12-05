@@ -5,7 +5,9 @@ import {
   generateBeritaAcaraPDF,
   generateDaftarHadirPDF,
   generateRekapNilaiPDF,
-  generateRekapAllSubjectsPDF
+  generateRekapAllSubjectsPDF,
+  generateStudentRaportPDF,
+  type RaportSignatories
 } from '../utils/pdfGenerator';
 import {
   exportDaftarHadirToExcel,
@@ -29,7 +31,9 @@ import {
   Eye,
   Wifi,
   X,
-  Search
+  Search,
+  Award,
+  Save
 } from 'lucide-react';
 
 export const PrintCenter: React.FC = () => {
@@ -47,6 +51,7 @@ export const PrintCenter: React.FC = () => {
     academicYears,
     semesters,
     madrasah,
+    updateMadrasah,
     serverInfo,
     showToast
   } = useCBT();
@@ -63,6 +68,25 @@ export const PrintCenter: React.FC = () => {
   const [rekapPrintMode, setRekapPrintMode] = useState<'per_exam' | 'all_subjects'>('per_exam');
   const [allSubjClassFilter, setAllSubjClassFilter] = useState<string>('all');
   const [allSubjExamTypeFilter, setAllSubjExamTypeFilter] = useState<string>('all');
+  const [raportClassFilter, setRaportClassFilter] = useState<string>('all');
+  const [raportExamTypeFilter, setRaportExamTypeFilter] = useState<string>('all');
+  const [raportTargetStudentId, setRaportTargetStudentId] = useState<string>('all');
+  const [raportSignatories, setRaportSignatories] = useState<RaportSignatories>(() => ({
+    proktorNama: madrasah.proktorNama || '',
+    proktorNip: madrasah.proktorNip || '',
+    teknisiNama: madrasah.teknisiNama || '',
+    teknisiNip: madrasah.teknisiNip || '',
+    pengawasNama: madrasah.pengawasNama || '',
+    pengawasNip: madrasah.pengawasNip || '',
+    kepalaNama: madrasah.kepalaMadrasah || '',
+    kepalaNip: madrasah.nipKepalaMadrasah || '',
+    kepalaJabatanLabel: 'Kepala Sekolah / Madrasah',
+    tempatTanggalCetak: `${madrasah.kabupaten || 'Kota'}, ${new Date().toLocaleDateString('id-ID', {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric'
+    })}`
+  }));
   const [selectedRoomName, setSelectedRoomName] = useState<string>(rooms[0]?.nomorRuang || 'LAB-01');
   const [sesiUjian, setSesiUjian] = useState<number>(1);
   const [namaPengawas, setNamaPengawas] = useState<string>(rooms[0]?.pengawasUtama || 'Drs. H. Ahmad Fauzi, M.Pd');
@@ -252,6 +276,30 @@ export const PrintCenter: React.FC = () => {
       subjectScope: 'active_or_tested'
     });
   }, [students, subjects, exams, examResults, effectiveAllSubjClass, allSubjExamTypeFilter]);
+
+  const effectiveRaportClass =
+    raportClassFilter === 'all' ||
+    attendanceClassOptions.some(c => c.toLowerCase() === raportClassFilter.trim().toLowerCase())
+      ? raportClassFilter
+      : 'all';
+
+  const raportRecap = React.useMemo(() => {
+    return buildStudentAllSubjectsRecap({
+      students,
+      subjects,
+      exams,
+      examResults,
+      selectedClass: effectiveRaportClass,
+      selectedExamType: raportExamTypeFilter,
+      subjectScope: 'active_or_tested'
+    });
+  }, [students, subjects, exams, examResults, effectiveRaportClass, raportExamTypeFilter]);
+
+  const targetRaportRows = React.useMemo(() => {
+    if (raportTargetStudentId === 'all') return raportRecap.filteredRows;
+    const match = raportRecap.filteredRows.find(r => r.studentId === raportTargetStudentId);
+    return match ? [match] : raportRecap.filteredRows;
+  }, [raportRecap.filteredRows, raportTargetStudentId]);
 
   const handlePrintKartu = () => {
     if (targetStudentsForCards.length === 0) {
@@ -450,6 +498,47 @@ export const PrintCenter: React.FC = () => {
       examTypeLabel
     });
     showToast(`File Excel Rekap Nilai Semua Mapel (${classLabel}) berhasil diunduh!`, 'success');
+  };
+
+  const handleSaveRaportSignatories = () => {
+    updateMadrasah({
+      proktorNama: raportSignatories.proktorNama || '',
+      proktorNip: raportSignatories.proktorNip || '',
+      teknisiNama: raportSignatories.teknisiNama || '',
+      teknisiNip: raportSignatories.teknisiNip || '',
+      pengawasNama: raportSignatories.pengawasNama || '',
+      pengawasNip: raportSignatories.pengawasNip || '',
+      kepalaMadrasah: raportSignatories.kepalaNama || madrasah.kepalaMadrasah,
+      nipKepalaMadrasah: raportSignatories.kepalaNip || madrasah.nipKepalaMadrasah
+    });
+  };
+
+  const handlePrintRaportSiswa = () => {
+    const classLabel =
+      effectiveRaportClass === 'all' ? 'Seluruh Kelas' : `Kelas ${effectiveRaportClass}`;
+    if (targetRaportRows.length === 0) {
+      showToast(`Belum ada data siswa untuk dicetak pada ${classLabel}.`, 'warning');
+      return;
+    }
+    const examTypeLabel =
+      raportExamTypeFilter === 'all' ? 'Semua Jenis Ujian' : raportExamTypeFilter;
+    generateStudentRaportPDF({
+      studentRows: targetRaportRows,
+      subjectColumns: raportRecap.subjectColumns,
+      madrasah,
+      examTypeLabel,
+      tahunPelajaran: activeAcademicYear?.tahunPelajaran || '-',
+      semester: activeSemester?.semester || '-',
+      studentsMeta: students,
+      rooms,
+      signatories: raportSignatories
+    });
+    showToast(
+      targetRaportRows.length === 1
+        ? `PDF Raport Nilai ${targetRaportRows[0].studentName} berhasil digenerate!`
+        : `PDF Raport Nilai (${targetRaportRows.length} siswa • ${classLabel}) berhasil digenerate!`,
+      'success'
+    );
   };
 
   return (
@@ -912,6 +1001,202 @@ export const PrintCenter: React.FC = () => {
               </button>
             </div>
           )}
+        </div>
+
+        {/* Card 5: Raport Nilai Siswa (Ditandatangani Proktor, Teknisi, Pengawas & Kepala Sekolah/Madrasah) */}
+        <div className="md:col-span-2 bg-[var(--cbt-bg-card)] p-6 rounded-3xl border border-[var(--cbt-border)] shadow-xs space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[var(--cbt-border)]">
+            <div className="flex items-start gap-3">
+              <div className="p-2.5 rounded-2xl bg-[var(--cbt-accent-soft)] text-[var(--cbt-accent-text)] border border-[var(--cbt-accent-border)] shrink-0">
+                <Award className="w-6 h-6" />
+              </div>
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-base font-bold text-[var(--cbt-text-primary)]">
+                    Cetak Raport Nilai Siswa Resmi
+                  </h2>
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--cbt-accent-text)] bg-[var(--cbt-accent-soft)] border border-[var(--cbt-accent-border)] px-2 py-0.5 rounded">
+                    4 Tanda Tangan Resmi
+                  </span>
+                </div>
+                <p className="text-xs text-[var(--cbt-text-secondary)] mt-0.5">
+                  Cetak raport nilai per siswa (satuan atau seluruh kelas) yang ditandatangani oleh Proktor, Teknisi, Pengawas, serta diketahui Kepala Sekolah / Madrasah.
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleSaveRaportSignatories}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--cbt-bg-subtle)] hover:bg-[var(--cbt-bg-elevated)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] text-xs font-bold transition-colors shrink-0 cursor-pointer"
+            >
+              <Save className="w-3.5 h-3.5 text-[var(--cbt-accent-text)]" />
+              <span>Simpan Default Penandatangan</span>
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+            <div>
+              <label className="block font-semibold text-[var(--cbt-text-secondary)] mb-1">Jenis Ujian</label>
+              <select
+                value={raportExamTypeFilter}
+                onChange={e => setRaportExamTypeFilter(e.target.value)}
+                className="w-full px-3 py-2 bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] rounded-xl"
+              >
+                <option value="all">Semua Jenis Ujian</option>
+                {availableAllSubjExamTypes.map(typeName => (
+                  <option key={typeName} value={typeName}>
+                    {typeName}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block font-semibold text-[var(--cbt-text-secondary)] mb-1">Cakupan Kelas</label>
+              <select
+                value={effectiveRaportClass}
+                onChange={e => {
+                  setRaportClassFilter(e.target.value);
+                  setRaportTargetStudentId('all');
+                }}
+                className="w-full px-3 py-2 bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] rounded-xl"
+              >
+                <option value="all">Seluruh Kelas</option>
+                {attendanceClassOptions.map(className => (
+                  <option key={className} value={className}>
+                    Kelas {className}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block font-semibold text-[var(--cbt-text-secondary)] mb-1">Target Cetak Siswa</label>
+              <select
+                value={
+                  raportTargetStudentId === 'all' ||
+                  raportRecap.filteredRows.some(r => r.studentId === raportTargetStudentId)
+                    ? raportTargetStudentId
+                    : 'all'
+                }
+                onChange={e => setRaportTargetStudentId(e.target.value)}
+                className="w-full px-3 py-2 bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] rounded-xl"
+              >
+                <option value="all">Semua Siswa Terpilih ({raportRecap.filteredRows.length} Siswa)</option>
+                {raportRecap.filteredRows.map(row => (
+                  <option key={row.studentId} value={row.studentId}>
+                    {row.studentName} ({row.namaKelas})
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs p-4 rounded-2xl bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border)]">
+            <div className="space-y-1.5">
+              <div className="font-bold text-[var(--cbt-text-primary)]">1. Proktor</div>
+              <input
+                type="text"
+                placeholder="Nama Proktor"
+                value={raportSignatories.proktorNama || ''}
+                onChange={e => setRaportSignatories(prev => ({ ...prev, proktorNama: e.target.value }))}
+                className="w-full px-2.5 py-1.5 bg-[var(--cbt-bg-card)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] rounded-lg"
+              />
+              <input
+                type="text"
+                placeholder="NIP / ID (Opsional)"
+                value={raportSignatories.proktorNip || ''}
+                onChange={e => setRaportSignatories(prev => ({ ...prev, proktorNip: e.target.value }))}
+                className="w-full px-2.5 py-1.5 bg-[var(--cbt-bg-card)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] rounded-lg font-mono"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="font-bold text-[var(--cbt-text-primary)]">2. Teknisi</div>
+              <input
+                type="text"
+                placeholder="Nama Teknisi"
+                value={raportSignatories.teknisiNama || ''}
+                onChange={e => setRaportSignatories(prev => ({ ...prev, teknisiNama: e.target.value }))}
+                className="w-full px-2.5 py-1.5 bg-[var(--cbt-bg-card)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] rounded-lg"
+              />
+              <input
+                type="text"
+                placeholder="NIP / ID (Opsional)"
+                value={raportSignatories.teknisiNip || ''}
+                onChange={e => setRaportSignatories(prev => ({ ...prev, teknisiNip: e.target.value }))}
+                className="w-full px-2.5 py-1.5 bg-[var(--cbt-bg-card)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] rounded-lg font-mono"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="font-bold text-[var(--cbt-text-primary)]">3. Pengawas</div>
+              <input
+                type="text"
+                placeholder="Kosong = Pengawas Ruang"
+                value={raportSignatories.pengawasNama || ''}
+                onChange={e => setRaportSignatories(prev => ({ ...prev, pengawasNama: e.target.value }))}
+                className="w-full px-2.5 py-1.5 bg-[var(--cbt-bg-card)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] rounded-lg"
+              />
+              <input
+                type="text"
+                placeholder="NIP (Opsional)"
+                value={raportSignatories.pengawasNip || ''}
+                onChange={e => setRaportSignatories(prev => ({ ...prev, pengawasNip: e.target.value }))}
+                className="w-full px-2.5 py-1.5 bg-[var(--cbt-bg-card)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] rounded-lg font-mono"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="font-bold text-[var(--cbt-text-primary)]">4. Mengetahui Kepala</div>
+              <input
+                type="text"
+                placeholder="Nama Kepala Sekolah/Madrasah"
+                value={raportSignatories.kepalaNama || ''}
+                onChange={e => setRaportSignatories(prev => ({ ...prev, kepalaNama: e.target.value }))}
+                className="w-full px-2.5 py-1.5 bg-[var(--cbt-bg-card)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] rounded-lg"
+              />
+              <input
+                type="text"
+                placeholder="NIP Kepala"
+                value={raportSignatories.kepalaNip || ''}
+                onChange={e => setRaportSignatories(prev => ({ ...prev, kepalaNip: e.target.value }))}
+                className="w-full px-2.5 py-1.5 bg-[var(--cbt-bg-card)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] rounded-lg font-mono"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end text-xs">
+            <div>
+              <label className="block font-semibold text-[var(--cbt-text-secondary)] mb-1">Label Jabatan Kepala</label>
+              <input
+                type="text"
+                value={raportSignatories.kepalaJabatanLabel || 'Kepala Sekolah / Madrasah'}
+                onChange={e => setRaportSignatories(prev => ({ ...prev, kepalaJabatanLabel: e.target.value }))}
+                className="w-full px-3 py-2 bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] rounded-xl"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-[var(--cbt-text-secondary)] mb-1">Tempat &amp; Tanggal Cetak</label>
+              <input
+                type="text"
+                value={raportSignatories.tempatTanggalCetak || ''}
+                onChange={e => setRaportSignatories(prev => ({ ...prev, tempatTanggalCetak: e.target.value }))}
+                className="w-full px-3 py-2 bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] rounded-xl"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={handlePrintRaportSiswa}
+              className="w-full py-2.5 px-4 bg-[var(--cbt-accent)] hover:bg-[var(--cbt-accent-hover)] text-white text-xs font-bold rounded-xl shadow-xs transition-all flex items-center justify-center space-x-2 cursor-pointer"
+            >
+              <Download className="w-4 h-4 shrink-0" />
+              <span>
+                Cetak PDF Raport Nilai ({targetRaportRows.length} Siswa • {raportRecap.subjectColumns.length} Mapel)
+              </span>
+            </button>
+          </div>
         </div>
       </div>
 

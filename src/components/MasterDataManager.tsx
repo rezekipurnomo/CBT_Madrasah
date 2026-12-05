@@ -1011,11 +1011,81 @@ export const MasterDataManager: React.FC = () => {
               />
             </div>
             <div>
-              <label className="block font-semibold text-[var(--cbt-text-secondary)] mb-1">NIP Kepala Madrasah</label>
+              <label className="block font-semibold text-[var(--cbt-text-secondary)] mb-1">NIP Kepala Sekolah / Madrasah</label>
               <input
                 type="text"
                 value={madrasahForm.nipKepalaMadrasah}
                 onChange={e => setMadrasahForm({ ...madrasahForm, nipKepalaMadrasah: e.target.value })}
+                className="w-full px-3 py-2 bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] rounded-xl font-mono focus:border-[var(--cbt-accent)] focus:outline-none"
+              />
+            </div>
+
+            <div className="md:col-span-2 pt-2 border-t border-[var(--cbt-border)]">
+              <div className="text-xs font-bold text-[var(--cbt-text-primary)]">Pejabat Penandatangan Ujian &amp; Raport CBT</div>
+              <p className="text-[11px] text-[var(--cbt-text-muted)]">
+                Digunakan sebagai nilai default pada cetak Raport Nilai Siswa (Proktor, Teknisi, Pengawas, &amp; Kepala Sekolah/Madrasah).
+              </p>
+            </div>
+
+            <div>
+              <label className="block font-semibold text-[var(--cbt-text-secondary)] mb-1">Nama Proktor Utama</label>
+              <input
+                type="text"
+                placeholder="Contoh: Ahmad Fauzan, S.Kom"
+                value={madrasahForm.proktorNama || ''}
+                onChange={e => setMadrasahForm({ ...madrasahForm, proktorNama: e.target.value })}
+                className="w-full px-3 py-2 bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] rounded-xl focus:border-[var(--cbt-accent)] focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-[var(--cbt-text-secondary)] mb-1">NIP / ID Proktor (Opsional)</label>
+              <input
+                type="text"
+                placeholder="Contoh: 199001012020121001"
+                value={madrasahForm.proktorNip || ''}
+                onChange={e => setMadrasahForm({ ...madrasahForm, proktorNip: e.target.value })}
+                className="w-full px-3 py-2 bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] rounded-xl font-mono focus:border-[var(--cbt-accent)] focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block font-semibold text-[var(--cbt-text-secondary)] mb-1">Nama Teknisi CBT</label>
+              <input
+                type="text"
+                placeholder="Contoh: Budi Santoso, A.Md"
+                value={madrasahForm.teknisiNama || ''}
+                onChange={e => setMadrasahForm({ ...madrasahForm, teknisiNama: e.target.value })}
+                className="w-full px-3 py-2 bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] rounded-xl focus:border-[var(--cbt-accent)] focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-[var(--cbt-text-secondary)] mb-1">NIP / ID Teknisi (Opsional)</label>
+              <input
+                type="text"
+                placeholder="Contoh: 199205122021011002"
+                value={madrasahForm.teknisiNip || ''}
+                onChange={e => setMadrasahForm({ ...madrasahForm, teknisiNip: e.target.value })}
+                className="w-full px-3 py-2 bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] rounded-xl font-mono focus:border-[var(--cbt-accent)] focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block font-semibold text-[var(--cbt-text-secondary)] mb-1">Nama Pengawas Ujian (Default)</label>
+              <input
+                type="text"
+                placeholder="Jika kosong, otomatis mengambil Pengawas Ruang siswa"
+                value={madrasahForm.pengawasNama || ''}
+                onChange={e => setMadrasahForm({ ...madrasahForm, pengawasNama: e.target.value })}
+                className="w-full px-3 py-2 bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] rounded-xl focus:border-[var(--cbt-accent)] focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-[var(--cbt-text-secondary)] mb-1">NIP Pengawas (Opsional)</label>
+              <input
+                type="text"
+                placeholder="Contoh: 198508172010012005"
+                value={madrasahForm.pengawasNip || ''}
+                onChange={e => setMadrasahForm({ ...madrasahForm, pengawasNip: e.target.value })}
                 className="w-full px-3 py-2 bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] rounded-xl font-mono focus:border-[var(--cbt-accent)] focus:outline-none"
               />
             </div>

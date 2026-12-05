@@ -6,7 +6,9 @@ import { exportResultsToExcel, exportStudentAllSubjectsToExcel } from '../utils/
 import {
   generateRekapNilaiPDF,
   generateRekapAllSubjectsPDF,
-  generateStudentTranscriptPDF
+  generateStudentTranscriptPDF,
+  generateStudentRaportPDF,
+  type RaportSignatories
 } from '../utils/pdfGenerator';
 import {
   buildStudentAllSubjectsRecap,
@@ -43,6 +45,10 @@ export const GradingAndAnalysis: React.FC = () => {
     questions,
     mediaLibrary,
     madrasah,
+    rooms,
+    academicYears,
+    semesters,
+    updateMadrasah,
     reconcileAndRefreshResults,
     gradeEssayAnswer,
     showToast
@@ -61,6 +67,32 @@ export const GradingAndAnalysis: React.FC = () => {
   const [allSubjOnlyScored, setAllSubjOnlyScored] = useState<boolean>(false);
   const [allSubjSearch, setAllSubjSearch] = useState<string>('');
   const [selectedStudentRecapRow, setSelectedStudentRecapRow] = useState<StudentAllSubjectsRow | null>(null);
+  const [showModalSignatories, setShowModalSignatories] = useState<boolean>(false);
+  const [raportSignatories, setRaportSignatories] = useState<RaportSignatories>(() => ({
+    proktorNama: madrasah.proktorNama || '',
+    proktorNip: madrasah.proktorNip || '',
+    teknisiNama: madrasah.teknisiNama || '',
+    teknisiNip: madrasah.teknisiNip || '',
+    pengawasNama: madrasah.pengawasNama || '',
+    pengawasNip: madrasah.pengawasNip || '',
+    kepalaNama: madrasah.kepalaMadrasah || '',
+    kepalaNip: madrasah.nipKepalaMadrasah || '',
+    kepalaJabatanLabel: 'Kepala Sekolah / Madrasah'
+  }));
+
+  useEffect(() => {
+    setRaportSignatories(prev => ({
+      ...prev,
+      proktorNama: prev.proktorNama || madrasah.proktorNama || '',
+      proktorNip: prev.proktorNip || madrasah.proktorNip || '',
+      teknisiNama: prev.teknisiNama || madrasah.teknisiNama || '',
+      teknisiNip: prev.teknisiNip || madrasah.teknisiNip || '',
+      pengawasNama: prev.pengawasNama || madrasah.pengawasNama || '',
+      pengawasNip: prev.pengawasNip || madrasah.pengawasNip || '',
+      kepalaNama: prev.kepalaNama || madrasah.kepalaMadrasah || '',
+      kepalaNip: prev.kepalaNip || madrasah.nipKepalaMadrasah || ''
+    }));
+  }, [madrasah]);
 
   // Selected Result for Essay Correction
   const [selectedResultId, setSelectedResultId] = useState<string | null>(null);
@@ -339,6 +371,33 @@ export const GradingAndAnalysis: React.FC = () => {
     showToast(`Rekap Nilai PDF (${activeClassLabel}) berhasil di-generate!`, 'success');
   };
 
+  const activeAcademicYearLabel =
+    academicYears.find(ay => ay.statusAktif)?.tahunPelajaran || academicYears[0]?.tahunPelajaran || '-';
+  const activeSemesterLabel =
+    semesters.find(s => s.statusAktif)?.semester || semesters[0]?.semester || '-';
+
+  const handleExportBatchRaportPDF = () => {
+    if (allSubjectsRecap.filteredRows.length === 0) {
+      showToast(`Belum ada data siswa untuk ${allSubjClassLabel}.`, 'warning');
+      return;
+    }
+    generateStudentRaportPDF({
+      studentRows: allSubjectsRecap.filteredRows,
+      subjectColumns: allSubjectsRecap.subjectColumns,
+      madrasah,
+      examTypeLabel: allSubjExamTypeLabel,
+      tahunPelajaran: activeAcademicYearLabel,
+      semester: activeSemesterLabel,
+      studentsMeta: students,
+      rooms,
+      signatories: raportSignatories
+    });
+    showToast(
+      `PDF Raport Nilai (${allSubjectsRecap.filteredRows.length} siswa • ${allSubjClassLabel}) berhasil di-generate!`,
+      'success'
+    );
+  };
+
   return (
     <div className="space-y-6">
       {/* Top Header Card */}
@@ -579,18 +638,29 @@ export const GradingAndAnalysis: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2 pb-2 shrink-0">
           <button
             onClick={handleExportExcel}
-            className="flex items-center space-x-1 px-3 py-1.5 bg-[var(--cbt-bg-card)] hover:bg-[var(--cbt-bg-elevated)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] text-xs font-semibold rounded-xl transition-colors"
+            className="flex items-center space-x-1 px-3 py-1.5 bg-[var(--cbt-bg-card)] hover:bg-[var(--cbt-bg-elevated)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] text-xs font-semibold rounded-xl transition-colors cursor-pointer"
           >
             <FileSpreadsheet className="w-3.5 h-3.5 text-[var(--cbt-accent-text)]" />
             <span>Export Excel</span>
           </button>
           <button
             onClick={handleExportPDF}
-            className="flex items-center space-x-1 px-3 py-1.5 bg-[var(--cbt-accent)] hover:bg-[var(--cbt-accent-hover)] text-white text-xs font-bold rounded-xl transition-colors shadow-xs"
+            className="flex items-center space-x-1 px-3 py-1.5 bg-[var(--cbt-accent)] hover:bg-[var(--cbt-accent-hover)] text-white text-xs font-bold rounded-xl transition-colors shadow-xs cursor-pointer"
           >
             <FileText className="w-3.5 h-3.5" />
-            <span>Cetak PDF Resmi</span>
+            <span>{activeTab === 'rekap_siswa' ? 'PDF Matriks' : 'Cetak PDF Resmi'}</span>
           </button>
+          {activeTab === 'rekap_siswa' && (
+            <button
+              type="button"
+              onClick={handleExportBatchRaportPDF}
+              className="flex items-center space-x-1 px-3 py-1.5 bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold rounded-xl transition-colors shadow-xs cursor-pointer"
+              title="Cetak Raport Nilai PDF per siswa (multi-halaman) dengan tanda tangan Proktor, Teknisi, Pengawas, dan Kepala Sekolah/Madrasah"
+            >
+              <Award className="w-3.5 h-3.5" />
+              <span>Cetak Raport Siswa (PDF)</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -1365,9 +1435,123 @@ export const GradingAndAnalysis: React.FC = () => {
                   </tbody>
                 </table>
               </div>
+              <div className="border border-[var(--cbt-border)] rounded-2xl overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setShowModalSignatories(prev => !prev)}
+                  className="w-full px-4 py-2.5 bg-[var(--cbt-bg-subtle)] hover:bg-[var(--cbt-bg-elevated)] flex items-center justify-between text-xs font-bold text-[var(--cbt-text-primary)] cursor-pointer"
+                >
+                  <span>Penandatangan Raport (Proktor, Teknisi, Pengawas &amp; Kepala Sekolah/Madrasah)</span>
+                  <span className="text-[11px] font-semibold text-[var(--cbt-accent-text)]">
+                    {showModalSignatories ? 'Sembunyikan' : 'Atur Nama & NIP'}
+                  </span>
+                </button>
+                {showModalSignatories && (
+                  <div className="p-4 bg-[var(--cbt-bg-card)] border-t border-[var(--cbt-border)] grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                    <div>
+                      <label className="block font-semibold text-[var(--cbt-text-secondary)] mb-1">Nama Proktor</label>
+                      <input
+                        type="text"
+                        placeholder="Nama Proktor"
+                        value={raportSignatories.proktorNama || ''}
+                        onChange={e => setRaportSignatories(prev => ({ ...prev, proktorNama: e.target.value }))}
+                        className="w-full px-3 py-1.5 bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] rounded-lg"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-[var(--cbt-text-secondary)] mb-1">NIP Proktor (Opsional)</label>
+                      <input
+                        type="text"
+                        placeholder="NIP / ID Proktor"
+                        value={raportSignatories.proktorNip || ''}
+                        onChange={e => setRaportSignatories(prev => ({ ...prev, proktorNip: e.target.value }))}
+                        className="w-full px-3 py-1.5 bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] rounded-lg font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-[var(--cbt-text-secondary)] mb-1">Nama Teknisi</label>
+                      <input
+                        type="text"
+                        placeholder="Nama Teknisi"
+                        value={raportSignatories.teknisiNama || ''}
+                        onChange={e => setRaportSignatories(prev => ({ ...prev, teknisiNama: e.target.value }))}
+                        className="w-full px-3 py-1.5 bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] rounded-lg"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-[var(--cbt-text-secondary)] mb-1">NIP Teknisi (Opsional)</label>
+                      <input
+                        type="text"
+                        placeholder="NIP / ID Teknisi"
+                        value={raportSignatories.teknisiNip || ''}
+                        onChange={e => setRaportSignatories(prev => ({ ...prev, teknisiNip: e.target.value }))}
+                        className="w-full px-3 py-1.5 bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] rounded-lg font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-[var(--cbt-text-secondary)] mb-1">Nama Pengawas</label>
+                      <input
+                        type="text"
+                        placeholder="Kosongkan utk otomatis dari Pengawas Ruang"
+                        value={raportSignatories.pengawasNama || ''}
+                        onChange={e => setRaportSignatories(prev => ({ ...prev, pengawasNama: e.target.value }))}
+                        className="w-full px-3 py-1.5 bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] rounded-lg"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-[var(--cbt-text-secondary)] mb-1">NIP Pengawas (Opsional)</label>
+                      <input
+                        type="text"
+                        placeholder="NIP Pengawas"
+                        value={raportSignatories.pengawasNip || ''}
+                        onChange={e => setRaportSignatories(prev => ({ ...prev, pengawasNip: e.target.value }))}
+                        className="w-full px-3 py-1.5 bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] rounded-lg font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-[var(--cbt-text-secondary)] mb-1">Kepala Sekolah / Madrasah</label>
+                      <input
+                        type="text"
+                        value={raportSignatories.kepalaNama || ''}
+                        onChange={e => setRaportSignatories(prev => ({ ...prev, kepalaNama: e.target.value }))}
+                        className="w-full px-3 py-1.5 bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] rounded-lg"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-[var(--cbt-text-secondary)] mb-1">NIP Kepala</label>
+                      <input
+                        type="text"
+                        value={raportSignatories.kepalaNip || ''}
+                        onChange={e => setRaportSignatories(prev => ({ ...prev, kepalaNip: e.target.value }))}
+                        className="w-full px-3 py-1.5 bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] rounded-lg font-mono"
+                      />
+                    </div>
+                    <div className="sm:col-span-2 flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          updateMadrasah({
+                            proktorNama: raportSignatories.proktorNama || '',
+                            proktorNip: raportSignatories.proktorNip || '',
+                            teknisiNama: raportSignatories.teknisiNama || '',
+                            teknisiNip: raportSignatories.teknisiNip || '',
+                            pengawasNama: raportSignatories.pengawasNama || '',
+                            pengawasNip: raportSignatories.pengawasNip || '',
+                            kepalaMadrasah: raportSignatories.kepalaNama || madrasah.kepalaMadrasah,
+                            nipKepalaMadrasah: raportSignatories.kepalaNip || madrasah.nipKepalaMadrasah
+                          });
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-[var(--cbt-accent-soft)] text-[var(--cbt-accent-text)] border border-[var(--cbt-accent-border)] font-bold hover:opacity-90 cursor-pointer"
+                      >
+                        Simpan Sebagai Default Profil
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
 
-            <div className="p-4 border-t border-[var(--cbt-border)] bg-[var(--cbt-bg-shell)] flex items-center justify-end gap-2">
+            <div className="p-4 border-t border-[var(--cbt-border)] bg-[var(--cbt-bg-shell)] flex flex-wrap items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={() => {
@@ -1377,12 +1561,33 @@ export const GradingAndAnalysis: React.FC = () => {
                     madrasah,
                     examTypeLabel: allSubjExamTypeLabel
                   });
-                  showToast(`Transkrip nilai ${selectedStudentRecapRow.studentName} berhasil diunduh!`, 'success');
+                  showToast(`Transkrip ringkas ${selectedStudentRecapRow.studentName} berhasil diunduh!`, 'success');
+                }}
+                className="flex items-center gap-1.5 px-3.5 py-2 bg-[var(--cbt-bg-card)] hover:bg-[var(--cbt-bg-elevated)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] text-xs font-semibold rounded-xl cursor-pointer"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span>Transkrip Ringkas</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  generateStudentRaportPDF({
+                    studentRows: [selectedStudentRecapRow],
+                    subjectColumns: allSubjectsRecap.subjectColumns,
+                    madrasah,
+                    examTypeLabel: allSubjExamTypeLabel,
+                    tahunPelajaran: activeAcademicYearLabel,
+                    semester: activeSemesterLabel,
+                    studentsMeta: students,
+                    rooms,
+                    signatories: raportSignatories
+                  });
+                  showToast(`Raport Nilai ${selectedStudentRecapRow.studentName} berhasil diunduh!`, 'success');
                 }}
                 className="flex items-center gap-1.5 px-4 py-2 bg-[var(--cbt-accent)] hover:bg-[var(--cbt-accent-hover)] text-white text-xs font-bold rounded-xl shadow-xs cursor-pointer"
               >
-                <FileText className="w-3.5 h-3.5" />
-                <span>Cetak Transkrip Nilai (PDF)</span>
+                <Award className="w-3.5 h-3.5" />
+                <span>Cetak Raport Siswa (PDF)</span>
               </button>
               <button
                 type="button"

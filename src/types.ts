@@ -33,6 +33,12 @@ export interface MadrasahProfile {
   website: string;
   kepalaMadrasah: string;
   nipKepalaMadrasah: string;
+  proktorNama?: string;
+  proktorNip?: string;
+  teknisiNama?: string;
+  teknisiNip?: string;
+  pengawasNama?: string;
+  pengawasNip?: string;
   logo: string;
   serverIp: string;
   serverPort: number;
