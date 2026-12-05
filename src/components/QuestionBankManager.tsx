@@ -119,7 +119,9 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
   // Bank Form State
   const [bankKode, setBankKode] = useState<string>('');
   const [bankNama, setBankNama] = useState<string>('');
-  const [bankSubjectId, setBankSubjectId] = useState<string>(subjects[0]?.id || '');
+  const [bankSubjectId, setBankSubjectId] = useState<string>(
+    subjects.find(s => s.status !== 'nonaktif')?.id || subjects[0]?.id || ''
+  );
   const [bankTingkat, setBankTingkat] = useState<string>('9');
   const [bankMateri, setBankMateri] = useState<string>('');
 
@@ -214,7 +216,7 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
       setEditingBank(null);
       setBankKode(`BNK-${Date.now().toString().slice(-4)}`);
       setBankNama('');
-      setBankSubjectId(subjects[0]?.id || '');
+      setBankSubjectId(subjects.find(s => s.status !== 'nonaktif')?.id || subjects[0]?.id || '');
       setBankTingkat('9');
       setBankMateri('');
     }
@@ -456,7 +458,7 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
       tipe: qTipe,
       pertanyaan: qPertanyaan.trim() || '(Teks pertanyaan belum diisi)',
       rumusMath: qRumusMath.trim() || undefined,
-      bobot: Number(qBobot) || 10,
+      bobot: Number.isFinite(Number(qBobot)) && Number(qBobot) >= 0 ? Math.round(Number(qBobot) * 100) / 100 : 10,
       tingkatKesulitan: qDifficulty,
       materi: qMateri.trim() || undefined,
       kompetensi: qKompetensi.trim() || undefined,
@@ -640,7 +642,7 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
       tipe: qTipe,
       pertanyaan: qPertanyaan,
       rumusMath: qRumusMath.trim() || undefined,
-      bobot: Number(qBobot) || 10,
+      bobot: Number.isFinite(Number(qBobot)) && Number(qBobot) >= 0 ? Math.round(Number(qBobot) * 100) / 100 : 10,
       tingkatKesulitan: qDifficulty,
       materi: qMateri.trim() || undefined,
       kompetensi: qKompetensi.trim() || undefined,
@@ -1564,11 +1566,14 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
                 onChange={e => setBankSubjectId(e.target.value)}
                 className="w-full px-3 py-2 text-xs bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] text-[var(--cbt-text-primary)] rounded-xl focus:border-[var(--cbt-accent)] focus:outline-none"
               >
-                {subjects.map(s => (
-                  <option key={s.id} value={s.id}>
-                    {s.kode} - {s.namaMataPelajaran} ({s.kelompok})
-                  </option>
-                ))}
+                {subjects
+                  .filter(s => s.status !== 'nonaktif' || s.id === bankSubjectId)
+                  .map(s => (
+                    <option key={s.id} value={s.id}>
+                      {s.kode} - {s.namaMataPelajaran} ({s.kelompok})
+                      {s.status === 'nonaktif' ? ' [Nonaktif]' : ''}
+                    </option>
+                  ))}
               </select>
             </div>
 
@@ -1659,10 +1664,14 @@ export const QuestionBankManager: React.FC<QuestionBankManagerProps> = ({ onNavi
                   <label className="block text-xs font-semibold text-[var(--cbt-text-secondary)] mb-1">Bobot Poin</label>
                   <input
                     type="number"
-                    min={1}
-                    max={100}
+                    min={0}
+                    max={1000}
+                    step="any"
                     value={qBobot}
-                    onChange={e => setQBobot(Number(e.target.value))}
+                    onChange={e => {
+                      const v = Number(e.target.value);
+                      setQBobot(e.target.value === '' ? 0 : Number.isFinite(v) && v >= 0 ? v : 0);
+                    }}
                     className="w-full px-3 py-2 text-xs bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] text-[var(--cbt-text-primary)] rounded-xl font-bold font-mono focus:border-[var(--cbt-accent)] focus:outline-none"
                   />
                 </div>

@@ -954,6 +954,7 @@ export function parseAndValidateTeacherSheet(
     const mapelUtama =
       matchedSubject?.namaMataPelajaran ||
       rawMapel ||
+      ctx.subjects.find((s) => s.status !== 'nonaktif')?.namaMataPelajaran ||
       ctx.subjects[0]?.namaMataPelajaran ||
       'Matematika';
 

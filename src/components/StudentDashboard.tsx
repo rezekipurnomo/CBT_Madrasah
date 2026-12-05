@@ -37,6 +37,8 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onStartExam 
     currentUser,
     students,
     exams,
+    questionBanks,
+    subjects,
     questions,
     examResults,
     examSessions,
@@ -76,10 +78,22 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onStartExam 
   const [inputToken, setInputToken] = useState<string>('');
   const [showMobileGuide, setShowMobileGuide] = useState<boolean>(false);
 
-  // Filter exams available for student's class (and optional session)
+  // Filter exams available for student's class (and optional session), hiding nonaktif subjects
   const availableExams = useMemo(() => {
     return (exams || []).filter(e => {
       if (e.status === 'arsip') return false;
+      const linkedBank = questionBanks.find(b => b.id === e.bankId);
+      const linkedSubj = subjects.find(
+        s =>
+          (linkedBank && s.id === linkedBank.subjectId) ||
+          s.namaMataPelajaran.trim().toLowerCase() === (e.subjectName || '').trim().toLowerCase()
+      );
+      if (linkedSubj?.status === 'nonaktif') {
+        const hasResult = (examResults || []).some(
+          r => r.examId === e.id && (!currentStudent || r.studentId === currentStudent.id)
+        );
+        if (!hasResult) return false;
+      }
       if (!currentStudent) return true;
 
       if (Array.isArray(e.targetSesi) && e.targetSesi.length > 0 && currentStudent.sesi) {
@@ -100,7 +114,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onStartExam 
 
       return matchById || matchByName;
     });
-  }, [exams, currentStudent]);
+  }, [exams, questionBanks, subjects, examResults, currentStudent]);
 
   const studentResults = useMemo(() => {
     return (examResults || []).filter(r => r.studentId === currentStudent?.id);

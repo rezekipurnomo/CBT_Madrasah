@@ -75,6 +75,7 @@ import {
   mergeAnswersSafely,
   requireAuth,
   requireRole,
+  roundScore,
   sanitizeExamForStudent,
   sanitizeQuestionForStudent,
   shuffleArray,
@@ -237,13 +238,63 @@ function withAuthoritativeTimer(session: ExamSession): ExamSession {
   };
 }
 
+function buildTimedSessionsMap(): { [id: string]: ExamSession } {
+  const timedSessions: { [id: string]: ExamSession } = {};
+  for (const [sid, sess] of Object.entries(getExamSessionsMap())) {
+    timedSessions[sid] = withAuthoritativeTimer(sess);
+  }
+  return timedSessions;
+}
+
+function detectAffectedQuestionBanks(
+  prevQuestions: Question[],
+  nextQuestions: Question[]
+): Set<string> {
+  const affectedBankIds = new Set<string>();
+  const prevMap = new Map(prevQuestions.map((q) => [q.id, q]));
+  const nextMap = new Map(nextQuestions.map((q) => [q.id, q]));
+
+  for (const q of nextQuestions) {
+    const old = prevMap.get(q.id);
+    if (!old) {
+      affectedBankIds.add(q.bankId);
+      continue;
+    }
+    const bobotChanged = roundScore(Number(old.bobot) || 0) !== roundScore(Number(q.bobot) || 0);
+    const keyOrStructChanged =
+      old.bankId !== q.bankId ||
+      old.tipe !== q.tipe ||
+      JSON.stringify(old.options || null) !== JSON.stringify(q.options || null) ||
+      JSON.stringify(old.trueFalseStatements || null) !== JSON.stringify(q.trueFalseStatements || null) ||
+      JSON.stringify(old.matchingPairs || null) !== JSON.stringify(q.matchingPairs || null) ||
+      JSON.stringify(old.kunciJawabanSingkat || null) !== JSON.stringify(q.kunciJawabanSingkat || null);
+
+    if (bobotChanged || keyOrStructChanged) {
+      affectedBankIds.add(q.bankId);
+      if (old.bankId !== q.bankId) {
+        affectedBankIds.add(old.bankId);
+      }
+    }
+  }
+
+  for (const old of prevQuestions) {
+    if (!nextMap.has(old.id)) {
+      affectedBankIds.add(old.bankId);
+    }
+  }
+
+  return affectedBankIds;
+}
+
 /**
  * Reconciles any finished exam sessions (`selesai` / `waktu_habis`) that lack
- * a corresponding `exam_results` row or have missing student/class metadata.
+ * a corresponding `exam_results` row, have missing student/class metadata,
+ * or have drifted scores/pass status after question weights or keys changed.
  */
-function reconcileMissingExamResults(): {
+function reconcileMissingExamResults(affectedBankIds?: Set<string>): {
   reconciledCount: number;
   reconciledResults: ExamResult[];
+  updatedSessions: ExamSession[];
 } {
   const allSessions = getExamSessionsMap();
   const existingResults = getExamResults();
@@ -256,12 +307,16 @@ function reconcileMissingExamResults(): {
   const resultMap = new Map(existingResults.map((r) => [r.id, r]));
 
   const reconciledResults: ExamResult[] = [];
+  const updatedSessions: ExamSession[] = [];
   let reconciledCount = 0;
 
   for (const sess of Object.values(allSessions)) {
     if (sess.status !== 'selesai' && sess.status !== 'waktu_habis') continue;
     const exam = examMap.get(sess.examId);
     if (!exam) continue;
+    if (affectedBankIds && affectedBankIds.size > 0 && !affectedBankIds.has(exam.bankId)) {
+      continue;
+    }
 
     const resultId = `res-${sess.id}`;
     const existingRes = resultMap.get(resultId);
@@ -275,16 +330,6 @@ function reconcileMissingExamResults(): {
       roomName: sess.roomName?.trim() || student?.ruangId || 'LAB-01'
     };
 
-    const needsRepair =
-      !existingRes ||
-      (existingRes.totalSoal === 0 &&
-        (enrichedSession.totalQuestions > 0 || Object.keys(enrichedSession.answers || {}).length > 0)) ||
-      (!existingRes.namaKelas?.trim() && Boolean(student?.namaKelas?.trim()));
-
-    if (!needsRepair && existingRes) {
-      continue;
-    }
-
     const { updatedSession, resultRecord } = gradeSessionOnServer(
       enrichedSession,
       exam,
@@ -297,13 +342,41 @@ function reconcileMissingExamResults(): {
       }
     );
 
+    const hasAnswerScoreDiff = Object.keys(updatedSession.answers || {}).some((qId) => {
+      const prevEarned = sess.answers?.[qId]?.scoreEarned;
+      const nextEarned = updatedSession.answers?.[qId]?.scoreEarned;
+      return prevEarned !== nextEarned;
+    });
+
+    const hasScoreOrMetaDiff =
+      !existingRes ||
+      existingRes.totalSoal !== resultRecord.totalSoal ||
+      existingRes.benarCount !== resultRecord.benarCount ||
+      existingRes.salahCount !== resultRecord.salahCount ||
+      existingRes.kosongCount !== resultRecord.kosongCount ||
+      roundScore(existingRes.nilaiObjektif) !== roundScore(resultRecord.nilaiObjektif) ||
+      roundScore(existingRes.nilaiEssay) !== roundScore(resultRecord.nilaiEssay) ||
+      roundScore(existingRes.nilaiAkhir) !== roundScore(resultRecord.nilaiAkhir) ||
+      existingRes.kkm !== resultRecord.kkm ||
+      existingRes.statusLulus !== resultRecord.statusLulus ||
+      existingRes.essayGraded !== resultRecord.essayGraded ||
+      (!existingRes.namaKelas?.trim() && Boolean(student?.namaKelas?.trim())) ||
+      roundScore(Number(sess.scoreTotal) || 0) !== roundScore(Number(updatedSession.scoreTotal) || 0) ||
+      Boolean(sess.isPassed) !== Boolean(updatedSession.isPassed) ||
+      hasAnswerScoreDiff;
+
+    if (!hasScoreOrMetaDiff && existingRes) {
+      continue;
+    }
+
     saveExamSession(updatedSession);
     saveExamResult(resultRecord);
     reconciledResults.push(resultRecord);
+    updatedSessions.push(updatedSession);
     reconciledCount++;
   }
 
-  return { reconciledCount, reconciledResults };
+  return { reconciledCount, reconciledResults, updatedSessions };
 }
 
 interface WsClientMeta {
@@ -690,9 +763,48 @@ async function startServer(): Promise<void> {
         case 'questionBanks':
           setQuestionBanks(payload);
           break;
-        case 'questions':
-          setQuestions(payload);
-          break;
+        case 'questions': {
+          const authUser = req.authUser!;
+          const prevQuestions = getQuestions();
+          const nextQuestions = payload as Question[];
+          const affectedBankIds = detectAffectedQuestionBanks(prevQuestions, nextQuestions);
+          setQuestions(nextQuestions);
+
+          if (affectedBankIds.size > 0) {
+            const { reconciledCount, reconciledResults, updatedSessions } =
+              reconcileMissingExamResults(affectedBankIds);
+            if (reconciledCount > 0) {
+              updatedSessions.forEach((sess) => {
+                broadcastToProctors('session:update', sess);
+              });
+              reconciledResults.forEach((resultRecord) => {
+                broadcastToProctors('result:update', resultRecord);
+                const sid = resultRecord.id.startsWith('res-') ? resultRecord.id.slice(4) : '';
+                if (sid) {
+                  sendToSessionClients(sid, 'result:update', resultRecord, resultRecord.studentId);
+                }
+              });
+              appendActivityLog(
+                authUser.userId,
+                authUser.username,
+                authUser.role,
+                'RECALCULATE_RESULTS',
+                `Menghitung ulang ${reconciledCount} nilai peserta otomatis setelah perubahan bobot/soal pada bank soal`,
+                getClientIp(req)
+              );
+              res.json({
+                success: true,
+                recalculatedCount: reconciledCount,
+                examResults: getExamResults(),
+                examSessions: buildTimedSessionsMap()
+              });
+              return;
+            }
+          }
+
+          res.json({ success: true, recalculatedCount: 0 });
+          return;
+        }
         case 'mediaLibrary':
           setMediaLibrary(payload);
           break;
@@ -724,6 +836,21 @@ async function startServer(): Promise<void> {
     }
     if (exam.status !== 'aktif') {
       res.status(400).json({ success: false, message: 'Ujian ini belum diaktifkan oleh admin/guru.' });
+      return;
+    }
+
+    const linkedBank = getQuestionBanks().find((b) => b.id === exam.bankId);
+    const linkedSubject = getSubjects().find(
+      (s) =>
+        (linkedBank && s.id === linkedBank.subjectId) ||
+        s.namaMataPelajaran.trim().toLowerCase() === (exam.subjectName || '').trim().toLowerCase()
+    );
+    if (linkedSubject && linkedSubject.status === 'nonaktif') {
+      res.status(403).json({
+        success: false,
+        code: 'SUBJECT_INACTIVE',
+        message: `Mata pelajaran "${linkedSubject.namaMataPelajaran}" sedang dinonaktifkan oleh Operator Madrasah.`
+      });
       return;
     }
 
@@ -2110,15 +2237,15 @@ async function startServer(): Promise<void> {
               sumEssay += Number(ans.scoreEarned) || 0;
             }
           }
-          computedTotalEssay = sumEssay;
-          sess.scoreTotal = existing.nilaiObjektif + computedTotalEssay;
+          computedTotalEssay = roundScore(sumEssay);
+          sess.scoreTotal = roundScore(existing.nilaiObjektif + computedTotalEssay);
           sess.essayGraded = true;
           saveExamSession(sess);
           broadcastToProctors('session:update', sess);
         }
       }
 
-      const finalScore = existing.nilaiObjektif + computedTotalEssay;
+      const finalScore = roundScore(existing.nilaiObjektif + computedTotalEssay);
       const updatedResult = {
         ...existing,
         nilaiEssay: computedTotalEssay,
@@ -2148,19 +2275,18 @@ async function startServer(): Promise<void> {
     requireAuth,
     requireRole(['super_admin', 'admin', 'guru']),
     (_req: AuthenticatedRequest, res) => {
-      const { reconciledCount, reconciledResults } = reconcileMissingExamResults();
+      const { reconciledCount, reconciledResults, updatedSessions } = reconcileMissingExamResults();
+      updatedSessions.forEach((sess) => {
+        broadcastToProctors('session:update', sess);
+      });
       reconciledResults.forEach((r) => {
         broadcastToProctors('result:update', r);
       });
-      const timedSessions: { [id: string]: ExamSession } = {};
-      for (const [sid, sess] of Object.entries(getExamSessionsMap())) {
-        timedSessions[sid] = withAuthoritativeTimer(sess);
-      }
       res.json({
         success: true,
         reconciledCount,
         examResults: getExamResults(),
-        examSessions: timedSessions
+        examSessions: buildTimedSessionsMap()
       });
     }
   );

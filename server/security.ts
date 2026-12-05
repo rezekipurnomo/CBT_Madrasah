@@ -326,6 +326,10 @@ export function mergeAnswersSafely(
   return result;
 }
 
+export function roundScore(val: number): number {
+  return Math.round((Number(val) || 0) * 100) / 100;
+}
+
 /**
  * Authoritative server-side exam grading using ground-truth keys in SQLite.
  */
@@ -419,12 +423,14 @@ export function gradeSessionOnServer(
       return;
     }
 
+    const qBobot = Math.max(0, roundScore(Number(q.bobot) || 0));
+
     if (q.tipe === 'pilihan_ganda') {
       const correctOpt = q.options?.find((o) => o.isCorrect)?.id;
       if (ans.jawaban === correctOpt) {
         benarCount++;
-        scoreObjektif += q.bobot;
-        ans.scoreEarned = q.bobot;
+        scoreObjektif += qBobot;
+        ans.scoreEarned = qBobot;
       } else {
         salahCount++;
         ans.scoreEarned = 0;
@@ -437,8 +443,8 @@ export function gradeSessionOnServer(
         correctOpts.every((id) => studentOpts.includes(id));
       if (isMatch) {
         benarCount++;
-        scoreObjektif += q.bobot;
-        ans.scoreEarned = q.bobot;
+        scoreObjektif += qBobot;
+        ans.scoreEarned = qBobot;
       } else {
         salahCount++;
         ans.scoreEarned = 0;
@@ -459,8 +465,8 @@ export function gradeSessionOnServer(
       });
       if (allCorrect) {
         benarCount++;
-        scoreObjektif += q.bobot;
-        ans.scoreEarned = q.bobot;
+        scoreObjektif += qBobot;
+        ans.scoreEarned = qBobot;
       } else {
         salahCount++;
         ans.scoreEarned = 0;
@@ -485,8 +491,8 @@ export function gradeSessionOnServer(
         });
         if (allMatched) {
           benarCount++;
-          scoreObjektif += q.bobot;
-          ans.scoreEarned = q.bobot;
+          scoreObjektif += qBobot;
+          ans.scoreEarned = qBobot;
         } else {
           salahCount++;
           ans.scoreEarned = 0;
@@ -505,8 +511,8 @@ export function gradeSessionOnServer(
         );
         if (isCorrectById || isCorrectByText) {
           benarCount++;
-          scoreObjektif += q.bobot;
-          ans.scoreEarned = q.bobot;
+          scoreObjektif += qBobot;
+          ans.scoreEarned = qBobot;
         } else {
           salahCount++;
           ans.scoreEarned = 0;
@@ -520,8 +526,8 @@ export function gradeSessionOnServer(
       const allowed = q.kunciJawabanSingkat?.map((k) => k.trim().toLowerCase()) || [];
       if (allowed.includes(studentVal)) {
         benarCount++;
-        scoreObjektif += q.bobot;
-        ans.scoreEarned = q.bobot;
+        scoreObjektif += qBobot;
+        ans.scoreEarned = qBobot;
       } else {
         salahCount++;
         ans.scoreEarned = 0;
@@ -531,12 +537,15 @@ export function gradeSessionOnServer(
     updatedAnswers[qId] = ans;
   });
 
-  const essayScore = hasAnyEssayAnswerScore
-    ? scoreEssayFromAnswers
-    : Number(options?.existingEssayScore) || 0;
+  scoreObjektif = roundScore(scoreObjektif);
+  const essayScore = roundScore(
+    hasAnyEssayAnswerScore
+      ? scoreEssayFromAnswers
+      : Number(options?.existingEssayScore) || 0
+  );
   const essayGradedResolved =
     !hasEssay || Boolean(options?.existingEssayGraded) || Boolean(session.essayGraded) || hasAnyEssayAnswerScore;
-  const finalScore = scoreObjektif + essayScore;
+  const finalScore = roundScore(scoreObjektif + essayScore);
   const isPassed = finalScore >= exam.nilaiMinimum;
   const finishedTime =
     options?.preserveFinishedAt && session.finishedAt
@@ -546,7 +555,13 @@ export function gradeSessionOnServer(
     0,
     computeAuthoritativeRemainingSeconds(session) || Number(session.remainingSeconds) || 0
   );
-  const resolvedTotalQuestions = session.totalQuestions > 0 ? session.totalQuestions : orderList.length;
+  const activeOrderCount = orderList.filter((qId) => qMap.has(qId)).length;
+  const resolvedTotalQuestions =
+    activeOrderCount > 0
+      ? activeOrderCount
+      : session.totalQuestions > 0
+      ? session.totalQuestions
+      : orderList.length;
 
   const updatedSession: ExamSession = {
     ...session,

@@ -77,6 +77,8 @@ export const MasterDataManager: React.FC = () => {
     subjects,
     addSubject,
     updateSubject,
+    toggleSubjectStatus,
+    bulkSetSubjectStatus,
     deleteSubject,
     rooms,
     addRoom,
@@ -187,6 +189,11 @@ export const MasterDataManager: React.FC = () => {
   const [subKode, setSubKode] = useState<string>('');
   const [subNama, setSubNama] = useState<string>('');
   const [subKelompok, setSubKelompok] = useState<'Umum' | 'Agama' | 'Peminatan' | 'Muatan Lokal'>('Umum');
+  const [subStatus, setSubStatus] = useState<'aktif' | 'nonaktif'>('aktif');
+  const [subjectSearchQuery, setSubjectSearchQuery] = useState<string>('');
+  const [filterSubjectKelompok, setFilterSubjectKelompok] = useState<string>('all');
+  const [filterSubjectStatus, setFilterSubjectStatus] = useState<'all' | 'aktif' | 'nonaktif'>('all');
+  const [selectedSubjectIds, setSelectedSubjectIds] = useState<string[]>([]);
 
   // Room Form Modal State
   const [showRoomModal, setShowRoomModal] = useState<boolean>(false);
@@ -605,11 +612,13 @@ export const MasterDataManager: React.FC = () => {
       setSubKode(sub.kode);
       setSubNama(sub.namaMataPelajaran);
       setSubKelompok(sub.kelompok);
+      setSubStatus(sub.status === 'nonaktif' ? 'nonaktif' : 'aktif');
     } else {
       setEditingSub(null);
       setSubKode(`MP-${(subjects.length + 1).toString().padStart(2, '0')}`);
       setSubNama('');
       setSubKelompok('Umum');
+      setSubStatus('aktif');
     }
     setShowSubModal(true);
   };
@@ -622,10 +631,10 @@ export const MasterDataManager: React.FC = () => {
     }
     const newSub: Subject = {
       id: editingSub ? editingSub.id : 'sub-' + Date.now(),
-      kode: subKode,
-      namaMataPelajaran: subNama,
+      kode: subKode.trim() || `MP-${(subjects.length + 1).toString().padStart(2, '0')}`,
+      namaMataPelajaran: subNama.trim(),
       kelompok: subKelompok,
-      status: 'aktif'
+      status: subStatus
     };
     if (editingSub) updateSubject(newSub);
     else addSubject(newSub);
@@ -799,6 +808,48 @@ export const MasterDataManager: React.FC = () => {
     }
     return true;
   });
+
+  // Filtered & selected subjects
+  const activeSubjectsCount = subjects.filter(s => s.status !== 'nonaktif').length;
+  const inactiveSubjectsCount = subjects.length - activeSubjectsCount;
+
+  const filteredSubjects = subjects.filter(sub => {
+    const normalizedStatus = sub.status === 'nonaktif' ? 'nonaktif' : 'aktif';
+    if (filterSubjectKelompok !== 'all' && sub.kelompok !== filterSubjectKelompok) return false;
+    if (filterSubjectStatus !== 'all' && normalizedStatus !== filterSubjectStatus) return false;
+    if (subjectSearchQuery.trim()) {
+      const q = subjectSearchQuery.toLowerCase();
+      return (
+        sub.namaMataPelajaran.toLowerCase().includes(q) ||
+        sub.kode.toLowerCase().includes(q) ||
+        sub.kelompok.toLowerCase().includes(q)
+      );
+    }
+    return true;
+  });
+
+  const handleToggleSelectAllSubjects = () => {
+    if (selectedSubjectIds.length === filteredSubjects.length && filteredSubjects.length > 0) {
+      setSelectedSubjectIds([]);
+    } else {
+      setSelectedSubjectIds(filteredSubjects.map(s => s.id));
+    }
+  };
+
+  const handleToggleSelectSubject = (id: string) => {
+    setSelectedSubjectIds(prev =>
+      prev.includes(id) ? prev.filter(sid => sid !== id) : [...prev, id]
+    );
+  };
+
+  const handleBulkApplySubjectStatus = (targetStatus: 'aktif' | 'nonaktif') => {
+    if (selectedSubjectIds.length === 0) {
+      showToast('Pilih mata pelajaran terlebih dahulu!', 'warning');
+      return;
+    }
+    bulkSetSubjectStatus(selectedSubjectIds, targetStatus);
+    setSelectedSubjectIds([]);
+  };
 
   return (
     <div className="space-y-6">
@@ -1632,73 +1683,205 @@ export const MasterDataManager: React.FC = () => {
       {/* TAB 5: Data Mapel */}
       {activeTab === 'mapel' && (
         <div className="bg-[var(--cbt-bg-card)] p-6 rounded-2xl shadow-sm border border-[var(--cbt-border)] space-y-4">
-          <div className="flex items-center justify-between pb-3 border-b border-[var(--cbt-border)]">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[var(--cbt-border)]">
             <div>
-              <h2 className="text-base font-bold text-[var(--cbt-text-primary)]">Mata Pelajaran Madrasah</h2>
-              <p className="text-xs text-[var(--cbt-text-muted)]">Mata pelajaran Umum, PAI (Fikih, SKI, Akidah Akhlak, Quran Hadits), dan Bahasa.</p>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-base font-bold text-[var(--cbt-text-primary)]">Mata Pelajaran Madrasah</h2>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--cbt-accent-soft)] text-[var(--cbt-accent-text)] border border-[var(--cbt-accent-border)]">
+                  {activeSubjectsCount} Aktif
+                </span>
+                {inactiveSubjectsCount > 0 && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--cbt-rose-bg)] text-[var(--cbt-rose-text)] border border-[var(--cbt-rose-border)]">
+                    {inactiveSubjectsCount} Nonaktif
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-[var(--cbt-text-muted)]">
+                Kelola status aktif/nonaktif mata pelajaran Umum, PAI (Fikih, SKI, Akidah Akhlak, Quran Hadits), dan Bahasa.
+              </p>
             </div>
             <button
               onClick={() => openSubModal()}
-              className="flex items-center space-x-1 px-4 py-1.5 bg-[var(--cbt-accent)] hover:bg-[var(--cbt-accent-hover)] text-white text-xs font-bold rounded-xl shadow-md transition-all"
+              className="flex items-center space-x-1 px-4 py-1.5 bg-[var(--cbt-accent)] hover:bg-[var(--cbt-accent-hover)] text-white text-xs font-bold rounded-xl shadow-md transition-all shrink-0 cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               <span>Tambah Mapel</span>
             </button>
           </div>
 
+          {/* Search & Filters for Mapel */}
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+            <div className="sm:col-span-6 relative">
+              <Search className="w-3.5 h-3.5 text-[var(--cbt-text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={subjectSearchQuery}
+                onChange={e => setSubjectSearchQuery(e.target.value)}
+                placeholder="Cari kode atau nama mata pelajaran..."
+                className="w-full pl-9 pr-3 py-2 text-xs bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] rounded-xl text-[var(--cbt-text-primary)] placeholder-[var(--cbt-text-muted)] focus:outline-none focus:border-[var(--cbt-accent)]"
+              />
+            </div>
+            <div className="sm:col-span-3">
+              <select
+                value={filterSubjectKelompok}
+                onChange={e => setFilterSubjectKelompok(e.target.value)}
+                className="w-full px-3 py-2 text-xs bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] rounded-xl text-[var(--cbt-text-primary)] focus:outline-none focus:border-[var(--cbt-accent)]"
+              >
+                <option value="all">Semua Kelompok</option>
+                <option value="Umum">Umum</option>
+                <option value="Agama">Agama</option>
+                <option value="Peminatan">Peminatan</option>
+                <option value="Muatan Lokal">Muatan Lokal</option>
+              </select>
+            </div>
+            <div className="sm:col-span-3">
+              <select
+                value={filterSubjectStatus}
+                onChange={e => setFilterSubjectStatus(e.target.value as 'all' | 'aktif' | 'nonaktif')}
+                className="w-full px-3 py-2 text-xs bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] rounded-xl text-[var(--cbt-text-primary)] font-semibold focus:outline-none focus:border-[var(--cbt-accent)]"
+              >
+                <option value="all">Semua Status</option>
+                <option value="aktif">Aktif</option>
+                <option value="nonaktif">Nonaktif</option>
+              </select>
+            </div>
+          </div>
+
+          {/* Bulk Selection Bar */}
+          {selectedSubjectIds.length > 0 && (
+            <div className="p-3 bg-[var(--cbt-amber-bg)] border border-[var(--cbt-amber-border)] rounded-xl flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="flex items-center space-x-2 text-[var(--cbt-amber-text)] font-semibold">
+                <CheckSquare className="w-4 h-4 text-[var(--cbt-amber-text)]" />
+                <span>{selectedSubjectIds.length} Mata Pelajaran Terpilih</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[var(--cbt-text-secondary)] text-xs">Status Mapel:</span>
+                <button
+                  type="button"
+                  onClick={() => handleBulkApplySubjectStatus('aktif')}
+                  className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold transition-colors cursor-pointer"
+                >
+                  Aktifkan
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleBulkApplySubjectStatus('nonaktif')}
+                  className="px-2.5 py-1 bg-amber-600 hover:bg-amber-500 text-white rounded-lg text-xs font-bold transition-colors cursor-pointer"
+                >
+                  Nonaktifkan
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedSubjectIds([])}
+                  className="px-2.5 py-1 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-text-primary)] text-xs cursor-pointer"
+                >
+                  Batal
+                </button>
+              </div>
+            </div>
+          )}
+
           <div className="border border-[var(--cbt-border)] rounded-2xl overflow-hidden">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-[var(--cbt-bg-shell)] text-[var(--cbt-text-muted)] font-bold border-b border-[var(--cbt-border)]">
-                <tr>
-                  <th className="p-3">No</th>
-                  <th className="p-3">Kode Mapel</th>
-                  <th className="p-3">Nama Mata Pelajaran</th>
-                  <th className="p-3">Kelompok</th>
-                  <th className="p-3 text-center">Status</th>
-                  <th className="p-3 text-center">Aksi</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--cbt-border)]">
-                {subjects.map((sub, idx) => (
-                  <tr key={sub.id} className="hover:bg-[var(--cbt-bg-elevated)] transition-colors">
-                    <td className="p-3 font-bold text-[var(--cbt-text-muted)]">{idx + 1}</td>
-                    <td className="p-3 font-mono font-bold text-[var(--cbt-accent-text)]">{sub.kode}</td>
-                    <td className="p-3 font-bold text-[var(--cbt-text-primary)]">{sub.namaMataPelajaran}</td>
-                    <td className="p-3 text-[var(--cbt-text-secondary)]">{sub.kelompok}</td>
-                    <td className="p-3 text-center">
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--cbt-accent-soft)] text-[var(--cbt-accent-text)] border border-[var(--cbt-accent-border)]">
-                        Aktif
-                      </span>
-                    </td>
-                    <td className="p-3 text-center">
-                      <div className="flex items-center justify-center space-x-1">
-                        <button
-                          onClick={() => openSubModal(sub)}
-                          className="p-1 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-text-primary)]"
-                        >
-                          <Edit className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setPendingDeleteConfirm({
-                              type: 'subject',
-                              id: sub.id,
-                              title: 'Hapus Mata Pelajaran',
-                              description: `Apakah Anda yakin ingin menghapus mata pelajaran "${sub.namaMataPelajaran}"?`
-                            })
-                          }
-                          className="p-1 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-rose-text)] cursor-pointer"
-                          title="Hapus Mapel"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </td>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-[var(--cbt-bg-shell)] text-[var(--cbt-text-muted)] font-bold border-b border-[var(--cbt-border)]">
+                  <tr>
+                    <th className="p-3 w-8 text-center">
+                      <input
+                        type="checkbox"
+                        checked={filteredSubjects.length > 0 && selectedSubjectIds.length === filteredSubjects.length}
+                        onChange={handleToggleSelectAllSubjects}
+                        className="rounded border-[var(--cbt-border-strong)] text-[var(--cbt-accent)] focus:ring-0 cursor-pointer accent-[var(--cbt-accent)]"
+                      />
+                    </th>
+                    <th className="p-3">No</th>
+                    <th className="p-3">Kode Mapel</th>
+                    <th className="p-3">Nama Mata Pelajaran</th>
+                    <th className="p-3">Kelompok</th>
+                    <th className="p-3 text-center">Status</th>
+                    <th className="p-3 text-center">Aksi</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-[var(--cbt-border)]">
+                  {filteredSubjects.map((sub, idx) => {
+                    const isSelected = selectedSubjectIds.includes(sub.id);
+                    const isActive = sub.status !== 'nonaktif';
+                    return (
+                      <tr
+                        key={sub.id}
+                        className={`hover:bg-[var(--cbt-bg-elevated)] transition-colors ${
+                          isSelected ? 'bg-[var(--cbt-amber-bg)]/40' : ''
+                        } ${!isActive ? 'opacity-75' : ''}`}
+                      >
+                        <td className="p-3 text-center">
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            onChange={() => handleToggleSelectSubject(sub.id)}
+                            className="rounded border-[var(--cbt-border-strong)] text-[var(--cbt-accent)] focus:ring-0 cursor-pointer accent-[var(--cbt-accent)]"
+                          />
+                        </td>
+                        <td className="p-3 font-bold text-[var(--cbt-text-muted)]">{idx + 1}</td>
+                        <td className="p-3 font-mono font-bold text-[var(--cbt-accent-text)]">{sub.kode}</td>
+                        <td className="p-3 font-bold text-[var(--cbt-text-primary)]">{sub.namaMataPelajaran}</td>
+                        <td className="p-3 text-[var(--cbt-text-secondary)]">{sub.kelompok}</td>
+                        <td className="p-3 text-center">
+                          <button
+                            type="button"
+                            onClick={() => toggleSubjectStatus(sub.id)}
+                            title={
+                              isActive
+                                ? 'Status Aktif (Tampil di Bank Soal, Ujian & Raport) — Klik untuk Nonaktifkan'
+                                : 'Status Nonaktif — Klik untuk Aktifkan'
+                            }
+                            className={`px-2.5 py-1 rounded-full text-[10px] font-bold border transition-all cursor-pointer ${
+                              isActive
+                                ? 'bg-[var(--cbt-accent-soft)] text-[var(--cbt-accent-text)] border-[var(--cbt-accent-border)] hover:opacity-80'
+                                : 'bg-[var(--cbt-rose-bg)] text-[var(--cbt-rose-text)] border-[var(--cbt-rose-border)] hover:opacity-80'
+                            }`}
+                          >
+                            {isActive ? 'Aktif' : 'Nonaktif'}
+                          </button>
+                        </td>
+                        <td className="p-3 text-center">
+                          <div className="flex items-center justify-center space-x-1">
+                            <button
+                              onClick={() => openSubModal(sub)}
+                              className="p-1 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-text-primary)] cursor-pointer"
+                              title="Edit Mata Pelajaran"
+                            >
+                              <Edit className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPendingDeleteConfirm({
+                                  type: 'subject',
+                                  id: sub.id,
+                                  title: 'Hapus Mata Pelajaran',
+                                  description: `Apakah Anda yakin ingin menghapus mata pelajaran "${sub.namaMataPelajaran}"?`
+                                })
+                              }
+                              className="p-1 text-[var(--cbt-text-muted)] hover:text-[var(--cbt-rose-text)] cursor-pointer"
+                              title="Hapus Mapel"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {filteredSubjects.length === 0 && (
+                    <tr>
+                      <td colSpan={7} className="p-8 text-center text-[var(--cbt-text-muted)]">
+                        Tidak ada mata pelajaran yang cocok dengan filter.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}
@@ -2247,11 +2430,13 @@ export const MasterDataManager: React.FC = () => {
                   onChange={e => setTchMapel(e.target.value)}
                   className="w-full px-3 py-2 bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] rounded-xl focus:border-[var(--cbt-accent)] focus:outline-none"
                 >
-                  {subjects.map(s => (
-                    <option key={s.id} value={s.namaMataPelajaran}>
-                      {s.namaMataPelajaran}
-                    </option>
-                  ))}
+                  {subjects
+                    .filter(s => s.status !== 'nonaktif' || s.namaMataPelajaran === tchMapel)
+                    .map(s => (
+                      <option key={s.id} value={s.namaMataPelajaran}>
+                        {s.namaMataPelajaran}{s.status === 'nonaktif' ? ' (Nonaktif)' : ''}
+                      </option>
+                    ))}
                 </select>
               </div>
 
@@ -2427,6 +2612,17 @@ export const MasterDataManager: React.FC = () => {
                   <option value="Agama">Agama (PAI / B. Arab)</option>
                   <option value="Peminatan">Peminatan</option>
                   <option value="Muatan Lokal">Muatan Lokal</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold text-[var(--cbt-text-secondary)] mb-1">Status Mata Pelajaran</label>
+                <select
+                  value={subStatus}
+                  onChange={e => setSubStatus(e.target.value as 'aktif' | 'nonaktif')}
+                  className="w-full px-3 py-2 bg-[var(--cbt-bg-subtle)] text-[var(--cbt-text-primary)] border border-[var(--cbt-border-strong)] rounded-xl font-semibold focus:border-[var(--cbt-accent)] focus:outline-none"
+                >
+                  <option value="aktif">Aktif (Digunakan dalam Ujian &amp; Raport)</option>
+                  <option value="nonaktif">Nonaktif (Disembunyikan dari Ujian Aktif)</option>
                 </select>
               </div>
             </div>

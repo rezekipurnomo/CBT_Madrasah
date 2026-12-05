@@ -40,6 +40,7 @@ export const ExamManager: React.FC = () => {
     questionBanks,
     questions,
     classes,
+    subjects,
     academicYears,
     semesters,
     currentUser,
@@ -113,7 +114,16 @@ export const ExamManager: React.FC = () => {
       setUseToken(exam.useToken);
       setStatusUjian(exam.status);
     } else {
-      const initialBankId = questionBanks[0]?.id || '';
+      const firstActiveBank =
+        questionBanks.find(b => {
+          const matchedSubj = subjects.find(
+            s =>
+              s.id === b.subjectId ||
+              s.namaMataPelajaran.trim().toLowerCase() === (b.subjectName || '').trim().toLowerCase()
+          );
+          return !matchedSubj || matchedSubj.status !== 'nonaktif';
+        }) || questionBanks[0];
+      const initialBankId = firstActiveBank?.id || '';
       const bankCount = getBankQuestionCount(initialBankId);
       setEditingExam(null);
       setNamaUjian('');
@@ -146,6 +156,19 @@ export const ExamManager: React.FC = () => {
       return;
     }
     const bank = questionBanks.find(b => b.id === bankId);
+    const linkedSubj = subjects.find(
+      s =>
+        (bank && s.id === bank.subjectId) ||
+        s.namaMataPelajaran.trim().toLowerCase() ===
+          (bank?.subjectName || '').trim().toLowerCase()
+    );
+    if (statusUjian === 'aktif' && linkedSubj?.status === 'nonaktif') {
+      showToast(
+        `Mata pelajaran "${linkedSubj.namaMataPelajaran}" sedang NONAKTIF. Aktifkan mapel di Data Master atau pilih status Terjadwal terlebih dahulu.`,
+        'error'
+      );
+      return;
+    }
     const bankCount = getBankQuestionCount(bankId);
     const selectedClassObjs = classes.filter(c => targetClassIds.includes(c.id));
     const targetNames = selectedClassObjs.map(c => c.namaKelas);
@@ -423,8 +446,15 @@ export const ExamManager: React.FC = () => {
             {/* Exams Grid Cards */}
             {filteredExams.length > 0 ? (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                {filteredExams.map(exam => {
+        {filteredExams.map(exam => {
           const isAktif = exam.status === 'aktif';
+          const linkedBank = questionBanks.find(b => b.id === exam.bankId);
+          const linkedSubj = subjects.find(
+            s =>
+              (linkedBank && s.id === linkedBank.subjectId) ||
+              s.namaMataPelajaran.trim().toLowerCase() === (exam.subjectName || '').trim().toLowerCase()
+          );
+          const isSubjectInactive = linkedSubj?.status === 'nonaktif';
           const bankCount = getBankQuestionCount(exam.bankId);
           const usesAll = !exam.jumlahSoal || exam.jumlahSoal <= 0;
           const isPartial = bankCount > 0 && !usesAll && exam.jumlahSoal < bankCount;
@@ -449,6 +479,11 @@ export const ExamManager: React.FC = () => {
                     {exam.kodeUjian}
                   </span>
                   <div className="flex items-center space-x-1.5">
+                    {isSubjectInactive && (
+                      <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-[var(--cbt-rose-bg)] text-[var(--cbt-rose-text)] border border-[var(--cbt-rose-border)]">
+                        Mapel Nonaktif
+                      </span>
+                    )}
                     {isAktif ? (
                       <span className="px-2.5 py-0.5 text-[11px] font-bold rounded-full bg-[var(--cbt-accent-soft)] text-[var(--cbt-accent-text)] border border-[var(--cbt-accent-border)] flex items-center gap-1">
                         <span className="w-2 h-2 rounded-full bg-[var(--cbt-accent)] animate-pulse" />
@@ -557,7 +592,16 @@ export const ExamManager: React.FC = () => {
                     </button>
                   ) : (
                     <button
-                      onClick={() => toggleExamStatus(exam.id, 'aktif')}
+                      onClick={() => {
+                        if (isSubjectInactive) {
+                          showToast(
+                            `Mata pelajaran "${exam.subjectName}" sedang NONAKTIF. Aktifkan mapel di Data Master sebelum membuka ujian.`,
+                            'error'
+                          );
+                          return;
+                        }
+                        toggleExamStatus(exam.id, 'aktif');
+                      }}
                       className="px-3 py-1.5 bg-[var(--cbt-accent)] hover:bg-[var(--cbt-accent-hover)] text-white text-xs font-bold rounded-xl transition-colors flex items-center gap-1 shadow-xs"
                     >
                       <Play className="w-3.5 h-3.5" />
@@ -657,11 +701,20 @@ export const ExamManager: React.FC = () => {
                     }}
                     className="w-full px-3 py-2 text-xs bg-[var(--cbt-bg-subtle)] border border-[var(--cbt-border-strong)] text-[var(--cbt-text-primary)] rounded-xl focus:border-[var(--cbt-accent)] focus:outline-none"
                   >
-                    {questionBanks.map(b => (
-                      <option key={b.id} value={b.id}>
-                        {b.kodeBank} - {b.namaBank} ({getBankQuestionCount(b.id)} soal)
-                      </option>
-                    ))}
+                    {questionBanks.map(b => {
+                      const matchedSubj = subjects.find(
+                        s =>
+                          s.id === b.subjectId ||
+                          s.namaMataPelajaran.trim().toLowerCase() === (b.subjectName || '').trim().toLowerCase()
+                      );
+                      const isInactiveSubj = matchedSubj?.status === 'nonaktif';
+                      return (
+                        <option key={b.id} value={b.id}>
+                          {b.kodeBank} - {b.namaBank} ({getBankQuestionCount(b.id)} soal)
+                          {isInactiveSubj ? ' [Mapel Nonaktif]' : ''}
+                        </option>
+                      );
+                    })}
                   </select>
                 </div>
 

@@ -95,6 +95,8 @@ interface CBTContextType {
   subjects: Subject[];
   addSubject: (sub: Subject) => void;
   updateSubject: (sub: Subject) => void;
+  toggleSubjectStatus: (id: string) => void;
+  bulkSetSubjectStatus: (ids: string[], status: 'aktif' | 'nonaktif') => void;
   deleteSubject: (id: string) => void;
 
   teachers: Teacher[];
@@ -546,7 +548,14 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (Array.isArray(data.academicYears)) setAcademicYears(data.academicYears);
     if (Array.isArray(data.semesters)) setSemesters(data.semesters);
     if (Array.isArray(data.classes)) setClasses(data.classes);
-    if (Array.isArray(data.subjects)) setSubjects(data.subjects);
+    if (Array.isArray(data.subjects)) {
+      setSubjects(
+        data.subjects.map((sub: Subject) => ({
+          ...sub,
+          status: sub.status === 'nonaktif' ? 'nonaktif' : 'aktif'
+        }))
+      );
+    }
     if (Array.isArray(data.rooms)) setRooms(data.rooms);
     if (Array.isArray(data.sessionConfigs)) setSessionConfigs(data.sessionConfigs);
     if (Array.isArray(data.teachers)) setTeachers(data.teachers);
@@ -807,6 +816,22 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             `Gagal menyimpan ${collection} ke server (HTTP ${res.status}).`;
           console.error(`Persist failed for ${collection}:`, errMsg);
           showToast(errMsg, 'error');
+          return;
+        }
+        if (collection === 'questions') {
+          const okJson = await res.json().catch(() => null);
+          if (okJson && Number(okJson.recalculatedCount) > 0) {
+            if (Array.isArray(okJson.examResults)) {
+              setExamResults(okJson.examResults);
+            }
+            if (okJson.examSessions && typeof okJson.examSessions === 'object') {
+              setExamSessions(okJson.examSessions);
+            }
+            showToast(
+              `Nilai ${okJson.recalculatedCount} peserta pada Penilaian otomatis dihitung ulang mengikuti perubahan bank soal.`,
+              'info'
+            );
+          }
         }
       } catch (err) {
         console.warn(`Persist failed for ${collection}:`, err);
@@ -990,21 +1015,72 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Subjects
   const addSubject = (sub: Subject) => {
+    const normalized: Subject = {
+      ...sub,
+      status: sub.status === 'nonaktif' ? 'nonaktif' : 'aktif'
+    };
     setSubjects((prev) => {
-      const next = [...prev, sub];
+      const next = [...prev, normalized];
       void persistCollection('subjects', next);
       return next;
     });
-    logActivity('ADD_SUBJECT', `Menambah mata pelajaran: ${sub.namaMataPelajaran}`);
-    showToast(`Mata pelajaran ${sub.namaMataPelajaran} berhasil ditambahkan!`, 'success');
+    logActivity('ADD_SUBJECT', `Menambah mata pelajaran: ${normalized.namaMataPelajaran}`);
+    showToast(`Mata pelajaran ${normalized.namaMataPelajaran} berhasil ditambahkan!`, 'success');
   };
   const updateSubject = (sub: Subject) => {
+    const normalized: Subject = {
+      ...sub,
+      status: sub.status === 'nonaktif' ? 'nonaktif' : 'aktif'
+    };
     setSubjects((prev) => {
-      const next = prev.map((s) => (s.id === sub.id ? sub : s));
+      const next = prev.map((s) => (s.id === normalized.id ? normalized : s));
       void persistCollection('subjects', next);
       return next;
     });
-    showToast(`Mata pelajaran ${sub.namaMataPelajaran} berhasil diperbarui!`, 'success');
+    showToast(`Mata pelajaran ${normalized.namaMataPelajaran} berhasil diperbarui!`, 'success');
+  };
+  const toggleSubjectStatus = (id: string) => {
+    let targetName = '';
+    let nextStatus: 'aktif' | 'nonaktif' = 'aktif';
+    setSubjects((prev) => {
+      const next = prev.map((s) => {
+        if (s.id === id) {
+          targetName = s.namaMataPelajaran;
+          nextStatus = s.status === 'nonaktif' ? 'aktif' : 'nonaktif';
+          return { ...s, status: nextStatus };
+        }
+        return s;
+      });
+      void persistCollection('subjects', next);
+      return next;
+    });
+    if (targetName) {
+      logActivity(
+        'TOGGLE_SUBJECT_STATUS',
+        `Mengubah status mata pelajaran ${targetName} menjadi ${nextStatus === 'aktif' ? 'Aktif' : 'Nonaktif'}`
+      );
+      showToast(
+        `Mata pelajaran ${targetName} diubah menjadi ${nextStatus === 'aktif' ? 'AKTIF' : 'NONAKTIF'}.`,
+        nextStatus === 'aktif' ? 'success' : 'warning'
+      );
+    }
+  };
+  const bulkSetSubjectStatus = (ids: string[], status: 'aktif' | 'nonaktif') => {
+    if (!ids || ids.length === 0) return;
+    const idSet = new Set(ids);
+    setSubjects((prev) => {
+      const next = prev.map((s) => (idSet.has(s.id) ? { ...s, status } : s));
+      void persistCollection('subjects', next);
+      return next;
+    });
+    logActivity(
+      'BULK_SUBJECT_STATUS',
+      `Mengubah status ${ids.length} mata pelajaran menjadi ${status === 'aktif' ? 'Aktif' : 'Nonaktif'}`
+    );
+    showToast(
+      `${ids.length} mata pelajaran terpilih berhasil diubah menjadi ${status === 'aktif' ? 'AKTIF' : 'NONAKTIF'}.`,
+      status === 'aktif' ? 'success' : 'warning'
+    );
   };
   const deleteSubject = (id: string) => {
     setSubjects((prev) => {
@@ -1421,7 +1497,7 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setQuestions(nextQuestions);
     void persistCollection('questions', nextQuestions);
     const bankQs = nextQuestions.filter((item) => item.bankId === q.bankId);
-    const totalBobot = bankQs.reduce((acc, item) => acc + (Number(item.bobot) || 0), 0);
+    const totalBobot = Math.round(bankQs.reduce((acc, item) => acc + (Number(item.bobot) || 0), 0) * 100) / 100;
     setQuestionBanks((prev) => {
       const next = prev.map((b) =>
         b.id === q.bankId ? { ...b, totalSoal: bankQs.length, totalBobot } : b
@@ -1438,7 +1514,7 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setQuestions(nextQuestions);
     void persistCollection('questions', nextQuestions);
     const bankQs = nextQuestions.filter((item) => item.bankId === q.bankId);
-    const totalBobot = bankQs.reduce((acc, item) => acc + (Number(item.bobot) || 0), 0);
+    const totalBobot = Math.round(bankQs.reduce((acc, item) => acc + (Number(item.bobot) || 0), 0) * 100) / 100;
     setQuestionBanks((prev) => {
       const next = prev.map((b) =>
         b.id === q.bankId ? { ...b, totalSoal: bankQs.length, totalBobot } : b
@@ -1455,7 +1531,7 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     questionsRef.current = nextQuestions;
     if (target) {
       const bankQs = nextQuestions.filter((item) => item.bankId === target.bankId);
-      const totalBobot = bankQs.reduce((acc, item) => acc + (Number(item.bobot) || 0), 0);
+      const totalBobot = Math.round(bankQs.reduce((acc, item) => acc + (Number(item.bobot) || 0), 0) * 100) / 100;
       setQuestionBanks((prev) => {
         const next = prev.map((b) =>
           b.id === target.bankId
@@ -1503,7 +1579,7 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setQuestions(nextQuestions);
     void persistCollection('questions', nextQuestions);
     const bankQs = nextQuestions.filter((item) => item.bankId === bankId);
-    const totalBobot = bankQs.reduce((acc, item) => acc + (Number(item.bobot) || 0), 0);
+    const totalBobot = Math.round(bankQs.reduce((acc, item) => acc + (Number(item.bobot) || 0), 0) * 100) / 100;
     setQuestionBanks((prev) => {
       const next = prev.map((b) =>
         b.id === bankId
@@ -3117,6 +3193,8 @@ export const CBTProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         subjects,
         addSubject,
         updateSubject,
+        toggleSubjectStatus,
+        bulkSetSubjectStatus,
         deleteSubject,
         teachers,
         addTeacher,
